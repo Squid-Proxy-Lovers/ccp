@@ -10,7 +10,8 @@ From the repository root, with Node 24 and a running CCP instance:
 
 ```sh
 npm ci --prefix crates/server/web --ignore-scripts
-CCP_PANEL_UPSTREAM=https://127.0.0.1:8443 npm --prefix crates/server/web run dev -- --port 5191 --strictPort
+CCP_PANEL_UPSTREAM=https://127.0.0.1:8443 \
+  npm --prefix crates/server/web run dev -- --port 5191 --strictPort
 ```
 
 Open `http://localhost:5191/admin/`. Set the upstream to your instance's HTTPS
@@ -84,3 +85,12 @@ make check
 
 The Vite preview exercises the UI and the proxy. Verify the embedded asset
 routes and CSP against a locally built Rust server.
+
+The checkpoint passed the Svelte check, Vite build, 472 Node tests, and the
+Rust panel asset test. Vite reported a 506 kB JavaScript bundle, above its
+500 kB warning threshold. The first `make check` run stopped during coverage
+at `hyper_preserves_first_masked_tls_clienthello_buffered_with_upgrade`.
+The same test passed in isolation and on the full retry. The retry passed
+through coverage (87.70%), CLI integration, and test integrity, then stopped
+when the sandbox blocked Cargo from writing to its dependency cache. The
+protocol API gate passed separately with cache access.
