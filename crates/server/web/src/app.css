@@ -4,32 +4,40 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Overused Grotesk (roman, variable 300-900; body text sits on the Roman 400
- * instance) for text, Fragment Mono, a monospaced Helvetica, for code and
- * identifiers. Both OFL; the grotesk file is vendored unmodified from
- * github.com/RandomMaerks/Overused-Grotesk.
+ * Instrument Sans (variable, 400-700) for text and JetBrains Mono (variable,
+ * 100-800) for code, keys and identifiers. Both OFL, bundled from Fontsource
+ * as Latin and Latin Extended subsets.
  */
 @font-face {
-  font-family: 'Overused Grotesk';
+  font-family: 'Instrument Sans';
   font-style: normal;
   font-display: swap;
-  font-weight: 300 900;
-  src: url('./fonts/OverusedGroteskRoman-VF.woff2') format('woff2-variations');
-}
-@font-face {
-  font-family: 'Fragment Mono';
-  font-style: normal;
-  font-display: swap;
-  font-weight: 400;
-  src: url('../node_modules/@fontsource/fragment-mono/files/fragment-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  src: url('../node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2') format('woff2-variations');
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
-  font-family: 'Fragment Mono';
+  font-family: 'Instrument Sans';
   font-style: normal;
   font-display: swap;
-  font-weight: 400;
-  src: url('../node_modules/@fontsource/fragment-mono/files/fragment-mono-latin-ext-400-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  src: url('../node_modules/@fontsource-variable/instrument-sans/files/instrument-sans-latin-ext-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-ext-wght-normal.woff2') format('woff2-variations');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
@@ -145,10 +153,9 @@
   }
 }
 
-/* Sign-in: a drifting dot grid, a pointer spotlight that brightens it, a staggered
-   entrance and a living logo. All motion stops under reduced motion. */
-.login-dots,
-.login-spot {
+/* Standalone screens: a drifting dot grid, a staggered entrance and a living logo.
+   All motion stops under reduced motion. */
+.login-dots {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -159,24 +166,19 @@
   --dot: color-mix(in oklch, var(--foreground) 15%, transparent);
   mask-image: radial-gradient(ellipse 42% 48% at 50% 46%, #000 10%, transparent 75%);
 }
-.login-spot {
-  --dot: color-mix(in oklch, var(--foreground) 42%, transparent);
-  mask-image: radial-gradient(170px circle at var(--x, 50%) var(--y, -999px), #000, transparent 70%);
-  opacity: var(--spot, 0);
-  transition: opacity 0.5s ease;
-}
 @keyframes dots-drift {
   to { background-position: 160px 80px; }
 }
 @keyframes rise {
   from { opacity: 0; transform: translateY(12px); filter: blur(6px); }
 }
-.logo-pupil {
-  transition: transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1);
+/* Signed-out layout: the stage and the card always sit side by side; below the large
+   breakpoint the stage's column eases to zero, so it slides shut instead of vanishing. */
+.stage-grid {
+  grid-template-columns: 0fr 1fr;
 }
-/* A soft halo that lifts the sign-in mark off the dot grid. */
-.login-halo {
-  background: radial-gradient(closest-side, color-mix(in oklch, var(--foreground) 9%, transparent), transparent);
+@media (min-width: 64rem) {
+  .stage-grid { grid-template-columns: 1fr 1fr; }
 }
 /* Collapsible run of letters: animating the column from 0fr unfolds it in place. */
 .unfold {
@@ -191,7 +193,11 @@
 @keyframes unfold {
   from { grid-template-columns: 0fr; opacity: 0; filter: blur(4px); }
 }
-/* A closed eye: the open eye squeezes shut, then the lid with lashes settles in. */
+/* A soft halo that lifts the sign-in mark off the dot grid. */
+.login-halo {
+  background: radial-gradient(closest-side, color-mix(in oklch, var(--foreground) 9%, transparent), transparent);
+}
+/* A closed eye: the open eye squeezes shut, then the lid settles in. */
 .logo-closed .logo-eye { opacity: 0; }
 @keyframes logo-shut {
   from { opacity: 1; transform: scaleY(1); }
@@ -210,15 +216,14 @@
   89% { transform: scaleY(0.08); }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .login-dots,
-  .login-spot { animation: dots-drift 90s linear infinite; }
+  .login-dots { animation: dots-drift 90s linear infinite; }
   .rise { animation: rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .rise-2 { animation-delay: 0.08s; }
   .rise-3 { animation-delay: 0.16s; }
-  .rise-4 { animation-delay: 0.3s; }
   /* The mark blinks only at launch (once, after the entrance) or while loading. */
   .logo-once .logo-eye { transform-box: fill-box; transform-origin: center; animation: logo-blink 0.32s ease-in-out 1.1s 1 both; }
-  .unfold { animation: unfold 0.9s cubic-bezier(0.65, 0, 0.35, 1) 1.5s both; }
+  .unfold { animation: unfold 0.9s cubic-bezier(0.65, 0, 0.35, 1) 0.6s both; }
+  .stage-grid { transition: grid-template-columns 0.55s cubic-bezier(0.65, 0, 0.35, 1); }
   .logo-closed .logo-eye { transform-box: fill-box; transform-origin: center; animation: logo-shut 0.28s cubic-bezier(0.5, 0, 0.75, 0) 0.7s both; }
   .logo-closed .logo-lid { animation: logo-lid 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) 0.95s both; }
   .logo-loading .logo-eye { transform-box: fill-box; transform-origin: center; animation: logo-blink-rest 1.6s ease-in-out infinite; }
@@ -244,8 +249,8 @@
 }
 
 @theme inline {
-  --font-sans: 'Overused Grotesk', 'Helvetica Neue', Helvetica, Arial, ui-sans-serif, sans-serif;
-  --font-mono: 'Fragment Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --font-sans: 'Instrument Sans', 'Helvetica Neue', Helvetica, Arial, ui-sans-serif, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);

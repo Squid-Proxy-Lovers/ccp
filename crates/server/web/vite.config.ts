@@ -8,10 +8,14 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 // so file names must be stable
 // and the bundle must satisfy its CSP: no inline scripts, styles or hosts.
 const upstream = process.env.CCP_PANEL_UPSTREAM ?? 'https://127.0.0.1:8443';
+// The dev server runs on plain http://localhost by default: browsers treat localhost as
+// a secure context, so there is no certificate to accept. Set CCP_PANEL_DEV_HTTPS=1 for a
+// throwaway certificate instead (needed where a browser refuses Secure cookies over http).
+const https = process.env.CCP_PANEL_DEV_HTTPS === '1';
 
 export default defineConfig({
   base: '/admin/',
-  plugins: [tailwindcss(), svelte(), basicSsl()],
+  plugins: [tailwindcss(), svelte(), https && basicSsl()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,

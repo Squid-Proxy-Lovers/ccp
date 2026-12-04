@@ -79,39 +79,46 @@ fn asset(path: &str) -> Result<(&'static str, &'static [u8]), Error> {
             "image/svg+xml",
             include_bytes!(concat!(env!("OUT_DIR"), "/panel/favicon.svg")),
         ),
-        "/admin/fonts/FragmentMono-OFL.txt" => (
+        "/admin/fonts/InstrumentSans-OFL.txt" => (
             "text/plain; charset=utf-8",
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/FragmentMono-OFL.txt"
+                "/panel/fonts/InstrumentSans-OFL.txt"
             )),
         ),
-        "/admin/fonts/OverusedGrotesk-OFL.txt" => (
+        "/admin/fonts/JetBrainsMono-OFL.txt" => (
             "text/plain; charset=utf-8",
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/OverusedGrotesk-OFL.txt"
+                "/panel/fonts/JetBrainsMono-OFL.txt"
             )),
         ),
-        "/admin/fonts/OverusedGroteskRoman-VF.woff2" => (
+        "/admin/fonts/instrument-sans-latin-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/OverusedGroteskRoman-VF.woff2"
+                "/panel/fonts/instrument-sans-latin-wght-normal.woff2"
             )),
         ),
-        "/admin/fonts/fragment-mono-latin-400-normal.woff2" => (
+        "/admin/fonts/instrument-sans-latin-ext-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/fragment-mono-latin-400-normal.woff2"
+                "/panel/fonts/instrument-sans-latin-ext-wght-normal.woff2"
             )),
         ),
-        "/admin/fonts/fragment-mono-latin-ext-400-normal.woff2" => (
+        "/admin/fonts/jetbrains-mono-latin-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/fragment-mono-latin-ext-400-normal.woff2"
+                "/panel/fonts/jetbrains-mono-latin-wght-normal.woff2"
+            )),
+        ),
+        "/admin/fonts/jetbrains-mono-latin-ext-wght-normal.woff2" => (
+            FONT,
+            include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/panel/fonts/jetbrains-mono-latin-ext-wght-normal.woff2"
             )),
         ),
         _ => return Err(Error::NotFound),
