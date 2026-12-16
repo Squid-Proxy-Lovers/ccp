@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -euo pipefail
+git stripspace --strip-comments < "$1" | python3 scripts/commit_message.py
