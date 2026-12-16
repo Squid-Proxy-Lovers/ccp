@@ -6,7 +6,7 @@ import copy
 import json
 import sys
 import unittest
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -17,8 +17,13 @@ from ccp_mcp_server.workspace_content import ContentPage, ContentScope
 from ccp_mcp_server.workspace_delivery_values import targets
 from ccp_mcp_server.workspace_runtime import WorkspaceRuntime
 from ccp_mcp_server.workspace_status import WorkspaceStatusTools
-from ccp_mcp_server.workspace_status_request import StatusClear, StatusSet, StatusTarget
-from ccp_mcp_server.workspace_status_values import mutation_result, operation_info, page
+from ccp_mcp_server.workspace_status_request import (
+    StatusClear,
+    StatusSet,
+    StatusTarget,
+    validate_status_arguments,
+)
+from ccp_mcp_server.workspace_status_values import mutation_result, operation_info, page, status
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
@@ -69,6 +74,34 @@ def observation(req):
 
 
 class WorkspaceStatusTests(unittest.IsolatedAsyncioTestCase):
+    def test_status_blanks_rejected_on_input_and_readback(self):
+        original = request()
+        spaces = "\t\n\v\f\r \x85\xa0\u1680\u2028\u2029\u202f\u205f\u3000"
+        spaces += "".join(map(chr, range(0x2000, 0x200B)))
+        for field in ("message", "agent"):
+            for value in [*spaces, spaces]:
+                with self.subTest(field=field, value=ascii(value)):
+                    req = replace(original, **{field: value})
+                    arguments = {"profile": "office", "request": asdict(req)}
+                    with self.assertRaises(ToolError):
+                        validate_status_arguments("workspace_update_status", arguments)
+                    with self.assertRaises(ToolError):
+                        req.payload()
+                    with self.assertRaises(ToolError):
+                        status({**observation(req), field: value}, req.workspace_id, False)
+
+    def test_status_preserves_nonblank_controls_and_exact_utf8_limits(self):
+        original = request()
+        for field, limit in (("message", 4096), ("agent", 128)):
+            for value in ["\x1c", "\x1d", "\x1e", "\x1f", "\ufeff", " \u200b ", "é" * (limit // 2)]:
+                with self.subTest(field=field, length=len(value)):
+                    req = replace(original, **{field: value})
+                    self.assertEqual(json.loads(req.payload())["change"][field], value)
+                    row = {**observation(req), field: value}
+                    self.assertEqual(status(row, req.workspace_id, False)[field], value)
+            with self.assertRaises(ToolError):
+                replace(original, **{field: "é" * (limit // 2) + "x"}).payload()
+
     def config(self):
         return WorkspaceConfig(Path(sys.executable), {"office": Path("/host/original")})
 
