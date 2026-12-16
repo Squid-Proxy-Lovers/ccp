@@ -13,6 +13,7 @@ covers first-boot setup after installation.
 - [Docker server](#docker-server)
 - [Build from source](#build-from-source)
 - [Verify release assets](#verify-release-assets)
+- [Update standalone binaries](#update-standalone-binaries)
 - [Upgrade from 0.1.x](#upgrade-from-01x)
 - [Uninstall](#uninstall)
 
@@ -135,6 +136,92 @@ For the full workflow identity, source commit and artifact size/hash policy,
 follow [release bundle verification](client-release-bundles.md). The
 [managed client](managed-client.md) and Windows installer enforce that policy.
 The fetched bootstrap script itself is trusted before its verification runs.
+
+## Update standalone binaries
+
+These commands are unreleased. Older binaries need a one-time upgrade using
+the installer. On macOS and Linux, check for a newer stable version or install
+it on the machine running the command:
+
+```bash
+ccp update --check
+ccp-server update --check
+ccp update
+ccp-server update
+```
+
+Each command updates only its own executable. The Unix installer normally
+creates a relative symlink from `ccp` to `ccp-client`. Updating through the
+alias keeps the link. If the alias is unavailable, use `ccp-client update`.
+To start a native session named `update`, run `ccp-server -- update`.
+
+Checks compare GitHub's latest stable release with the 100 most recent
+release entries by version. They prefer the highest newer patch in the
+running major and minor series, then the highest stable version found.
+The client refuses upgrades across series because the installed MCP
+bridge may depend on the current CLI. Rerun the matching installer with
+`--client` to update the client and installer-managed MCP bridge together.
+Keep `--workspace-mcp` if you used it originally.
+
+Checks inspect release metadata. Installation also needs a recent GitHub CLI (`gh`)
+with access to its verification cache and a writable binary directory. Run as
+the binary owner. Keep a backup of the existing binary and server data before
+upgrading. CCP verifies the official stable tag, workflow attestation, release
+contracts, platform, binary length and SHA-256 before replacing the executable
+in its directory. It refuses contract changes that could require migration.
+See [release verification](client-release-bundles.md) for the publisher policy.
+
+Only standalone files named `ccp-client` and `ccp-server` qualify. Keep using
+the [managed updater](managed-client.md) for a paired client and MCP environment,
+the [nightly installer](nightly-builds.md) for nightlies, and PowerShell on
+Windows. For Docker, pull and recreate the container with its existing volume.
+The standalone commands leave MCP packages, profiles and databases untouched.
+Restart running processes yourself after installation.
+
+### Server updates in the admin panel
+
+Sign in with an instance admin key and open **Server updates**. A check reads the
+selected stable version from GitHub. The panel cannot install software on the
+computer running your browser. Configure the server host locally before
+starting `up` or `workspace-serve`:
+
+```bash
+CCP_SERVER_UPDATES=manual ccp-server up --data-dir ./ccp-data
+```
+
+- `disabled` (default) allows explicit checks only.
+- `manual` also allows an instance admin to confirm installation of the
+  displayed release. If the latest version changes, check and confirm again.
+- `automatic` adds a check at startup and every 24 hours while running.
+  It automatically installs only a newer stable patch in the current major
+  and minor series. Other compatible stable upgrades need confirmation.
+
+Choose a mode only for hosts where the service account can run `gh` and
+replace its own standalone binary. An invalid mode or failed file and
+directory checks at startup select `disabled`. CCP checks GitHub CLI when
+verifying an install. The mode does not restrict a local operator running
+the CLI.
+After a panel or automatic installation, the old process continues serving.
+Restart it to load the new executable and embedded UI. Status lives in memory
+until restart. If a check fails, inspect the server log and check again.
+
+### When an update is refused
+
+Check the host log for the failed step. For verification errors, confirm
+that the account running CCP can use the
+[required GitHub CLI flags](client-release-bundles.md#understand-publisher-verification)
+and its trust cache. Never bypass a failed signature check.
+
+If the panel reports **Manual upgrade required**, read the target
+[release notes](https://github.com/Squid-Proxy-Lovers/ccp/releases) for
+migration steps. Stop the server cleanly, back up the complete data directory
+and matching executable, then follow the release's installation and migration
+instructions. Preserve client profiles and update matching MCP packages.
+If there is no supported migration path, keep the current version.
+
+If the executable changed on disk, check which version the host operator
+installed before restarting. The panel cannot determine the replacement's
+version until the server starts again.
 
 ## Upgrade from 0.1.x
 

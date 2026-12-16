@@ -9,8 +9,19 @@ export interface Session {
 export interface Workspace { id: string; name: string; archived: boolean; [key: string]: unknown }
 /** Any frozen intent instance; identity matters, so keep the object rather than copying it. */
 export interface PendingWork { readonly kind?: string; readonly body: string }
-export type View = 'overview' | 'context' | 'access' | 'reported' | 'guidance' | 'settings' | 'global-guidance' | 'workspaces';
+export type View = 'overview' | 'context' | 'access' | 'reported' | 'guidance' | 'settings' | 'global-guidance' | 'workspaces' | 'updates';
 export interface Page<T> { items: T[]; next_cursor: string | null }
 
 /** Acknowledged access secret, held only in this identity’s memory until dismissed. */
 export interface AccessSecret { kind?: 'enrollment_link'; title: string; value: string; workspace_id: string; workspace_name?: string }
+
+export type UpdateAction = 'check' | 'install';
+/** Verified server update status (lib/serverUpdates.js). Versions are plain semver without `v`. */
+export interface ServerUpdates {
+  readonly current: string;
+  readonly latest: string | null;
+  readonly available: boolean;
+  readonly mode: 'manual' | 'automatic' | 'disabled';
+  readonly state: 'idle' | 'checking' | 'installing' | 'failed' | 'restart_required';
+  readonly error: string | null;
+}

@@ -6,6 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+ccp-update = { version = "0.2.1", path = "../update" }
 anyhow = "1.0"
 clap = { version = "4.5", features = ["derive"] }
 protocol = { version = "0.2.1", path = "../protocol" }

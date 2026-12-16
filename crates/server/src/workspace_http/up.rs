@@ -63,6 +63,7 @@ impl WorkspaceServer {
                     identity,
                     database,
                     browser_sessions,
+                    updates: updates::Updates::new(),
                     setup,
                     mtls_port,
                 }),

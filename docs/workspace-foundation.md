@@ -93,8 +93,8 @@ docker run -p 8443:8443 -p 8444:8444 -v ccp-remote:/var/lib/ccp/server YOUR_CCP_
 Replace the example DNS name with one you control before the first start. Keep the
 volume for subsequent starts. Publishing these ports makes them reachable on the
 host's interfaces; use `-p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444` for a local-only
-Docker instance. Existing explicit native-session commands remain supported;
-`server -- up` addresses a native session literally named `up`.
+Docker instance. Use `server -- up` or `server -- update` to start a native
+session named after one of those subcommands.
 
 ### Browser certificate trust
 

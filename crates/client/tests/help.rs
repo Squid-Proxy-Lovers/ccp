@@ -41,3 +41,25 @@ fn root_help_keeps_native_examples_and_success_exit() {
             .contains("Input formats:")
     );
 }
+#[test]
+fn update_help_documents_check_and_root_help_lists_update() {
+    let output = Command::new(env!("CARGO_BIN_EXE_client"))
+        .args(["update", "--help"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Install the latest CCP client release"));
+    assert!(text.contains("--check"));
+    let output = Command::new(env!("CARGO_BIN_EXE_client"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.lines().any(|line| {
+        line.trim_start().starts_with("update ")
+            && line.ends_with("Install the latest CCP client release")
+    }));
+    assert!(text.contains("client update [--check]"));
+}

@@ -23,6 +23,7 @@ use crate::transport::{
 
 const CLIENT_INPUT_FORMATS: &str = r#"Input formats:
   client workspace --help
+  client update [--check]
   client enroll --redeem-url <url> --token <token>
   client sessions
   client delete-session <session>
@@ -59,8 +60,17 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Workspace(crate::workspace::cli::WorkspaceArgs),
+    /// Install the latest CCP client release.
+    Update(UpdateArgs),
     #[command(flatten)]
     Native(NativeCommand),
+}
+
+#[derive(Args)]
+struct UpdateArgs {
+    /// Report whether a newer release is available without installing it.
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Subcommand)]
@@ -266,6 +276,9 @@ struct GetEntryAtArgs {
 pub(crate) async fn run() -> anyhow::Result<()> {
     match parse_cli().command {
         Command::Workspace(args) => crate::workspace::cli::run(args).await,
+        Command::Update(args) => {
+            ccp_update::run_cli(ccp_update::Component::Client, args.check).await
+        }
         Command::Native(command) => run_native(command).await,
     }
 }
@@ -744,4 +757,45 @@ fn print_error(error: clap::Error, input_formats: &str) -> ! {
         let _ = writeln!(stdout, "\n{input_formats}");
     }
     std::process::exit(exit_code);
+}
+
+#[cfg(test)]
+mod update_cli_tests {
+    use super::*;
+    #[test]
+    fn update_installs_by_default_and_check_only_reports() {
+        let Command::Update(args) = Cli::try_parse_from(["client", "update"]).unwrap().command
+        else {
+            panic!("expected update")
+        };
+        assert!(!args.check);
+        let Command::Update(args) = Cli::try_parse_from(["client", "update", "--check"])
+            .unwrap()
+            .command
+        else {
+            panic!("expected update --check")
+        };
+        assert!(args.check);
+    }
+    #[test]
+    fn update_takes_no_session_or_profile() {
+        for extra in [&["my-session"][..], &["--profile", "work"]] {
+            let error = Cli::try_parse_from(["client", "update"].iter().chain(extra))
+                .err()
+                .unwrap();
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
+    #[test]
+    fn native_session_named_update_stays_addressable() {
+        let Command::Native(NativeCommand::List(args)) =
+            Cli::try_parse_from(["client", "list", "update"])
+                .unwrap()
+                .command
+        else {
+            panic!("expected list")
+        };
+        assert_eq!(args.session, "update");
+        assert!(CLIENT_INPUT_FORMATS.contains("client update [--check]"));
+    }
 }

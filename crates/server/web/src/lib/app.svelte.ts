@@ -19,6 +19,7 @@ import {createWorkspaceFlow} from './workspaceCreate.js';
 import {runSignOut, runLogin, runIdentitySwitch, hashSwitchBlocked, unsavedWorkSummary} from './identitySwitch.js';
 import {approveRetainedLink} from './retainedLink.js';
 import {hasUnsavedWork} from './unsavedWork.js';
+import {isInstanceView} from './instanceViews.js';
 import {clearedSessionState} from './sessionReset.js';
 import {notice, clearToasts, copyText, bindNoticeScope} from './notify.svelte';
 import {confirmAction} from './ui/confirm.svelte';
@@ -259,7 +260,7 @@ export class App {
     return approveRetainedLink(this, confirmAction, action);
   }
 
-  async openWorkspace(workspace: Workspace, view: View = this.view === 'workspaces' || this.view === 'global-guidance' ? 'overview' : this.view): Promise<void> {
+  async openWorkspace(workspace: Workspace, view: View = isInstanceView(this.view) ? 'overview' : this.view): Promise<void> {
     if (!await this.approveAccessNavigation('Open workspace')) return;
     const retained = workspace.id === this.workspace?.id && view === this.view;
     if (retained) { await this.refreshView(); return; }
@@ -295,7 +296,7 @@ export class App {
     const generation = this.generation, session = this.session;
     let metadataError: unknown;
     try {
-      if (this.view === 'workspaces' && this.#reloads.has(this)) await this.verify();
+      if (this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
       else if (this.view === 'workspaces' || !this.workspace) await this.loadWorkspaces(this.workspacesAfter);
       else await this.inspectWorkspace();
     } catch (error) { metadataError = error; }
@@ -314,7 +315,7 @@ export class App {
     if (!this.mayLeave() || !await this.approveAccessNavigation('Navigate')) return;
     this.generation += 1;
     this.view = view;
-    if (view === 'global-guidance' || view === 'workspaces') return;
+    if (isInstanceView(view)) return;
     if (this.workspace) await this.inspectWorkspace();
   }
 
