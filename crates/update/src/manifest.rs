@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Mirror the stable publisher policy in the managed release verifier.
+mod metadata;
+
 use super::{CLIENT_PROFILE, REPO, Release, SERVER_SCHEMA};
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
@@ -56,7 +58,7 @@ fn hex(value: &str, size: usize) -> bool {
 }
 
 fn parse(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact)> {
-    let mut manifest: Manifest = serde_json::from_slice(raw)?;
+    let manifest = metadata::decode(raw)?;
     let platform = name
         .strip_prefix("ccp-client-")
         .or_else(|| name.strip_prefix("ccp-server-"))
@@ -69,7 +71,7 @@ fn parse(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact)> {
             && manifest.platforms.iter().any(|p| p == platform),
         "unexpected release identity or platform"
     );
-    let c = manifest.contracts;
+    let c = &manifest.contracts;
     // Standalone updates cannot migrate server data or inspect every client profile.
     ensure!(
         c.native_wire == protocol::PROTOCOL_VERSION
@@ -78,17 +80,8 @@ fn parse(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact)> {
             && c.server_schema_write == SERVER_SCHEMA,
         "release contracts changed; follow the manual upgrade guide"
     );
-    let artifact: Artifact = serde_json::from_value(
-        manifest
-            .artifacts
-            .remove(name)
-            .context("missing release asset")?,
-    )?;
-    ensure!(
-        (1..=256 * 1024 * 1024).contains(&artifact.size) && hex(&artifact.sha256, 64),
-        "invalid release asset"
-    );
-    Ok((manifest.source_sha, artifact))
+    let sha = manifest.source_sha.clone();
+    Ok((sha, metadata::select(manifest, name)?))
 }
 
 pub(super) async fn verified(release: &Release, name: &str) -> Result<Artifact> {

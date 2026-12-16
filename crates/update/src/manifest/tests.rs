@@ -37,3 +37,39 @@ fn release_identity_contracts_and_binary_must_match() {
         assert!(parse(changed.to_string().as_bytes(), "0.2.9", name).is_err());
     }
 }
+
+#[test]
+fn rejects_ambiguous_or_malformed_release_metadata() {
+    let name = "ccp-server-linux-x86_64";
+    let data = json!({
+        "format":1,"repository":REPO,"source_sha":"a".repeat(40),"package_version":"0.2.9",
+        "platforms":["linux-x86_64"],
+        "contracts":{"native_wire":protocol::PROTOCOL_VERSION,"workspace_api":protocol::workspace::API_VERSION,
+        "client_profile_read_min":CLIENT_PROFILE.0,"client_profile_write":CLIENT_PROFILE.1,"server_schema_write":SERVER_SCHEMA},
+        "artifacts":{(name):{"size":3,"sha256":"a".repeat(64)}, "future.bin":{"nested":[{"x":1},true,null,1.5,-1,"data"]}}
+    });
+    let raw = data.to_string();
+    assert!(parse(raw.as_bytes(), "0.2.9", name).is_ok());
+    for (old, replacement) in [
+        (r#""size":3"#, r#""size":2,"size":3"#),
+        (r#""x":1"#, r#""x":0,"x":1"#),
+        (
+            r#""artifacts":{"#,
+            r#""artifacts":{"ccp-server-linux-x86_64":{},"#,
+        ),
+        (
+            r#""artifacts":{"#,
+            r#""artifacts":{"ccp-client-linux-x86_64":{},"#,
+        ),
+        (r#""linux-x86_64""#, r#""linux-x86_64","linux-x86_64""#),
+        (r#""linux-x86_64""#, r#""linux-x86_64","Bad-Platform""#),
+        ("future.bin", "../future.bin"),
+    ] {
+        let changed = raw.replace(old, replacement);
+        assert_ne!(changed, raw);
+        assert!(
+            parse(changed.as_bytes(), "0.2.9", name).is_err(),
+            "{replacement}"
+        );
+    }
+}
