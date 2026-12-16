@@ -27,6 +27,10 @@
   request, so reads that share one profile run concurrently. They keep the
   lease, as before, while an intent is pending or renewal is due. Writes,
   renewals and pending-intent recovery still hold the lease throughout.
+- The Unix installer now handles quotes and backslashes in MCP paths and
+  prints valid JSON for manual setup. It backs up Claude and Cursor configs,
+  checks for concurrent edits before replacing them atomically and reports
+  skipped files. Close both apps first to avoid a simultaneous save.
 
 ## [0.2.0] - 2026-11-12
 

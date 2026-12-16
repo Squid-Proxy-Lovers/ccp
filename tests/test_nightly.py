@@ -2164,6 +2164,335 @@ else:
         self.assertNotIn(f"Created {cursor_config}", result.stdout)
         self.assertIn(f"Could not create {cursor_config}", result.stdout)
 
+    def native_entry(self):
+        return {
+            "command": str(self.home_dir / ".ccp-mcp/venv/bin/ccp-mcp-server"),
+            "env": {"CCP_CLIENT_BIN": f"{self.install_dir}/ccp-client"},
+        }
+
+    def assert_no_json_stage_files(self, *configs):
+        for config in configs:
+            self.assertEqual(list(config.parent.glob(config.name + ".ccp-*")), [], config)
+
+    def json_backups(self, config):
+        return sorted(config.parent.glob(config.name + ".backup.*"))
+
+    def last_line(self, result):
+        return re.sub(r"\x1b\[[0-9;]*m", "", result.stdout).splitlines()[-1]
+
+    def json_python_hooks(self, hook, path="", text=""):
+        """Wrap python3 so the installer's JSON host process is disturbed at one chosen point."""
+        python = self.bin_dir / "python3"
+        python.write_text(
+            f"#!{sys.executable}\n"
+            """import os, signal, sys
+if sys.argv[1:3] == ['-I', '-']:
+    source = sys.stdin.read()
+    hook = os.environ['JSON_TEST_HOOK'] if 'def create_or_update' in source else ''
+    target = os.environ['JSON_TEST_PATH']
+    text = os.environ['JSON_TEST_TEXT'].encode()
+    real_fsync, real_replace, real_link = os.fsync, os.replace, os.link
+    fired = []
+    def hooked_fsync(fd):
+        fired.append(fd)
+        if len(fired) == (2 if hook == 'backup-edit' else 1):
+            if hook in ('edit', 'backup-edit'):
+                with open(target, 'r+b') as other:
+                    other.truncate(0)
+                    other.write(text)
+            elif hook == 'swap':
+                with open(target + '.editor', 'wb') as other:
+                    other.write(text)
+                real_replace(target + '.editor', target)
+            elif hook == 'term':
+                os.kill(os.getpid(), signal.SIGTERM)
+        return real_fsync(fd)
+    def failing_replace(source_path, destination):
+        raise OSError(28, 'No space left on device')
+    def racing_link(source_path, destination):
+        with open(destination, 'wb') as other:
+            other.write(text)
+        return real_link(source_path, destination)
+    if hook in ('edit', 'backup-edit', 'swap', 'term'):
+        os.fsync = hooked_fsync
+    elif hook == 'enospc':
+        os.replace = failing_replace
+    elif hook == 'link':
+        os.link = racing_link
+    elif hook == 'deny':
+        os.access = lambda *args, **kwargs: False
+    sys.argv = sys.argv[2:]
+    exec(compile(source, '<installer>', 'exec'), {'__name__': '__main__'})
+else:
+    os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+"""
+        )
+        python.chmod(0o755)
+        return {"JSON_TEST_HOOK": hook, "JSON_TEST_PATH": str(path), "JSON_TEST_TEXT": text}
+
+    def test_json_hosts_keep_unrelated_settings_text_and_mode(self):
+        self.mcp_bridge_fixture()
+        original = {
+            "numStartups": 7,
+            "note": "café ✓ 日本",
+            "projects": {"/work": {"mcpServers": {"project": {"command": "p"}}}},
+            "mcpServers": {"other": {"command": "keep-me", "env": {"A": "1"}}},
+            "tail": [1.5, None, True, 12345678901234567890],
+        }
+        claude = self.home_dir / ".claude.json"
+        cursor = self.home_dir / ".cursor/mcp.json"
+        cursor.parent.mkdir()
+        for newline in ("\n", ""):
+            with self.subTest(trailing_newline=bool(newline)):
+                text = json.dumps(original, indent=2, ensure_ascii=False) + newline
+                for config in (claude, cursor):
+                    config.write_text(text, encoding="utf-8")
+                    config.chmod(0o640)
+                    for stale in self.json_backups(config):
+                        stale.unlink()
+                result, _ = self.install("--client")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                expected = json.loads(text)
+                expected["mcpServers"]["ccp"] = self.native_entry()
+                for config in (claude, cursor):
+                    self.assertIn(f"Added to {config}", result.stdout)
+                    written = config.read_text(encoding="utf-8")
+                    # Only the new entry differs: same layout, raw UTF-8, same final newline.
+                    self.assertEqual(
+                        written, json.dumps(expected, indent=2, ensure_ascii=False) + newline
+                    )
+                    self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+                    backups = self.json_backups(config)
+                    self.assertEqual(len(backups), 1, backups)
+                    self.assertEqual(backups[0].read_text(encoding="utf-8"), text)
+                    self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+                    self.assertIn(f"The previous version was saved as {backups[0]}", result.stdout)
+                    self.assert_no_json_stage_files(config)
+                self.assertEqual(self.last_line(result), "Done.")
+
+    def test_json_hosts_quote_special_characters_in_paths(self):
+        home = self.root / "o'brien \\h"
+        shutil.copytree(self.home_dir, home, symlinks=True)
+        install_dir = self.root / "in\"st'all\\new'+__import__('os').system('touch PWNED')+'"
+        install_dir.mkdir()
+        with patch.object(self, "home_dir", home), patch.object(self, "install_dir", install_dir):
+            self.mcp_bridge_fixture()
+            claude = home / ".claude.json"
+            claude.write_text('{"projects": {}}\n')
+            (home / ".cursor").mkdir()
+            result, _ = self.install("--client")
+            entry = self.native_entry()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(list(self.root.rglob("PWNED")), [])
+        self.assertEqual(
+            json.loads(claude.read_text()), {"projects": {}, "mcpServers": {"ccp": entry}}
+        )
+        cursor = home / ".cursor/mcp.json"
+        self.assertEqual(json.loads(cursor.read_text()), {"mcpServers": {"ccp": entry}})
+        self.assertEqual(cursor.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.last_line(result), "Done.")
+
+    def test_printed_mcp_block_is_valid_json_for_special_paths(self):
+        self.mcp_bridge_fixture()
+        install_dir = self.root / 'in"st\\all'
+        install_dir.mkdir()
+        with patch.object(self, "install_dir", install_dir):
+            result, _ = self.install("--client")
+            entry = self.native_entry()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        output = re.sub(r"\x1b\[[0-9;]*m", "", result.stdout)
+        start = output.index("{", output.index("No MCP host configs found"))
+        block, _ = json.JSONDecoder().raw_decode(output, start)
+        self.assertEqual(block, {"ccp": entry})
+
+    def test_linked_json_hosts_are_not_rewritten(self):
+        self.mcp_bridge_fixture()
+        dotfiles = self.root / "dotfiles"
+        dotfiles.mkdir()
+        original = b'{"mcpServers": {"other": {"command": "o"}}}\n'
+        real_claude = dotfiles / "claude.json"
+        real_claude.write_bytes(original)
+        claude = self.home_dir / ".claude.json"
+        claude.symlink_to(real_claude)
+        real_cursor = dotfiles / "cursor.json"
+        real_cursor.write_bytes(original)
+        cursor = self.home_dir / ".cursor/mcp.json"
+        cursor.parent.mkdir()
+        os.link(real_cursor, cursor)
+        result, _ = self.install("--client")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(claude.is_symlink())
+        self.assertEqual(real_claude.read_bytes(), original)
+        self.assertEqual(real_cursor.read_bytes(), original)
+        self.assertEqual(cursor.stat().st_nlink, 2)
+        self.assertEqual(sorted(p.name for p in dotfiles.iterdir()), ["claude.json", "cursor.json"])
+        self.assertEqual(list(self.home_dir.glob(".claude.json.*")), [])
+        self.assertEqual(list(cursor.parent.iterdir()), [cursor])
+        for config in (claude, cursor):
+            self.assertIn(
+                f"{config} is a symlink, sits under one, or has other hard links", result.stdout
+            )
+        self.assertIn('"CCP_CLIENT_BIN"', result.stdout)
+        self.assertEqual(
+            self.last_line(result),
+            "Done, with warnings: the Claude MCP config was not written; "
+            "the Cursor MCP config was not written; see above.",
+        )
+
+    def test_unusable_claude_config_is_left_unchanged_with_a_warning(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        parse = f"Could not parse {config} as UTF-8 JSON"
+        unsafe = f'Cannot add "ccp" to {config} safely'
+        cases = {
+            "malformed": (b"{not json", parse),
+            "empty": (b"", parse),
+            "not UTF-8": (b'{"a": "\xff"}', parse),
+            "byte order mark": (b"\xef\xbb\xbf{}", parse),
+            "deeply nested": (b"[" * 100000 + b"]" * 100000, parse),
+            "array": (b"[]", unsafe),
+            "servers array": (b'{"mcpServers": []}', unsafe),
+            "servers null": (b'{"mcpServers": null}', unsafe),
+            "repeated key": (b'{"a": 1, "a": 2}', unsafe),
+            "rounded number": (b'{"n": 1.0000000000000001}', unsafe),
+            "NaN": (b'{"n": NaN}', parse),
+            "infinity": (b'{"n": Infinity}', parse),
+            "negative infinity": (b'{"n": -Infinity}', parse),
+            "overflowing number": (b'{"n": 1e400}', unsafe),
+            "underflowing number": (b'{"n": 1e-400}', unsafe),
+        }
+        for label, (original, message) in cases.items():
+            with self.subTest(label):
+                config.write_bytes(original)
+                result, _ = self.install("--client")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertIn(message, result.stdout)
+                self.assertNotIn(f"Added to {config}", result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(self.json_backups(config), [])
+                self.assert_no_json_stage_files(config)
+                self.assertEqual(
+                    self.last_line(result),
+                    "Done, with warnings: the Claude MCP config was not written; see above.",
+                )
+
+    def test_existing_json_ccp_entry_is_kept_byte_for_byte(self):
+        self.mcp_bridge_fixture()
+        original = b'{"mcpServers":{"ccp":{"command":"/custom"}},"x":"\\u00e9"}'
+        claude = self.home_dir / ".claude.json"
+        cursor = self.home_dir / ".cursor/mcp.json"
+        cursor.parent.mkdir()
+        for config in (claude, cursor):
+            config.write_bytes(original)
+        result, _ = self.install("--client")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for config in (claude, cursor):
+            self.assertEqual(config.read_bytes(), original)
+            self.assertIn(f"{config} already configured", result.stdout)
+            self.assertEqual(self.json_backups(config), [])
+        self.assertEqual(self.last_line(result), "Done.")
+
+    def test_json_config_changed_during_the_update_is_not_overwritten(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        original = '{"projects": {}}\n'
+        theirs = '{"projects": {"/new": {}}, "saved": "by Claude Code"}\n'
+        for hook in ("edit", "backup-edit", "swap"):
+            with self.subTest(hook=hook):
+                config.write_text(original)
+                env = self.json_python_hooks(hook, config, theirs)
+                result, _ = self.install("--client", env_changes=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(config.read_text(), theirs)
+                self.assertIn(
+                    f"{config} changed while the installer was updating it", result.stdout
+                )
+                self.assertIn("Quit Claude and re-run", result.stdout)
+                self.assertNotIn(f"Added to {config}", result.stdout)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertEqual(self.json_backups(config), [])
+                self.assert_no_json_stage_files(config)
+
+    def test_failed_json_rename_reports_the_error_and_cleans_up(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        original = b'{"projects": {}}\n'
+        config.write_bytes(original)
+        env = self.json_python_hooks("enospc", config)
+        result, _ = self.install("--client", env_changes=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_bytes(), original)
+        self.assertIn(f"Could not update {config}: No space left on device", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+        self.assertEqual(self.json_backups(config), [])
+        self.assert_no_json_stage_files(config)
+        self.assertEqual(
+            self.last_line(result),
+            "Done, with warnings: the Claude MCP config was not written; see above.",
+        )
+
+    def test_interrupted_json_write_leaves_the_original_and_no_temp_file(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        original = b'{"projects": {}}\n'
+        config.write_bytes(original)
+        env = self.json_python_hooks("term", config)
+        result, _ = self.install("--client", env_changes=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(config.read_bytes(), original)
+        self.assertIn(f"Could not update {config}", result.stdout)
+        self.assertNotIn(f"Added to {config}", result.stdout)
+        self.assertEqual(self.json_backups(config), [])
+        self.assert_no_json_stage_files(config)
+        self.assertEqual(sorted(p.name for p in self.home_dir.glob(".claude*")), [".claude.json"])
+
+    def test_cursor_config_created_meanwhile_is_never_replaced(self):
+        self.mcp_bridge_fixture()
+        cursor = self.home_dir / ".cursor/mcp.json"
+        cursor.parent.mkdir()
+        theirs = '{"mcpServers": {"saved": {"command": "by Cursor"}}}\n'
+        env = self.json_python_hooks("link", cursor, theirs)
+        result, _ = self.install("--client", env_changes=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(cursor.read_text(), theirs)
+        self.assertIn(f"{cursor} changed while the installer was updating it", result.stdout)
+        self.assertNotIn(f"Created {cursor}", result.stdout)
+        self.assertEqual(list(cursor.parent.iterdir()), [cursor])
+
+    def test_read_only_json_config_is_left_alone(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        original = b'{"projects": {}}\n'
+        # Root ignores mode bits, so the denial is also injected; this runs on every host.
+        variants = [("injected denial", "deny")]
+        if os.geteuid() != 0:
+            variants.append(("mode 0444", ""))
+        config.write_bytes(original)
+        for label, hook in variants:
+            with self.subTest(label):
+                config.chmod(0o444 if label == "mode 0444" else 0o644)
+                env = self.json_python_hooks(hook, config)
+                result, _ = self.install("--client", env_changes=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual(config.read_bytes(), original)
+                self.assertIn(f"{config} is read-only for this user", result.stdout)
+                self.assertEqual(self.json_backups(config), [])
+                self.assert_no_json_stage_files(config)
+
+    def test_installed_json_entry_is_removed_by_uninstall(self):
+        self.mcp_bridge_fixture()
+        config = self.home_dir / ".claude.json"
+        original = '{"note": "café", "mcpServers": {"other": {"command": "o"}}}\n'
+        config.write_text(original, encoding="utf-8")
+        result, _ = self.install("--client")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ccp", json.loads(config.read_text(encoding="utf-8"))["mcpServers"])
+        result, _ = self.install("--uninstall")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(json.loads(config.read_text(encoding="utf-8")), json.loads(original))
+
     def test_source_success_publishes_executable_bytes(self):
         self.source_fixture()
         result, _ = self.install("--client", "--from-source")

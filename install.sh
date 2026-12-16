@@ -777,33 +777,350 @@ configure_codex_mcp() {
     esac
 }
 
+# Succeeds when HOME, or any component from HOME down to $1, is a symlink, or
+# when $1 is not under HOME. Such a path is managed elsewhere (a dotfiles
+# repository, for example), so neither install nor uninstall rewrites it.
+home_path_has_symlink() {
+    local path="$HOME" part
+    local -a parts
+    if [ -L "$path" ]; then return 0; fi
+    case "$1" in "$HOME"/*) ;; *) return 0 ;; esac
+    IFS=/ read -r -a parts <<< "${1#"$HOME"/}"
+    for part in "${parts[@]}"; do
+        path="$path/$part"
+        if [ -L "$path" ]; then return 0; fi
+    done
+    return 1
+}
+
+# Add one server to the mcpServers object of a JSON MCP host config (Claude's
+# ~/.claude.json, Cursor's ~/.cursor/mcp.json), with one python3 process.
+#
+#   json_mcp_tool MODE CONFIG NAME COMMAND [KEY=VALUE ...]
+#
+# Every value arrives as an argument and every file is built with json.dumps,
+# so quotes, backslashes and other characters in paths are never parsed as
+# Python or JSON syntax. MODE is:
+#   update  add mcpServers.NAME to an existing CONFIG;
+#   create  the same, but create CONFIG (mode 0600) when it does not exist;
+#   print   print the {"NAME": {...}} block for manual setup and touch nothing.
+# An update parses the file (refusing invalid UTF-8 or JSON, a non-object top
+# level or mcpServers, repeated keys, and numbers that would not round-trip),
+# leaves an existing NAME entry as it is, and keeps every other setting, the
+# key order, non-ASCII text and the trailing newline. The new text goes to a
+# temporary file in the same directory, which is fsynced and given the
+# original mode and, where permitted, owner. Save an owner-only backup as
+# CONFIG.backup.<UTC time>.<random>. After syncing the backup, check the
+# config again in case Claude Code or Cursor saved it. If the same file,
+# mode and content are still present, os.replace publishes the new file
+# atomically. A new file is linked into place, so it never replaces a file
+# created in the meantime. The final component is opened with O_NOFOLLOW, and
+# a file with other hard links is refused, so a link is never replaced by a
+# copy; callers also check the directories with home_path_has_symlink. A
+# config this user cannot write is left alone, as for Codex. The temporary
+# file is removed on every failure, including HUP, INT and TERM. Like the
+# Codex append, a writer that saves in the moment between the final read and
+# the rename can still be lost; that window is accepted.
+# Output: the first line is added (second line: backup path), created,
+# present, missing, invalid, unsafe, linked, notfile, readonly, changed,
+# badentry or failed (second line: the system error).
+json_mcp_tool() {
+    python3 -I - "$@" <<'PY'
+import decimal, errno, json, os, secrets, signal, stat, sys, tempfile, time
+
+
+class Outcome(Exception):
+    """A result reported to the shell instead of a traceback."""
+
+
+def emit(*lines):
+    sys.stdout.buffer.write(b"".join(os.fsencode(line) + b"\n" for line in lines))
+    sys.stdout.buffer.flush()
+
+
+def build_entry(command, pairs):
+    env = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep or not key or key in env:
+            raise Outcome("badentry")
+        env[key] = value
+    entry = {"command": command, "env": env}
+    try:
+        # Bytes that are not UTF-8 cannot be written to JSON faithfully.
+        json.dumps(entry, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        raise Outcome("badentry")
+    return entry
+
+
+def render(value, newline):
+    try:
+        data = json.dumps(value, indent=2, ensure_ascii=False).encode("utf-8")
+    except UnicodeEncodeError:
+        # Lone surrogates written as escapes in the file must stay escaped.
+        data = json.dumps(value, indent=2).encode("ascii")
+    return data + b"\n" if newline else data
+
+
+def unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Outcome("unsafe")
+        result[key] = value
+    return result
+
+
+def reject_constant(text):
+    # Python accepts NaN and infinities by default, but JSON does not.
+    raise Outcome("invalid")
+
+
+def exact_float(text):
+    # Check the number that json.dumps will actually write, including
+    # overflow, underflow and loss of significant digits.
+    value = float(text)
+    if decimal.Decimal(text) != decimal.Decimal(str(value)):
+        raise Outcome("unsafe")
+    return value
+
+
+def parse(raw, name):
+    try:
+        config = json.loads(
+            raw.decode("utf-8"), object_pairs_hook=unique_keys,
+            parse_float=exact_float, parse_constant=reject_constant,
+        )
+    except (ValueError, RecursionError, MemoryError, decimal.InvalidOperation):
+        raise Outcome("invalid")
+    if not isinstance(config, dict):
+        raise Outcome("unsafe")
+    servers = config.setdefault("mcpServers", {})
+    if not isinstance(servers, dict):
+        raise Outcome("unsafe")
+    if name in servers:
+        raise Outcome("present")
+    return config, servers
+
+
+def read_config(path):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags)
+    except FileNotFoundError:
+        return None, b""
+    except OSError as error:
+        if error.errno in (errno.ELOOP, errno.EMLINK):
+            raise Outcome("linked")
+        raise
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise Outcome("notfile")
+        chunks = []
+        chunk = os.read(fd, 65536)
+        while chunk:
+            chunks.append(chunk)
+            chunk = os.read(fd, 65536)
+        return info, b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def discard(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def sync_directory(path):
+    try:
+        fd = os.open(os.path.dirname(path) or ".", os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def write_synced(fd, data):
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def stage(path, data, mode, owner):
+    directory, base = os.path.split(path)
+    fd, temp = tempfile.mkstemp(dir=directory or ".", prefix=base + ".ccp-")
+    try:
+        write_synced(fd, data)
+        if owner is not None:
+            try:
+                os.chown(temp, owner.st_uid, owner.st_gid)
+            except OSError:
+                pass
+        os.chmod(temp, mode)
+    except BaseException:
+        discard(temp)
+        raise
+    return temp
+
+
+def backup(path, raw):
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    target = "%s.backup.%s.%s" % (path, stamp, secrets.token_hex(4))
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        write_synced(fd, raw)
+    except BaseException:
+        discard(target)
+        raise
+    return target
+
+
+def update(path, name, entry):
+    before, raw = read_config(path)
+    if before is None:
+        raise Outcome("missing")
+    if before.st_nlink > 1:
+        raise Outcome("linked")
+    config, servers = parse(raw, name)
+    # Renaming would bypass the file's own permissions; respect a read-only file.
+    if not os.access(path, os.W_OK):
+        raise Outcome("readonly")
+    servers[name] = entry
+    data = render(config, raw.endswith(b"\n"))
+    temp = stage(path, data, stat.S_IMODE(before.st_mode), before)
+    try:
+        saved = backup(path, raw)
+        try:
+            # A host can save while the backup is syncing. Check again as
+            # close to publication as possible, including permission changes.
+            after, current = read_config(path)
+            if after is None or not os.path.samestat(before, after) or current != raw:
+                raise Outcome("changed")
+            if (before.st_mode, before.st_uid, before.st_gid, before.st_nlink) != (
+                after.st_mode, after.st_uid, after.st_gid, after.st_nlink
+            ):
+                raise Outcome("changed")
+            os.replace(temp, path)
+        except BaseException:
+            # The rename did not happen, so the original is still in place.
+            if os.path.lexists(temp):
+                discard(saved)
+            raise
+    finally:
+        discard(temp)
+    sync_directory(path)
+    return ["added", saved]
+
+
+def create_or_update(path, name, entry):
+    try:
+        return update(path, name, entry)
+    except Outcome as outcome:
+        if outcome.args[0] != "missing":
+            raise
+    temp = stage(path, render({"mcpServers": {name: entry}}, True), 0o600, None)
+    try:
+        # link() never replaces an existing name, so a file saved meanwhile wins.
+        os.link(temp, path)
+    except FileExistsError:
+        raise Outcome("changed")
+    finally:
+        discard(temp)
+    sync_directory(path)
+    return ["created"]
+
+
+def main(mode, path, name, command, *pairs):
+    entry = build_entry(command, pairs)
+    if mode == "print":
+        emit(render({name: entry}, False).decode("utf-8"))
+        return
+    for signame in ("SIGHUP", "SIGINT", "SIGTERM"):
+        signal.signal(getattr(signal, signame), lambda *_: sys.exit(1))
+    if mode == "create":
+        emit(*create_or_update(path, name, entry))
+    else:
+        emit(*update(path, name, entry))
+
+
+try:
+    main(*sys.argv[1:])
+except Outcome as outcome:
+    if sys.argv[1] == "print":
+        sys.exit(1)
+    emit(outcome.args[0])
+except OSError as error:
+    emit("failed", error.strerror or str(error))
+PY
+}
+
+# Print a JSON MCP entry (NAME COMMAND [KEY=VALUE ...]) to add by hand.
+print_json_mcp_block() {
+    local block
+    block="$(json_mcp_tool print "" "$@")" || return 0
+    echo ""
+    printf '%s\n' "$block"
+}
+
+# configure_json_mcp LABEL CONFIG MODE NAME COMMAND [KEY=VALUE ...]
+# Add the entry with json_mcp_tool (MODE update or create) and report the
+# result. Anything that is not written is a warning, followed by the entry to
+# add by hand.
+configure_json_mcp() {
+    local label="$1" config="$2" mode="$3" name="$4" out status detail=""
+    shift 3
+    if home_path_has_symlink "$config"; then
+        status=linked
+    else
+        out="$(json_mcp_tool "$mode" "$config" "$@")" || out=failed
+        status="${out%%$'\n'*}"
+        if [ "$status" != "$out" ]; then detail="${out#*$'\n'}"; fi
+    fi
+    case "$status" in
+        added)
+            ok "Added to $config"
+            info "The previous version was saved as $detail"
+            return ;;
+        created) ok "Created $config"; return ;;
+        present) ok "$config already configured"; return ;;
+        linked) mcp_config_warning "$label" "$config is a symlink, sits under one, or has other hard links, so it was not edited. Add the \"$name\" entry under mcpServers by hand:" ;;
+        invalid) mcp_config_warning "$label" "Could not parse $config as UTF-8 JSON; it was left unchanged. Repair it and re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
+        unsafe) mcp_config_warning "$label" "Cannot add \"$name\" to $config safely: it is not a JSON object with an mcpServers object, repeats a key, or holds a number that would change when rewritten. It was left unchanged; add the entry by hand:" ;;
+        changed) mcp_config_warning "$label" "$config changed while the installer was updating it, probably because $label is running, and was left as it is. Quit $label and re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
+        readonly) mcp_config_warning "$label" "$config is read-only for this user, so it was not edited. Add the \"$name\" entry under mcpServers by hand:" ;;
+        notfile) mcp_config_warning "$label" "Could not create $config: it exists and is not a regular file. Replace it with a file holding this entry under mcpServers:" ;;
+        missing) mcp_config_warning "$label" "Could not update $config: it was removed during the update. Re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
+        badentry) mcp_config_warning "$label" "Could not build a valid \"$name\" entry for $config: a path is not valid UTF-8. Add the entry by hand." ;;
+        *) mcp_config_warning "$label" "Could not update $config${detail:+: $detail}. Add the \"$name\" entry under mcpServers by hand:" ;;
+    esac
+    print_json_mcp_block "$@"
+}
+
 configure_mcp() {
     local client_bin="$INSTALL_DIR/ccp-client"
     local venv_dir="$HOME/.ccp-mcp/venv"
     local mcp_cmd="$venv_dir/bin/ccp-mcp-server"
+    local -a mcp_entry
 
     if [ ! -f "$mcp_cmd" ]; then
         warn "MCP bridge not found at $mcp_cmd. Skipping configuration."
         return
     fi
 
-    local mcp_env
-    mcp_env="{\"CCP_CLIENT_BIN\": \"$client_bin\"}"
+    mcp_entry=(ccp "$mcp_cmd" "CCP_CLIENT_BIN=$client_bin")
     # only include server binary if it's installed (full install mode)
     if [ -f "$INSTALL_DIR/ccp-server" ]; then
-        mcp_env="{\"CCP_CLIENT_BIN\": \"$client_bin\", \"CCP_SERVER_BIN\": \"$INSTALL_DIR/ccp-server\"}"
+        mcp_entry+=("CCP_SERVER_BIN=$INSTALL_DIR/ccp-server")
     fi
-
-    local mcp_block
-    mcp_block=$(cat <<MCPEOF
-{
-  "ccp": {
-    "command": "$mcp_cmd",
-    "env": $mcp_env
-  }
-}
-MCPEOF
-)
 
     echo ""
     step "Configuring MCP hosts..."
@@ -814,69 +1131,34 @@ MCPEOF
         configure_codex_mcp "$codex_config" "$mcp_cmd" "$client_bin"
     fi
 
-    # Claude: ~/.claude.json
     local claude_config="$HOME/.claude.json"
+    local cursor_config="$HOME/.cursor/mcp.json"
+    local cursor_present=false
+    if [ -d "$HOME/.cursor" ] || [ -d "$HOME/Library/Application Support/Cursor" ]; then
+        cursor_present=true
+    fi
+    if [ -f "$claude_config" ] || [ "$cursor_present" = true ]; then
+        info "Claude Code and Cursor rewrite these files while they run and can drop a new entry. If either is open, quit it, and re-run this installer if \"ccp\" is missing afterwards."
+    fi
+
+    # Claude: ~/.claude.json
     if [ -f "$claude_config" ]; then
-        if ! python3 -c "import json; cfg=json.load(open('$claude_config')); exit(0 if 'ccp' in cfg.get('mcpServers',{}) else 1)" 2>/dev/null; then
-            local tmp
-            tmp="$(mktemp)"
-            if python3 -c "
-import json, os
-with open('$claude_config') as f:
-    cfg = json.load(f)
-env = {'CCP_CLIENT_BIN': '$client_bin'}
-if os.path.isfile('$INSTALL_DIR/ccp-server'):
-    env['CCP_SERVER_BIN'] = '$INSTALL_DIR/ccp-server'
-cfg.setdefault('mcpServers', {})['ccp'] = {'command': '$mcp_cmd', 'env': env}
-with open('$tmp', 'w') as f:
-    json.dump(cfg, f, indent=2)
-" 2>/dev/null && mv "$tmp" "$claude_config"; then
-                ok "Added to $claude_config"
-            else
-                mcp_config_warning "Claude" "Could not update $claude_config"
-            fi
-        else
-            ok "$claude_config already configured"
-        fi
+        configure_json_mcp "Claude" "$claude_config" update "${mcp_entry[@]}"
     fi
 
     # Cursor: ~/.cursor/mcp.json
-    local cursor_config="$HOME/.cursor/mcp.json"
-    if [ -d "$HOME/.cursor" ] || [ -d "$HOME/Library/Application Support/Cursor" ]; then
-        mkdir -p "$HOME/.cursor"
-        if [ ! -f "$cursor_config" ]; then
-            if echo "{\"mcpServers\": $mcp_block}" > "$cursor_config"; then
-                ok "Created $cursor_config"
-            else
-                mcp_config_warning "Cursor" "Could not create $cursor_config"
-            fi
-        elif ! python3 -c "import json; cfg=json.load(open('$cursor_config')); exit(0 if 'ccp' in cfg.get('mcpServers',{}) else 1)" 2>/dev/null; then
-            local tmp
-            tmp="$(mktemp)"
-            if python3 -c "
-import json, os
-with open('$cursor_config') as f:
-    cfg = json.load(f)
-env = {'CCP_CLIENT_BIN': '$client_bin'}
-if os.path.isfile('$INSTALL_DIR/ccp-server'):
-    env['CCP_SERVER_BIN'] = '$INSTALL_DIR/ccp-server'
-cfg.setdefault('mcpServers', {})['ccp'] = {'command': '$mcp_cmd', 'env': env}
-with open('$tmp', 'w') as f:
-    json.dump(cfg, f, indent=2)
-" 2>/dev/null && mv "$tmp" "$cursor_config"; then
-                ok "Added to $cursor_config"
-            else
-                mcp_config_warning "Cursor" "Could not update $cursor_config"
-            fi
+    if [ "$cursor_present" = true ]; then
+        if mkdir -p "$HOME/.cursor"; then
+            configure_json_mcp "Cursor" "$cursor_config" create "${mcp_entry[@]}"
         else
-            ok "$cursor_config already configured"
+            mcp_config_warning "Cursor" "Could not create $HOME/.cursor. Add the \"ccp\" entry under mcpServers in $cursor_config by hand:"
+            print_json_mcp_block "${mcp_entry[@]}"
         fi
     fi
 
     if [ ! -f "$codex_config" ] && [ ! -f "$claude_config" ] && [ ! -d "$HOME/.cursor" ]; then
         warn "No MCP host configs found. Add this to your agent's MCP config:"
-        echo ""
-        echo "$mcp_block"
+        print_json_mcp_block "${mcp_entry[@]}"
     fi
 }
 
@@ -1043,25 +1325,11 @@ uninstall_mcp_bridge() {
 # Drop mcpServers.ccp from a Claude or Cursor JSON config, but only when its
 # command is this installer's bridge. The file is rewritten through a temporary
 # file in the same directory and an atomic rename.
-# Succeeds when HOME, or any component from HOME down to $1, is a symlink.
-uninstall_path_has_symlink() {
-    local path="$HOME" part
-    local -a parts
-    if [ -L "$path" ]; then return 0; fi
-    case "$1" in "$HOME"/*) ;; *) return 0 ;; esac
-    IFS=/ read -r -a parts <<< "${1#"$HOME"/}"
-    for part in "${parts[@]}"; do
-        path="$path/$part"
-        if [ -L "$path" ]; then return 0; fi
-    done
-    return 1
-}
-
 uninstall_json_host() {
     local label="$1" config="$2" bridge="$HOME/.ccp-mcp/venv/bin/ccp-mcp-server" status mode=edit
     if [ ! -e "$config" ] && [ ! -L "$config" ]; then return; fi
     # A symlink anywhere on the path is managed elsewhere; never rewrite through it.
-    if uninstall_path_has_symlink "$config"; then
+    if home_path_has_symlink "$config"; then
         mode=check
     elif [ ! -f "$config" ]; then
         uninstall_failed "$config is not a regular file and was left unchanged. Remove the \"ccp\" entry under mcpServers by hand if present."

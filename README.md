@@ -46,6 +46,12 @@ curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install
 
 Binaries install to `~/.local/bin` by default; use `--install-dir` to change it.
 The client installer configures MCP for supported Claude, Cursor, and Codex hosts.
+Quit Claude Code and Cursor first. They rewrite `~/.claude.json` and
+`~/.cursor/mcp.json` while they run. The installer adds only the `ccp` entry,
+keeps everything else, saves the original as `<config>.backup.<time>.<random>`,
+and replaces the file atomically. The installer checks for changes just before
+replacement, but a simultaneous save can still be lost. If it detects a change,
+a linked or read-only file, or malformed JSON, it prints the entry to add by hand.
 See the [MCP guide](mcp/README.md) for agent setup and the
 [server deployment guide](docs/server.md#deployment) for Docker, source builds,
 and remote enrollment.
