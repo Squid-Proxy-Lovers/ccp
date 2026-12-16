@@ -140,6 +140,7 @@ Unix installer test does not establish Windows coverage.
 
 ## Document a change
 
+For instructions, rules and skills, follow the [agent authoring guide](agent-authoring.md).
 See [the writing guide](writing.md) for examples and check selection.
 Link to the source of a limit or type, then explain the caller's decision and
 how to recover from failure. A public guide needs a link from the

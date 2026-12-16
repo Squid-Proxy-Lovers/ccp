@@ -42,6 +42,7 @@ the other guides describe the supported native interface.
 | Set up the toolchain, run required checks, and submit changes | [Contributing](../CONTRIBUTING.md) |
 | Trace a request from a tool or panel to storage and select checks | [Development guide](development.md) |
 | Load the shared coding instructions through Claude Code | [Instruction import](../CLAUDE.md) |
+| Write, evaluate or retire coding instructions and skills | [Agent authoring](agent-authoring.md) |
 | Check the coding instructions | [Agent guide](../AGENTS.md) |
 | Select tests or run benchmarks | [Tests and verification](../tests/README.md) |
 | Review published changes | [Changelog](../CHANGELOG.md) |

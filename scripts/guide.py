@@ -24,8 +24,44 @@ class Area:
     checks: tuple[str, ...]
     platform_check: str | None = None
 
+    def matches(self, path: str) -> bool:
+        return any(fnmatchcase(path, pattern) for pattern in self.patterns)
+
 
 # Patterns match complete repository-relative paths. A change can cross boundaries.
+AGENT_AUTHORING = Area(
+    "Agent authoring",
+    (
+        "docs/agent-authoring.md",
+        "AGENTS.md",
+        "*/AGENTS.md",
+        "AGENTS.override.md",
+        "*/AGENTS.override.md",
+        "CLAUDE.md",
+        "*/CLAUDE.md",
+        "GEMINI.md",
+        "*/GEMINI.md",
+        "SKILL.md",
+        "*/SKILL.md",
+        "skills/*",
+        ".agents/skills/*",
+        ".codex/skills/*",
+        ".claude/skills/*",
+        ".github/skills/*",
+        ".claude/settings.json",
+        ".claude/agents/*.md",
+        ".claude/commands/*.md",
+        ".claude/rules/*.md",
+        ".github/prompts/*.prompt.md",
+        ".github/copilot-instructions.md",
+        ".github/instructions/*.instructions.md",
+        ".cursorrules",
+        ".cursor/rules/*.mdc",
+    ),
+    "docs/agent-authoring.md#choose-where-the-rule-belongs",
+    "AGENTS.md",
+    ("check-guides",),
+)
 DOCUMENTATION = Area(
     "Documentation",
     ("*.md",),
@@ -34,6 +70,7 @@ DOCUMENTATION = Area(
     ("check-guides",),
 )
 AREAS = (
+    AGENT_AUTHORING,
     DOCUMENTATION,
     Area(
         "Contracts and transport",
@@ -220,12 +257,10 @@ def suggest(paths: list[str]) -> list[Area]:
     selected = set()
     for path in paths:
         # Keep prose-only edits under a crate from suggesting a full rebuild.
-        if any(fnmatchcase(path, pattern) for pattern in DOCUMENTATION.patterns):
-            selected.add(DOCUMENTATION)
-            continue
-        selected.update(
-            area for area in AREAS if any(fnmatchcase(path, pattern) for pattern in area.patterns)
-        )
+        if DOCUMENTATION.matches(path):
+            selected.add(AGENT_AUTHORING if AGENT_AUTHORING.matches(path) else DOCUMENTATION)
+        else:
+            selected.update(area for area in AREAS if area.matches(path))
     return [area for area in AREAS if area in selected]
 
 

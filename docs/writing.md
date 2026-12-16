@@ -6,6 +6,7 @@
 
 | Reader's question | Best location | Evidence to include |
 | --- | --- | --- |
+| Should an instruction load automatically or become a check? | [Agent authoring](agent-authoring.md) | A concrete failure, a focused test or a blinded comparison |
 | How do I install or operate this? | Product guide under `docs/` | Prerequisites, a working command, expected effect and recovery |
 | Where should I make this change? | Crate README or [request trace](development.md) | Links to the caller, implementation and a relevant test |
 | Why does this check happen here? | Rustdoc, docstring or comment at the decision | A concrete failure that reordering or removal would cause |

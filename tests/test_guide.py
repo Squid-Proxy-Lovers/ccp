@@ -110,6 +110,72 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(plan["suggested_targets"], ["check-guides"])
         self.assertTrue(all("entry" in area for area in plan["areas"]))
 
+    def test_instruction_paths_route_to_authoring_without_a_rebuild(self):
+        for path in (
+            "AGENTS.md",
+            "CLAUDE.md",
+            "crates/server/AGENTS.md",
+            "mcp/CLAUDE.md",
+            "crates/client/AGENTS.override.md",
+            "GEMINI.md",
+            "mcp/GEMINI.md",
+            "SKILL.md",
+            "skills/package/reference.md",
+            ".agents/skills/check/reference.md",
+            ".codex/skills/check/notes.md",
+            ".claude/skills/package/scripts/run.py",
+            ".github/skills/package/reference.md",
+            ".claude/settings.json",
+            ".claude/agents/review.md",
+            ".claude/commands/review.md",
+            ".github/prompts/review.prompt.md",
+            ".agents/skills/review/SKILL.md",
+            ".claude/skills/package/SKILL.md",
+            ".claude/rules/tests.md",
+            ".github/skills/check/SKILL.md",
+            ".github/copilot-instructions.md",
+            ".github/instructions/python.instructions.md",
+            ".cursor/rules/client/read.mdc",
+            ".cursorrules",
+            "docs/agent-authoring.md",
+        ):
+            with self.subTest(path=path):
+                plan = json.loads(guide.report([path], as_json=True))
+                self.assertEqual([a["title"] for a in plan["areas"]], ["Agent authoring"])
+                self.assertEqual(plan["suggested_targets"], ["check-guides"])
+                self.assertIn("docs/agent-authoring.md#", guide.report([path], as_json=False))
+
+    def test_similar_filenames_keep_the_ordinary_documentation_route(self):
+        for path in (
+            "docs/MYAGENTS.md",
+            "mcp/skills.md",
+            "docs/skills/README.md",
+            ".github/instructions/notes.md",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(guide.suggest([path]), [guide.DOCUMENTATION])
+
+    def test_skill_helpers_preserve_other_matching_checks(self):
+        paths = [".github/skills/check/scripts/verify.py", "crates/client/src/main.rs"]
+        plan = json.loads(guide.report(paths, as_json=True))
+        self.assertCountEqual(
+            [area["title"] for area in plan["areas"]],
+            ["Agent authoring", "Client", "Quality gates"],
+        )
+        self.assertTrue(
+            {"test-client", "quality-tests", "check-guides"} <= set(plan["suggested_targets"])
+        )
+
+    def test_authoring_and_source_changes_keep_distinct_checks(self):
+        paths = ["AGENTS.md", "docs/writing.md", "crates/client/src/main.rs", "mcp/SKILL.md"]
+        plan = json.loads(guide.report(paths, as_json=True))
+        self.assertCountEqual(
+            [a["title"] for a in plan["areas"]], ["Agent authoring", "Documentation", "Client"]
+        )
+        self.assertCountEqual(
+            plan["suggested_targets"], ["check-guides", "test-client", "integration"]
+        )
+
     def test_each_source_entry_routes_back_to_its_area(self):
         for area in guide.AREAS:
             if area is not guide.DOCUMENTATION:
