@@ -257,7 +257,7 @@ pub(super) fn credential(
     roots.add(CertificateDer::from(root_der))?;
     WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .build()?
     .verify_client_cert(

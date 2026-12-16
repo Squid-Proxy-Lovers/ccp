@@ -40,7 +40,7 @@ static CRYPTO_PROVIDER_READY: Lazy<()> = Lazy::new(|| {
         clippy::let_underscore_must_use,
         reason = "another test may already have installed the process crypto provider"
     )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 });
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TLS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -212,9 +212,12 @@ impl TestServer {
                 .context("failed to add CA certificate to root store")?;
         }
 
-        let config = ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
+        let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(root_store)
+        .with_no_client_auth();
         let connector = TlsConnector::from(std::sync::Arc::new(config));
         let stream = TcpStream::connect(&address)
             .await
@@ -387,10 +390,13 @@ impl EnrolledClient {
         let private_key = PrivateKeyDer::from_pem_slice(self.client_key_pem.as_bytes())
             .context("failed to parse client private key")?;
 
-        let config = ClientConfig::builder()
-            .with_root_certificates(root_store)
-            .with_client_auth_cert(cert_chain, private_key)
-            .context("failed to build rustls client config")?;
+        let config = ClientConfig::builder_with_provider(std::sync::Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(root_store)
+        .with_client_auth_cert(cert_chain, private_key)
+        .context("failed to build rustls client config")?;
         let connector = TlsConnector::from(std::sync::Arc::new(config));
         let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(address))
             .await

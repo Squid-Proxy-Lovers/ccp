@@ -27,7 +27,7 @@ use std::net::SocketAddr;
 
 use anyhow::{Context, anyhow, bail};
 use protocol::{ClientRequest, ServerResponse, decode, encode};
-use rustls::crypto::ring;
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{RootCertStore, ServerConfig};
@@ -275,7 +275,7 @@ async fn initialize_native_runtime(
         clippy::let_underscore_must_use,
         reason = "another component may already have installed the process crypto provider"
     )]
-    let _ = ring::default_provider().install_default();
+    let _ = aws_lc_rs::default_provider().install_default();
     let bootstrap = initialize_cpp_server(session_name).await?;
     let journal = Arc::new(JournalHandle::start_guarded(
         journal_path(),
@@ -475,11 +475,17 @@ fn build_mtls_server_config(session_id: i64) -> anyhow::Result<Arc<ServerConfig>
             .context("failed to add CA certificate to root store")?;
     }
 
-    let client_verifier = WebPkiClientVerifier::builder(roots.into())
-        .build()
-        .context("failed to build client verifier")?;
+    let provider = CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(aws_lc_rs::default_provider()));
+    let client_verifier =
+        WebPkiClientVerifier::builder_with_provider(roots.into(), Arc::clone(&provider))
+            .build()
+            .context("failed to build client verifier")?;
 
-    let server_config = ServerConfig::builder()
+    let server_config = ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("failed to select server TLS versions")?
         .with_client_cert_verifier(client_verifier)
         .with_single_cert(cert_chain, private_key)
         .context("failed to build rustls server config")?;

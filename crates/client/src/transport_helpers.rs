@@ -74,7 +74,12 @@ pub(crate) async fn connect_mtls(
     let private_key = PrivateKeyDer::from_pem_slice(&client_key_pem)
         .context("failed to parse client private key")?;
 
-    let config = ClientConfig::builder()
+    let provider = rustls::crypto::CryptoProvider::get_default()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()));
+    let config = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .context("failed to select client TLS versions")?
         .with_root_certificates(root_store)
         .with_client_auth_cert(cert_chain, private_key)
         .context("failed to build rustls client config")?;

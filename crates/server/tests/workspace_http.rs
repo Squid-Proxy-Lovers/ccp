@@ -60,11 +60,12 @@ mod tests {
                 .add(CertificateDer::from_pem_slice(ca.as_bytes()).unwrap())
                 .unwrap();
         }
-        let builder =
-            ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_root_certificates(roots);
+        let builder = ClientConfig::builder_with_provider(Arc::new(
+            rustls::crypto::aws_lc_rs::default_provider(),
+        ))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots);
         let mut config = match identity {
             Some((pem, key)) => builder
                 .with_client_auth_cert(

@@ -100,7 +100,7 @@ fn signed_redemption_is_atomic_and_retry_does_not_consume_another_slot() {
     roots.add(CertificateDer::from(root)).unwrap();
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
     )
     .build()
     .unwrap();

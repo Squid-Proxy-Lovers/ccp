@@ -36,7 +36,7 @@ fn tls(f: &Fixture) -> Arc<rustls::ServerConfig> {
                 .contents,
         ))
         .unwrap();
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
         Arc::new(roots),
         provider.clone(),

@@ -84,12 +84,13 @@ async fn one_deadline_covers_outer_tls_upgrade_and_inner_http_without_renewing()
     roots
         .add(CertificateDer::from_pem_slice(trust.ca_certificate_pem.as_bytes()).unwrap())
         .unwrap();
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let connector = TlsConnector::from(Arc::new(config));
     let outer = connector
         .connect(ServerName::try_from("localhost").unwrap(), b)

@@ -135,7 +135,7 @@ fn http_config(mut config: ServerConfig) -> Arc<ServerConfig> {
 }
 
 fn provider() -> Arc<rustls::crypto::CryptoProvider> {
-    Arc::new(rustls::crypto::ring::default_provider())
+    Arc::new(rustls::crypto::aws_lc_rs::default_provider())
 }
 
 /// Explicit OS-operator operation. Existing material is never overwritten or
