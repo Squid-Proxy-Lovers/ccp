@@ -11,8 +11,8 @@ describes a different transport and feature set from current main.
 
 | Archived README topic | Current documentation |
 | --- | --- |
-| Purpose and agent coordination | [README overview](../README.md#what-ccp-does) and [collaboration examples](use-cases.md) |
-| Binary, client/MCP, Docker, and source installs | [Install](../README.md#install), [MCP setup](../mcp/README.md), and [server deployment](server.md#deployment) |
+| Purpose and agent coordination | [README overview](../README.md) and [collaboration examples](use-cases.md) |
+| Binary, client/MCP, Docker, and source installs | [Install](install.md), [MCP setup](../mcp/README.md), and [server deployment](server.md#deployment) |
 | Build from a checkout | [Build commands](../CONTRIBUTING.md#build-from-a-checkout) |
 | Create, append, search, and read entries | [Quick start](../README.md#quick-start) and [CLI reference](client.md#cli-reference) |
 | Data hierarchy, labels, and history | [Entry model](client.md#entry-model) and [search/history](client.md#search-and-history) |

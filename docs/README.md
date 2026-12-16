@@ -8,7 +8,8 @@ the other guides describe the supported native interface.
 
 | Task | Guide |
 | --- | --- |
-| Install and try the CLI | [Project README](../README.md) |
+| Try CCP from install to first enrollment | [Project README](../README.md) |
+| Install, verify, upgrade from 0.1.x or uninstall | [Installation guide](install.md) |
 | Enroll, select a session, and use commands or the Rust SDK | [Client guide](client.md) |
 | Configure an agent host | [MCP bridge](../mcp/README.md) |
 | Read and edit workspace context with guarded retries through configured MCP profiles | [Workspace MCP](workspace-mcp.md) |

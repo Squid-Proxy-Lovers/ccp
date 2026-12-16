@@ -27,7 +27,7 @@ register `ccp-workspace-mcp` as `ccp-workspace`. Use
 [`--workspace-mcp` on Linux and macOS](../docs/workspace-mcp.md#let-the-linux-and-macos-installer-register-it)
 or [`-WorkspaceMcp` on Windows](../docs/client.md#register-the-workspace-bridge-on-windows).
 For installation without a checkout or for nightlies, see
-[the README](../README.md#install) and [nightly guide](../docs/nightly-builds.md).
+[the installation guide](../docs/install.md) and [nightly guide](../docs/nightly-builds.md).
 Enroll with the server using the [client instructions](../docs/client.md#enroll-and-select-a-session).
 
 ## Agent workflow

@@ -214,7 +214,7 @@ or in `CCP_CLIENT_HOME` when that is set. Uninstall prints the path and a quoted
 
 ## Enroll and select a session
 
-Install the client using the [README instructions](../README.md#install). The
+Install the client using the [installation guide](install.md). The
 shell installer supports Linux and macOS on x86_64 and ARM64; the
 [PowerShell installer](#windows-installation) supports the Windows x86_64 client.
 Ask the server operator for a `read` or `read_write` enrollment token. Replace `YOUR_TOKEN` below; this example

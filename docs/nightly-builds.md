@@ -1,6 +1,6 @@
 # Nightly builds
 
-[Documentation index](README.md) · [Stable install](../README.md#install)
+[Documentation index](README.md) · [Stable install](install.md)
 
 Nightlies preview changes merged into `main` since the latest stable release.
 CI runs daily at **06:37 UTC** using the pinned Rust compiler and locked Cargo

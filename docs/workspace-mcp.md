@@ -61,6 +61,23 @@ variables. Replace every example path with its actual absolute path:
 }
 ```
 
+Claude reads this from `~/.claude.json` and Cursor from `~/.cursor/mcp.json`; add
+the entry to the existing configuration. For Codex, add the equivalent tables to
+`~/.codex/config.toml`:
+
+```toml
+[mcp_servers.ccp-workspace]
+command = "/absolute/path/to/ccp-workspace-mcp"
+
+[mcp_servers.ccp-workspace.env]
+CCP_WORKSPACE_CONFIG = "/absolute/path/to/workspace-mcp.json"
+CCP_CLIENT_BIN = "/absolute/path/to/ccp-client"
+```
+
+On Windows, use the [installed generation's bridge and client](client.md#register-the-workspace-bridge-on-windows),
+double the backslashes in JSON paths and restrict the configuration file's ACL to
+your user. Restart the host after changing its configuration.
+
 The bridge runs over local stdio. It has no HTTP MCP listener, automatic binary
 discovery, source build, enrollment or administrative tools. Tool arguments cannot
 choose local paths or executables. The Rust client uses the profile's pinned
@@ -68,7 +85,7 @@ CA/name/instance and actual mTLS credential; it never falls back to native acces
 
 ### Let the Linux and macOS installer register it
 
-Use the [pinned Unix installer](../README.md#macos-and-linux) with
+Use the [pinned Unix installer](install.md#macos-and-linux) with
 `--workspace-mcp`, or run this command from the current checkout.
 
 ```bash

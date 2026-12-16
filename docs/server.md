@@ -15,7 +15,7 @@ binary protocol over mutually authenticated TLS (mTLS) for data operations.
 
 ## Deployment
 
-The [root README](../README.md#install) covers binary and Docker installation.
+The [installation guide](install.md) covers binary and Docker installation.
 Binaries install to `~/.local/bin`; change this with `--install-dir`. For an explicit
 source build, install Rust through rustup, Git, Make, and Node.js 24 or newer
 with npm, then run:
