@@ -134,6 +134,71 @@ def comment_function(name, source, start, end):
     return source[:start] + replacement + source[end:]
 
 
+class CommitMessageTests(unittest.TestCase):
+    def setUp(self):
+        self.checker = load_script("commit_message.py")
+
+    def test_subject_syntax_and_length(self):
+        self.checker.check_message("fix: " + "a" * 67)
+        self.checker.check_message("docs(mcp): describe JSON responses\n\nExplain the change.")
+        for message in (
+            "",
+            "fix: " + "a" * 68,
+            "unknown: fix things",
+            "fix(unknown): describe change",
+            "fix(server):  extra space",
+            "chore: ",
+            "feat: Add command",
+            "test: cover case.",
+            "fix: trailing ",
+            "fix: repair\nmissing blank line",
+        ):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                self.checker.check_message(message)
+
+    def test_breaking_changes_require_both_marker_and_migration_footer(self):
+        subject = "feat(protocol)!: replace wire format"
+        footer = "\n\nBREAKING CHANGE: upgrade both peers before reconnecting."
+        self.checker.check_message(subject + footer)
+        self.checker.check_message(subject + "\n\nDetails." + footer + "\n")
+        self.checker.check_message(subject + "\n\nRefs: #42\n" + footer.lstrip())
+        for message in (
+            subject,
+            subject.replace("!", "") + footer,
+            subject + "\n\nBREAKING CHANGE: ",
+            subject + "\n\nDetails.\n" + footer.lstrip(),
+            subject + footer + "\n\nMore body text.",
+            subject + footer + footer,
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, "migration"):
+                self.checker.check_message(message)
+
+    def test_title_mode_accepts_breaking_subject_alone_and_rejects_extra_lines(self):
+        with patch.object(sys, "argv", ["check", "--title"]):
+            with patch.object(sys, "stdin", io.StringIO("feat(client)!: change flags\n")):
+                self.checker.main()
+            for title in ("bad title", "fix(server): change flags\nsecond title"):
+                with (
+                    self.subTest(title=title),
+                    patch.object(sys, "stdin", io.StringIO(title)),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    self.assertRaises(SystemExit) as failure,
+                ):
+                    self.checker.main()
+                self.assertEqual(failure.exception.code, 1)
+
+    def test_git_hook_strips_editor_comments_and_propagates_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "message with spaces"
+            for subject, status in (("fix: handle whitespace", 0), ("fix!: missing footer", 1)):
+                path.write_text(subject + "\n# BREAKING CHANGE: ignored Git comment\n")
+                # Only the repository hook and temporary message path enter argv.
+                result = subprocess.run(  # noqa: S603
+                    [ROOT / ".githooks/commit-msg", path], cwd=ROOT, capture_output=True
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+
+
 class ToolIntegrityTests(unittest.TestCase):
     def install(self, payload, checksum, directory):
         installer = load_script("install-lint-tools.py")
@@ -336,7 +401,6 @@ class TestIntegrityGateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / name).write_text(self.BASE if base is None else base)
-            # Fixed Git commands initialize and commit only the fixture repository.
             for command in (
                 ["init", "--quiet"],
                 ["add", name],
@@ -353,6 +417,7 @@ class TestIntegrityGateTests(unittest.TestCase):
                     "base",
                 ],
             ):
+                # Fixed Git commands initialize and commit only the fixture repository.
                 subprocess.run([git, *command], cwd=root, check=True)  # noqa: S603
             (root / name).write_text(change)
             environment = {"CCP_ALLOW_TEST_REDUCTION": "1"} if allow else {}

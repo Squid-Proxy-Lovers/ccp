@@ -1,21 +1,15 @@
 # Workspace content storage foundation
 
-This unreleased internal server API stores workspace shelves, books and
-client-owned entries in shared SQLite, with immutable revisions and recoverable
-entry archives. The [authenticated HTTP adapter](workspace-content-http.md) now
-exposes this store. The [normal client](workspace-content-client.md) now supports
-content reads, shelf/book creation and [entry mutations](workspace-content-mutations.md).
-The [workspace MCP bridge](workspace-mcp.md) also returns content reads alongside
-metadata, selections, shelf/book creation and guarded entry mutations.
+For requests and response types, see the [HTTPS API](workspace-content-http.md),
+[client reads](workspace-content-client.md) and [client writes](workspace-content-mutations.md).
 
 [Documentation index](README.md) · [Workspace access](workspace-foundation.md) ·
 [Workspace MCP](workspace-mcp.md)
 
 ## Current internal contract
 
-`foundation::AccessStore` provides `create_shelf`, `create_book`, `get_shelf`,
-`get_book`, `shelves` and `books`. Callers must supply an actor authenticated by
-the trusted transport, never an identity claimed in a request body.
+The [store](../crates/server/src/foundation/store) requires a caller authenticated
+by the transport. Ignore identity claims in request bodies.
 
 Ordinary current read/write clients and scoped workspace owners/admins can create
 non-destructive shelves and books. Read-only clients can read them. Global admin
@@ -26,11 +20,8 @@ permanent purge remains subsequent work;
 [individual entry purge](#permanently-purge-an-archived-entry) is available to
 scoped admins.
 
-Names are trimmed and contain 1–256 UTF-8 bytes without control characters.
-Descriptions preserve their exact text and are limited to 4096 UTF-8 bytes.
-Names are case-sensitive. Active shelf names are unique within a workspace;
-book names are unique within a particular shelf. UUIDs identify the records,
-so identical names in different parents do not select another target.
+See [content validation tests](../crates/server/src/foundation/tests/content.rs)
+for the accepted names, descriptions and uniqueness constraints.
 
 Read checks and queries share one SQLite snapshot. New writes check current
 credentials, bindings, grants, workspace state and scope inside the same immediate
@@ -42,8 +33,7 @@ read snapshots are not promised to be retroactively cancelled.
 Lists use UUID cursors, with limits from 1 through 500 and no fallback to another
 workspace or parent. A book cannot reference a shelf from a different workspace:
 the database enforces the composite parent/workspace foreign key. Archived shelf
-rows retain their books and are excluded from active reads; there is no public
-shelf-archive command in this slice.
+rows retain their books and are excluded from active reads. See [shelf recovery](#recover-a-whole-shelf).
 
 ## Entries, revisions and retries
 
@@ -221,21 +211,8 @@ worker. The verified legacy-content conversion gate remains in force.
 
 ## Schema and legacy data
 
-Schema 15 adds `ccp_content_shelves` and `ccp_content_books`; schema 16 adds
-entries, immutable versions and operation receipts. Schema 17 adds permanent
-body-free [client operation resolution fences](workspace-operation-resolution.md).
-Schema 18 adds shelf lifecycle revisions and immutable body-free transition
-receipts, backfilling existing shelves at revision 1 with their archive bits
-preserved. Schema 19 retains entry-operation receipts independently of entry
-version rows, with direct workspace references and immutable update/delete
-guards. Schema 20 adds the separate internal
-[guidance publication foundation](workspace-foundation.md#guidance-publication-foundation).
-Schema 21 adds retained entry-purge proof and prevents reusing purged UUIDs.
-Upgrading preserves all payloads; only a subsequent authorized explicit purge
-removes an entry. These additions leave native session payload, history, archives
-and journal storage intact. Instance identities,
-CA material, admin keys, grants and client profiles retain their existing formats.
-Native wire protocol 1 and workspace JSON API 1 are unchanged.
+See the [database upgrade guide](workspace-foundation.md#database-upgrade) and
+[ledger migration tests](../crates/server/src/foundation/tests/entries/ledger/migration.rs).
 
 The internal hierarchy API refuses a workspace mapped from a legacy native
 session until its content conversion is verified. It does not report an empty
@@ -247,9 +224,3 @@ already mixing native and workspace state remain guarded and are refused by that
 converter. Workspace activation alone never converts content; it blocks native
 access and has no in-place deactivation. See the
 [activation and backup boundary](workspace-runtime-mode.md#explicit-workspace-activation).
-
-Keep a complete protected backup before upgrading. A schema-20 binary refuses
-schema 21; rollback uses the matching whole pre-upgrade backup and its
-producing software. Do not lower the version or discard new tables to force an
-older server to open it. No power-loss, throughput or full-content migration claim
-is made by this storage foundation.

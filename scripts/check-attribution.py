@@ -1,7 +1,7 @@
 # Copyright (C) 2026 Squid Proxy Lovers
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
-"""Reject tool attribution in commit metadata and pull request titles and bodies."""
+"""Reject tool attribution and check conventional commits and pull request titles."""
 
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import unicodedata
 from pathlib import Path
+
+from commit_message import check_message, check_subject
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = (
@@ -167,7 +169,7 @@ def commit_ids(root: Path, revision_range: str | None) -> list[str]:
     return run(root, "git", "rev-list", selection).decode("ascii").splitlines()
 
 
-def commit_findings(root: Path, sha: str) -> list[str]:
+def commit_findings(root: Path, sha: str, *, conventional: bool = True) -> list[str]:
     raw = run(root, "git", "cat-file", "commit", sha).decode("utf-8", errors="replace")
     headers, separator, message = raw.partition("\n\n")
     if not separator:
@@ -179,6 +181,11 @@ def commit_findings(root: Path, sha: str) -> list[str]:
             raise ValueError(f"commit has no valid {role} identity")
         if identity_problem(match[1], match[2], role):
             problems.append(f"{role} uses a tool identity")
+        if role == "author" and conventional and match.groups() != DEPENDABOT:
+            try:
+                check_message(message)
+            except ValueError as error:
+                problems.append(str(error))
     return [f"{sha}: {problem}" for problem in problems]
 
 
@@ -221,6 +228,21 @@ def pr_endpoints(pull_request: dict[str, object]) -> tuple[str, str]:
     return values[0], values[1]
 
 
+def pr_findings(pr: dict[str, object]) -> list[str]:
+    title = string_field(pr, "title")
+    body = "" if pr.get("body") is None else string_field(pr, "body")
+    problems = [f"PR title: {finding}" for finding in text_findings(title)]
+    problems.extend(f"PR body: {finding}" for finding in text_findings(body))
+    user = pr.get("user")
+    if isinstance(user, dict) and user.get("login") == DEPENDABOT[0] and user.get("type") == "Bot":
+        return problems
+    try:
+        check_subject(title)
+    except ValueError as error:
+        problems.append(f"PR title: {error}")
+    return problems
+
+
 def event_selection(root: Path, path: Path) -> tuple[str, list[str]]:
     value: object = json.loads(path.read_bytes())
     event = object_fields(value)
@@ -231,11 +253,7 @@ def event_selection(root: Path, path: Path) -> tuple[str, list[str]]:
             else manual_pull_request(root, object_fields(event["inputs"]))
         )
         base, head = pr_endpoints(pr)
-        problems: list[str] = []
-        for field in ("title", "body"):
-            text = "" if field == "body" and pr.get(field) is None else string_field(pr, field)
-            problems.extend(f"PR {field}: {finding}" for finding in text_findings(text))
-        return f"{base}..{head}", problems
+        return f"{base}..{head}", pr_findings(pr)
     if event.get("ref") != "refs/heads/main":
         raise ValueError("push attribution checks require refs/heads/main")
     endpoints = [string_field(event, field) for field in ("before", "after")]
@@ -251,7 +269,9 @@ def main() -> None:
         "--range", dest="revision_range", help="check every commit in BASE..HEAD"
     )
     selection.add_argument(
-        "--all-history", action="store_true", help="check all commits reaching HEAD"
+        "--all-history",
+        action="store_true",
+        help="check only attribution for all commits reaching HEAD",
     )
     selection.add_argument(
         "--event", type=Path, help="read PR/push/dispatch JSON from this event file"
@@ -263,7 +283,7 @@ def main() -> None:
         )
         commits = commit_ids(ROOT, revision_range)
         for sha in commits:
-            problems.extend(commit_findings(ROOT, sha))
+            problems.extend(commit_findings(ROOT, sha, conventional=not args.all_history))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Attribution could not be checked: {error}\n")
     if problems:

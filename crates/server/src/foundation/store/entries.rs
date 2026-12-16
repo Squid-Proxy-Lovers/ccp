@@ -24,6 +24,10 @@ const REVISION_COLUMNS: &str =
 impl AccessStore<'_> {
     /// The actor must come from trusted authentication. UUIDs in this internal
     /// API are targets, never proof of identity or permission.
+    ///
+    /// Check current write access and cancellation before consulting a receipt.
+    /// Replay returns the original revision even if later writes moved the head.
+    /// A fresh change, retention state, receipt and audit share one transaction.
     pub fn mutate_entry(
         &mut self,
         actor: Actor,

@@ -42,7 +42,9 @@ def text(value: Any, maximum: int) -> None:
     if not isinstance(value, str) or not value or "\x00" in value:
         raise ToolError("invalid status text")
     bounded_text(value, maximum)
-    # Blankness belongs to the Rust client/server; Python strip has a different set.
+    # Python also counts U+001C through U+001F as spaces. Rust trim preserves them.
+    if value.isspace() and not any("\x1c" <= char <= "\x1f" for char in value):
+        raise ToolError("invalid status text")
 
 
 def headers(value: dict[str, Any]) -> None:

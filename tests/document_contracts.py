@@ -1,0 +1,204 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Check published examples without executing commands or making MCP calls."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+from ccp_mcp_server.release_contract import source_version
+from ccp_mcp_server.server import mcp
+from ccp_mcp_server.workspace import build_server
+from ccp_mcp_server.workspace_config import WorkspaceConfig
+from ccp_mcp_server.workspace_runtime import WorkspaceRuntime
+from fastmcp import Client
+from jsonschema import validate
+from markdown_it import MarkdownIt
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def documents():
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("Git required for documentation discovery")
+    # Only list filenames. Include new guides in a developer's working tree.
+    raw = subprocess.check_output(  # noqa: S603 -- Fixed Git subcommand and pathspec.
+        [git, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.md"], cwd=ROOT
+    )
+    return {ROOT / path for path in raw.decode().split("\0") if path and (ROOT / path).is_file()}
+
+
+def headings(tokens):
+    for i, token in enumerate(tokens):
+        if token.type == "heading_open":
+            yield token.tag, tokens[i + 1].content
+
+
+def anchors(tokens):
+    seen = set()
+    for _, label in headings(tokens):
+        slug = re.sub(r"[^\w -]", "", label.lower()).replace(" ", "-")
+        name = slug
+        suffix = 0
+        while name in seen:
+            suffix += 1
+            name = f"{slug}-{suffix}"
+        seen.add(name)
+    return seen
+
+
+class HtmlLinks(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.urls = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"a", "img"}:
+            self.urls.extend(v for k, v in attrs if k in {"href", "src"} and v)
+
+
+def destinations(tokens):
+    html = HtmlLinks()
+    for token in tokens:
+        if token.type == "html_block":
+            html.feed(token.content)
+        for child in token.children or ():
+            if child.type == "html_inline":
+                html.feed(child.content)
+            elif child.type in {"link_open", "image"}:
+                yield child.attrGet("href") or child.attrGet("src") or ""
+    html.close()
+    yield from html.urls
+
+
+def links(path, tokens):
+    for address in destinations(tokens):
+        url = urlsplit(address)
+        if not url.scheme and not url.netloc:
+            target = (path.parent / unquote(url.path)).resolve() if url.path else path
+            yield target, unquote(url.fragment)
+
+
+def reject_nonfinite(token):
+    raise ValueError(f"{token} is not a JSON number")
+
+
+def check_example(language, text):
+    if language == "json":
+        json.loads(text, parse_constant=reject_nonfinite)
+    elif language == "bash":
+        bash = shutil.which("bash")
+        if not bash:
+            raise RuntimeError("Bash required for example syntax checks")
+        # Parse stdin without running the example or loading a startup file.
+        subprocess.run(  # noqa: S603 -- Fixed argv and parse-only mode.
+            [bash, "--noprofile", "--norc", "-n"],
+            input=text,
+            text=True,
+            env={},
+            capture_output=True,
+            check=True,
+        )
+        if re.search(r"(?:^|\s)<[a-zA-Z][a-zA-Z_0-9-]*>(?=\s|$)", text):
+            raise ValueError("angle-bracket placeholder can redirect shell input")
+
+
+class DocumentationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        parser = MarkdownIt().enable("table")
+        cls.pages = {p: parser.parse(p.read_text()) for p in documents()}
+
+    def test_html_links_only_use_navigation_and_image_targets(self):
+        parser = HtmlLinks()
+        parser.handle_starttag("a", [("id", "section"), ("href", "#install")])
+        parser.handle_starttag("img", [("src", "banner.png"), ("alt", "CCP")])
+        parser.handle_starttag("script", [("src", "tracking.js")])
+        self.assertEqual(parser.urls, ["#install", "banner.png"])
+
+    def test_relative_links_and_heading_targets(self):
+        for path, tokens in self.pages.items():
+            for target, fragment in links(path, tokens):
+                with self.subTest(path=path.name, target=target, fragment=fragment):
+                    self.assertTrue(target.is_relative_to(ROOT) and target.exists())
+                    if fragment and target.suffix == ".md":
+                        self.assertIn(fragment, anchors(self.pages[target]))
+
+    def test_public_guides_have_an_index_link_and_one_title(self):
+        index = ROOT / "docs/README.md"
+        indexed = {target for target, _ in links(index, self.pages[index])}
+        for path, tokens in self.pages.items():
+            if not path.relative_to(ROOT).parts[0].startswith("."):
+                with self.subTest(page=path):
+                    if path != index:
+                        self.assertIn(path, indexed)
+                    if path.parent != ROOT:  # Root includes a banner and title-free instructions.
+                        self.assertEqual(sum(tag == "h1" for tag, _ in headings(tokens)), 1)
+
+    def test_fenced_examples(self):
+        for path, tokens in self.pages.items():
+            lines = path.read_text().splitlines()
+            for token in tokens:
+                if token.type == "fence":
+                    start, stop = token.map
+                    with self.subTest(path=path.name, line=start + 1):
+                        self.assertGreater(stop, start + 1)
+                        self.assertEqual(lines[stop - 1].strip(), token.markup)
+                        check_example(token.info.strip(), token.content)
+
+    def test_example_checks_reject_invalid_inputs(self):
+        with self.assertRaises(ValueError):
+            check_example("json", '{"key":}')
+        with self.assertRaises(ValueError):
+            check_example("json", '{"key": NaN}')
+        with self.assertRaises(ValueError):
+            check_example("bash", "docker run <image> command")
+        with self.assertRaises(subprocess.CalledProcessError):
+            check_example("bash", "if true")
+        with self.assertRaises(ValueError):
+            check_example("bash", "tool <TOKEN> file")
+
+    def test_shared_release_version(self):
+        import tomllib
+
+        version = source_version(ROOT)
+        workspace = tomllib.loads((ROOT / "Cargo.toml").read_text())
+        for member in workspace["workspace"]["members"]:
+            with self.subTest(member=member):
+                package = tomllib.loads((ROOT / member / "Cargo.toml").read_text())["package"]
+                self.assertEqual(package["version"], version)
+
+
+class ToolReferenceTests(unittest.IsolatedAsyncioTestCase):
+    async def test_documented_calls_match_registered_input_schemas(self):
+        async with Client(mcp) as client:
+            schemas = {
+                tool.name: tool.input_schema if hasattr(tool, "input_schema") else tool.inputSchema
+                for tool in await client.list_tools()
+            }
+        reference = (ROOT / "docs/tool-call-api.md").read_text()
+        sections = re.split(r"^### `(\w+)`\s*$", reference, flags=re.M)
+        self.assertCountEqual(sections[1::2], schemas.keys())
+        for name, section in zip(sections[1::2], sections[2::2], strict=True):
+            with self.subTest(tool=name):
+                match = re.search(r"Arguments:\s*```json\n(.*?)\n```", section, re.S)
+                self.assertIsNotNone(match)
+                arguments = json.loads(match[1])
+                schema = schemas[name]
+                self.assertLessEqual(arguments.keys(), schema["properties"].keys())
+                validate(arguments, schema)
+
+    async def test_workspace_reference_names_match_discovery(self):
+        config = WorkspaceConfig(Path(sys.executable), {"office": ROOT})
+        with WorkspaceRuntime(config) as runtime:
+            async with Client(build_server(runtime)) as client:
+                registered = {tool.name for tool in await client.list_tools()}
+        reference = (ROOT / "docs/workspace-mcp.md").read_text()
+        names = set(re.findall(r"`(workspace_[a-z_]+)`", reference))
+        self.assertEqual(names - {"workspace_id", "workspace_ids"}, registered)

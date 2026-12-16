@@ -109,9 +109,7 @@ Keep a complete protected backup and matching producing version.
 The library's `local_admin` wrappers enforce exclusive directory maintenance;
 the underlying access-store methods are trusted building blocks and must never
 be wired to first-visitor signup or remote reset endpoints. A global bearer key
-alone does not authorize these host operations. Additional-workspace first-owner
-onboarding, client TLS, the browser panel and content migration remain separate
-implementation work.
+alone does not authorize these host operations.
 
 After administration setup, [provision instance TLS identity](instance-tls-identity.md)
 with explicitly chosen server names. That is a separate local operation.

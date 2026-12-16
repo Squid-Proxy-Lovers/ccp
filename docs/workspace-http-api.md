@@ -371,9 +371,8 @@ administrators, including while the workspace is archived.
 Only the owner or global admin can archive/reactivate. Archiving preserves
 memberships and data while freezing new admission and content writes; authorized
 security administration remains available. Repeating an already applied
-archive/reactivate transition is denied. Permanent deletion is not exposed by
-this batch. Grant revocation derives its workspace from the stored grant and
-requires that workspace's owner/admin key. It preserves history and other
+archive/reactivate transition is denied. Grant revocation derives its workspace
+from the stored grant and requires that workspace's owner/admin key. It preserves history and other
 workspace access. Global client disable instead blocks the client's identity
 across the instance, including renewal and recovery, on the next protected
 request over an existing connection. It retains stored grants and history.
@@ -450,8 +449,7 @@ blocks receipt retrieval but does not revoke an already issued certificate or
 grant. Closing initial enrollment likewise preserves existing memberships.
 Physical-host admin-key reset remains a local command, without an HTTP route.
 The [workspace client](workspace-client.md#recover-into-a-separate-profile)
-supports recovery into a separate profile. Workspace MCP recovery is available
-through the MCP bridge. Browser recovery workflows are available in the bundled
+supports recovery into a separate profile. Browser recovery workflows are available in the bundled
 desktop admin panel.
 
 ## Try a protected request
@@ -618,13 +616,11 @@ HTTP/1.1 keepalive and bounded chunked JSON are handled by Hyper. Header limit i
 8 KiB and 32 fields; body limit is 64 KiB, with a 10-second body deadline. The
 exact content entry-mutation route accepts up to 2 MiB of encoded JSON.
 TLS handshake deadline is 5 seconds, header deadline 10 seconds, connection
-lifetime 120 seconds, and request budget 100 per connection. There are at most
-64 admitted connections or outstanding jobs; a disconnected database job keeps
-its slot. Responses are capped at 1 MiB, except content snapshots at 4 MiB
-(full body plus original append contribution with JSON escaping). Content list
-limits are 1–32 to fit encoded metadata within the usual response cap.
-Early data is disabled. Supported
-transfer coding is chunked; content compression and trailers are not accepted.
+lifetime 120 seconds, and request budget 100 per connection. A disconnected
+database job retains its [connection slot](workspace-foundation.md#connection-slots).
+See [content limits](workspace-content-http.md#bounds-and-failures) for snapshot
+and native history response budgets. Early data is disabled. Supported transfer
+coding is chunked; content compression and trailers are not accepted.
 Malformed framing closes the connection under Hyper's HTTP rules, including
 closing after a request with both Transfer-Encoding and Content-Length.
 

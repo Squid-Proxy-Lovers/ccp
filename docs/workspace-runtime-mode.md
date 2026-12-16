@@ -97,11 +97,3 @@ but the old stable schema-2 binary does not enforce that newer-version refusal.
 Host operators must stop older binaries and use matching backup/version
 procedures. This mechanism does not protect against a trusted host operator
 modifying or replacing the data files.
-
-Tests cover real separate-process shared/exclusive exclusion, process kill and
-restart, durable markers, missing ledger and interrupted second commit, audit
-rollback, schema-11 identity preservation, aliases, contention races and journal
-lifetime. Child-process tests exercise actual native runtime, initializer, health,
-token and discovery entry points against protected directories with unreadable
-native-format sentinels. Workspace HTTP and new content flows remain
-unverified until implemented. Local setup/reset has separate command tests.

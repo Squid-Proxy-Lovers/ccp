@@ -4,12 +4,19 @@
 """Exercise byte-level text rules, exact exceptions, and Svelte suppression ownership."""
 
 import importlib.util
+import io
+import json
+import re
 import shutil
 import subprocess
 import tempfile
+import tokenize
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+
+from document_contracts import DocumentationTests as DocumentationTests
+from document_contracts import ToolReferenceTests as ToolReferenceTests
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,6 +26,47 @@ def load_checker():
     checker = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(checker)
     return checker
+
+
+def unexplained_suppressions(source):
+    lines = source.split("\n")
+    directive = re.compile(r"#\s*(?:ruff:\s*)?noqa\b", re.I)
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type != tokenize.COMMENT or not directive.match(token.string):
+            continue
+        line = token.start[0]
+        previous = line - 2
+        while previous >= 0 and lines[previous].lstrip().startswith("@"):
+            previous -= 1
+        comment = lines[previous].strip() if previous >= 0 else ""
+        adjacent = re.match(r"#\s*[A-Za-z]", comment) and not directive.match(comment)
+        if not adjacent and not re.search(r"\s--\s+\S", token.string):
+            yield line
+
+
+class RepositoryPolicyTests(unittest.TestCase):
+    def test_suppression_reasons_ignore_literals_and_follow_decorators(self):
+        source = (
+            "value = '# noqa: F401'\n"
+            "# Public signature requires separate parameters.\n"
+            "@tool()\n"
+            "def register():  # noqa: PLR0913\n"
+            "    call()  # noqa: S603 -- Fixed command.\n"
+            "    call()  # noqa: S603\n"
+            "    call()  # noqa: S603 --\n"
+        )
+        self.assertEqual(list(unexplained_suppressions(source)), [6, 7])
+
+    def test_python_suppressions_have_reasons(self):
+        for directory in ["mcp/src", "scripts", "tests"]:
+            for path in (ROOT / directory).rglob("*.py"):
+                with self.subTest(source=path.relative_to(ROOT)):
+                    self.assertEqual(list(unexplained_suppressions(path.read_text())), [])
+
+    def test_repository_disables_automatic_attribution(self):
+        settings = json.loads((ROOT / ".claude/settings.json").read_text())
+        for key in ("commit", "pr", "sessionUrl"):
+            self.assertEqual(settings["attribution"][key], "" if key != "sessionUrl" else False)
 
 
 class TextRuleTests(unittest.TestCase):

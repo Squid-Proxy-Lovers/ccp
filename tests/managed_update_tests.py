@@ -434,8 +434,8 @@ try: result=claim(Store(Path(sys.argv[2])))
 except (ValueError,OSError): result=None
 print(json.dumps(result))
 """
-        # Fixed owned Python and script, operating only on this temporary policy/store.
         children = [
+            # Fixed owned Python and script, operating only on this temporary policy/store.
             subprocess.Popen(  # noqa: S603
                 [sys.executable, "-c", script, str(ROOT / "mcp/src"), str(self.store.root)],
                 stdout=subprocess.PIPE,
