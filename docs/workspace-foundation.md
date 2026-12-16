@@ -75,6 +75,29 @@ ccp-server up --data-dir ./ccp-data --name ccp.example.com --name localhost \
   --https-listen 0.0.0.0:8443 --mtls-listen 0.0.0.0:8444
 ```
 
+### Connection slots
+
+The HTTPS and mTLS listeners share a pool of connection slots. A connection holds
+one slot from admission until it closes, and a database job it started keeps the
+slot until the job finishes. The pool has 64 slots by default. Set
+`CCP_MAX_CONNECTIONS` before starting the server to change it. Values are clamped
+to 16 through 4096, and a missing or non-numeric value keeps 64:
+
+```bash
+CCP_MAX_CONNECTIONS=256 ccp-server up --data-dir ./ccp-data
+```
+
+The server accepts up to twice the slot count in active and waiting connections
+combined. At that limit, both listeners pause until a connection task finishes.
+Further connections remain subject to the operating system's listen backlog.
+
+When every slot is busy, an accepted connection waits up to five seconds for a
+free slot. A waiting connection holds no slot. Its 120-second deadline starts
+at admission. If no slot frees in time, or the server shuts down,
+the server closes the connection without a response. Clients with long round
+trips hold slots longer, so a server with many distant clients may need more
+slots. Shutdown waits for every slot, so database jobs still drain first.
+
 ### Docker
 
 The image's default command runs the same setup flow and binds both listeners

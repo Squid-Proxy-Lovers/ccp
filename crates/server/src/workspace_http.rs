@@ -157,7 +157,9 @@ impl WorkspaceServer {
         shutdown: impl Future<Output = anyhow::Result<()>>,
     ) -> anyhow::Result<Report> {
         tokio::pin!(shutdown);
-        let budget = Arc::new(Semaphore::new(64));
+        let slots =
+            session::parse_admission_slots(std::env::var("CCP_MAX_CONNECTIONS").ok().as_deref());
+        let budget = Arc::new(Semaphore::new(usize::from(slots)));
         let (stop, receiver) = watch::channel(false);
         let mut tasks = JoinSet::new();
         tasks.spawn(retention_worker::run(
@@ -167,13 +169,14 @@ impl WorkspaceServer {
         ));
         let mut report = Report::default();
         let outcome = loop {
+            let accepting = session::can_accept(tasks.len(), slots);
             tokio::select! {
                 result = &mut shutdown => break result,
-                result = self.https.accept() => {
+                result = self.https.accept(), if accepting => {
                     let (socket, _) = result.context("HTTPS accept failed")?;
                     session::spawn(&mut tasks, socket, session::Endpoint { acceptor: self.https_tls.clone(), surface: Surface::Https, tunnels: self.websocket_tunnels }, self.state.clone(), receiver.clone(), budget.clone());
                 }
-                result = self.mtls.accept() => {
+                result = self.mtls.accept(), if accepting => {
                     let (socket, _) = result.context("mTLS accept failed")?;
                     session::spawn(&mut tasks, socket, session::Endpoint { acceptor: self.mtls_tls.clone(), surface: Surface::Client, tunnels: false }, self.state.clone(), receiver.clone(), budget.clone());
                 }
@@ -203,10 +206,13 @@ impl WorkspaceServer {
         // A cancelled HTTP future cannot cancel spawn_blocking. Wait for every
         // admission slot, including those retained by detached SQL jobs, before
         // reporting a successful stop or releasing the runtime's lease.
-        let all_slots = timeout(Duration::from_secs(30), budget.acquire_many_owned(64))
-            .await
-            .context("workspace database jobs did not drain")?
-            .context("workspace admission budget closed")?;
+        let all_slots = timeout(
+            Duration::from_secs(30),
+            budget.acquire_many_owned(u32::from(slots)),
+        )
+        .await
+        .context("workspace database jobs did not drain")?
+        .context("workspace admission budget closed")?;
         drop(all_slots);
         let cleanup_slot = timeout(
             Duration::from_secs(30),
