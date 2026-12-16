@@ -337,8 +337,8 @@ before returning typed JSON. Lifecycle metadata does not grant authority to
 archive or restore; those operations remain on the scoped admin HTTPS API.
 
 Pages default to 32 items and accept 1–32. Follow `data.next_cursor` as `query.after`;
-history uses positive revision numbers, other pages use canonical lowercase
-hyphenated UUIDs. `revision` and history cursors must fit a positive signed64-bit
+entry history uses positive revisions and native history uses ordinals.
+Use UUID cursors for the other lists. `revision` and history cursors must fit a positive signed64-bit
 integer. Omit the entry revision for its current version. A historical snapshot
 separates current entry metadata from the requested revision and exact text,
 description, labels and original append contribution.
@@ -498,10 +498,8 @@ never automatically resumed. Clearing a file does not promise secure erasure of
 disk pages or backups. The Rust profile and its durable entry intent are separate
 and are never removed with these temporary files.
 
-The bridge runs at most eight Rust children, waits at most two seconds for a
-process slot, and gives each child 60 seconds. Only the fixed entry-snapshot
-command gets 4 MiB of stdout, preserving escaped text and append contributions;
-all other commands retain 1 MiB. There is no tool argument to raise these limits.
+The [process runner](../mcp/src/ccp_mcp_server/workspace_process.py) sets
+concurrency, time and output limits. Callers cannot raise those limits.
 Selection operations using one handle/alias serialize. Guidance, content and
 status reads sharing one profile can overlap their server requests when
 credentials are current and no operation is pending. Writes on the same
@@ -541,9 +539,8 @@ completion or task ownership. See the [status contract](workspace-status.md).
 
 All seven take `profile`. Writes require explicit caller-chosen UUIDs and current
 CAS revision; there is no mutable default resolution during publication. They
-use private payload files and the Rust client's durable original request. The
-message is 1–4096 UTF-8 bytes and the optional label 1–128 bytes, with NUL and
-blank text refused by the Rust client/server. Unicode text otherwise stays exact.
+use private payload files and the Rust client's durable original request. See
+[status text limits](workspace-status.md#current-core-operations).
 Client identity comes from mTLS; the label cannot grant authority.
 
 An unconfirmed write retains its original pending intent. Inspect its body-free

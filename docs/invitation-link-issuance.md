@@ -1,8 +1,7 @@
 # Issue an enrollment link
 
 Unreleased workspace API 1, server schema 27. This endpoint creates a versioned
-enrollment link with explicit server-side lifetime and use limits. Panel and
-client-command integration are separate work until their end-to-end checks pass.
+enrollment link with explicit server-side lifetime and use limits.
 
 [Documentation index](README.md) · [Link format](enrollment-links.md) · [Workspace API](workspace-http-api.md)
 

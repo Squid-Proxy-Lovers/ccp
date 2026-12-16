@@ -157,7 +157,8 @@ cannot use remembered IDs or prior ownership to bypass current authorization.
 
 ## Trust, validation and renewal
 
-The client holds its private profile lease through the request. It verifies the
+See [profile storage and recovery limits](workspace-client.md#profile-storage-and-recovery-limits).
+The client verifies the
 saved credential, pinned CA, hostname and intended instance before posting the
 content target. Reads use current mTLS authority; there are no admin keys,
 proxy identities, plaintext transport or native fallback in this namespace.

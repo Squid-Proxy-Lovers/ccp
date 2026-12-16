@@ -30,21 +30,7 @@ For installation without a checkout or for nightlies, see
 [the installation guide](../docs/install.md) and [nightly guide](../docs/nightly-builds.md).
 Enroll with the server using the [client instructions](../docs/client.md#enroll-and-select-a-session).
 
-## Agent workflow
-
-The bridge supplies MCP instructions telling agents to search before writing,
-share useful findings, and read `ccp://help`. That resource describes the data model,
-workflow, tools, and organization examples. Host behavior determines when an agent
-reads and follows those instructions.
-
 ## Tools and resources
-
-| Group | Tools |
-| --- | --- |
-| Read | `list_entries`, `get_entry`, `get_history`, `get_entry_at`, `export_bundle` |
-| Search | `find_entries`, `find_shelves`, `find_books`, `search_context`, `search_deleted_entries` |
-| Write | `add_shelf`, `add_book`, `add_entry`, `append_entry` |
-| Session and diagnostics | `enroll`, `sessions`, `brief_me`, `server_status`, `server_health` |
 
 The [tool-call reference](../docs/tool-call-api.md) documents all arguments and
 response shapes. `ccp://sessions` lists this client's enrolled sessions;
@@ -70,3 +56,28 @@ Use [CONTRIBUTING.md](../CONTRIBUTING.md) from the repository root. `make lint-p
 checks the bridge and smoke scripts; `make mcp-smoke` exercises actual tools through
 the CLI and a temporary TLS server. CI repeats the smoke across supported
 Python/FastMCP combinations.
+
+## Change a tool
+
+The native bridge registers functions in [server.py](src/ccp_mcp_server/server.py).
+For workspace work, follow one tool from [build_server](src/ccp_mcp_server/workspace.py)
+to the adapter and its [runtime](src/ccp_mcp_server/workspace_runtime.py).
+A configured alias chooses a profile. A selection handle separates caller
+preferences within that runtime. Never treat a handle as permission to read.
+
+For a new workspace argument, check four places.
+
+1. Match the public name and optionality in the SDK schema. Check the
+   [raw argument middleware](src/ccp_mcp_server/workspace_validation.py) for
+   input that must be refused before conversion.
+2. Check the serialized request sent through the
+   [process adapter](src/ccp_mcp_server/workspace_process.py). Assert invalid
+   input launches no child and private text stays out of error messages.
+3. Check returned values against the requested target. Include a mismatched
+   response and test the exact accepted value independently of the input object.
+4. Review [guidance delivery](src/ccp_mcp_server/workspace_delivery.py). After
+   a successful write, a guidance failure should leave the primary receipt
+   intact. Refresh guidance explicitly instead of replaying the write.
+
+Run `make test-mcp` while editing and `make check-guides` after changing tool
+names or examples. Then run `make mcp-smoke` to cross the real process boundary.

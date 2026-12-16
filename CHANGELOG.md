@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `make guide` suggests source files, guides and checks for a change. The
+  same suggestions appear in pull request summaries.
+- The admin panel builds with Vite 8.3.8.
+
+### Fixed
+
+- Workspace MCP now rejects blank status messages and agent labels on input
+  and readback. It preserves valid text exactly, including control characters
+  that the Rust client accepts as nonblank.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added

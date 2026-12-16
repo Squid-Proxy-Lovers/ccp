@@ -155,8 +155,6 @@ these actions do not have a browser retry mechanism. Reported work has its own
 [status view](workspace-status.md#inspect-reported-work-in-the-desktop-panel), with
 explicit clear controls for scoped owners/admins in active workspaces. Unknown
 clear outcomes retain their original UUID/revision for deliberate exact retry.
-Use their existing APIs where available. Whole-workspace deletion and legacy
-conversion remain separate unfinished work.
 
 A confirmed workspace creation displays its owner key before refreshing the
 workspace list; a failed list read keeps the key available for copying. If the
@@ -389,8 +387,9 @@ is not a redemption lease or a causal operation receipt. No secret can be
 retrieved. An empty list does not establish initial-group eligibility. The separate initial
 group section reads the real window state before offering its controls.
 
-In an active workspace, choose the requested data access and a 1–168 hour lifetime,
-then **Create invitation**. Copy its one-time secret privately before navigating
+In an active workspace, choose the access and
+[link lifetime](invitation-link-issuance.md#create-a-link-in-the-panel).
+Copy its one-time secret privately before navigating
 away. Creation does not select the workspace for the client. **Revoke invitation**
 is available to scoped owners/admins while archived too; it preserves existing
 client grants/content. Revoking an initial-group invitation closes its window.
@@ -420,11 +419,9 @@ state, history and archive status. Issuing an individual invitation permanently
 seals an unused initial group phase, even before any client redeems it.
 **Configure initial group** appears only when the status read currently permits
 opening. It opens a separate form so a group draft cannot silently replace an
-individual-invitation draft. Choose a positive
-admission capacity, a positive whole lifetime in hours, or both. Neither numeric
-field has a default. Confirm the initially unchecked single-phase acknowledgement
-and review the exact bounds before creating the one-time group invitation.
-Extreme deadlines outside the browser’s date range require the API.
+individual-invitation draft. Review the
+[group cap and lifetime](invitation-link-issuance.md#create-a-link-in-the-panel)
+and confirm the single-phase acknowledgement before issuing the link.
 
 Copy and deliver the secret privately before leaving. A lost group secret cannot
 be retrieved or replaced by reopening the phase. Inspect/revoke that invitation

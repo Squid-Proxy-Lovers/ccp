@@ -77,4 +77,3 @@ reconstruction is introduced.
 Older low-level creation/appointment primitives remain available for trusted
 embedded callers, but they do not deliver credentials. The HTTPS creation routes
 use these composite operations to preserve the first-key delivery boundary.
-Browser session, CSRF and human secret-delivery workflows remain pending.

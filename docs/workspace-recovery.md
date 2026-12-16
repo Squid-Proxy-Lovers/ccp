@@ -4,8 +4,8 @@ This unreleased API lets an authorized administrator issue a fresh
 individual recovery invitation for an existing registered client. It preserves
 the client UUID and current grants. The [workspace HTTPS API](workspace-http-api.md)
 exposes scoped issuance, status, revocation and public certificate redemption.
-Verify the server CA and name before transmitting secrets. Normal client/MCP
-commands support recovery into a separate empty profile; see the
+Verify the server CA and name before transmitting secrets. The client CLI
+supports recovery into a separate empty profile; see the
 [client recovery steps](workspace-client.md#recover-into-a-separate-profile).
 Workspace MCP uses explicitly configured client profiles. The
 [desktop client-access view](workspace-browser-session.md#recover-or-explicitly-readmit-a-registered-client)

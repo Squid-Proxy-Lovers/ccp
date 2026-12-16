@@ -127,7 +127,8 @@ People manage all of this in the
 
 ## Documentation
 
-Start at the [documentation index](docs/README.md), or choose a task:
+Start at the [documentation index](docs/README.md). To change the code,
+[trace a request and choose tests](docs/development.md).
 
 - [Install, upgrade and uninstall](docs/install.md)
 - [Workspace client](docs/workspace-client.md) and [workspace selection](docs/workspace-selection.md)
