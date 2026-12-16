@@ -60,7 +60,7 @@ see [server setup](docs/workspace-foundation.md#start-an-instance-in-one-command
 
 ### macOS and Linux
 
-These commands pin the installer to commit `35ba478`, which includes
+These commands pin the installer to commit `6075961`, which includes
 workspace registration and uninstall support. It downloads stable binaries using
 Python 3 and the GitHub releases API. If you install the MCP bridge, it also
 verifies the matching release archive. Close Claude Code and Cursor before
@@ -68,10 +68,10 @@ installation so they cannot overwrite config changes.
 
 ```bash
 # Server and client
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/35ba478b152ab462d34d6700058d2344114ce30a/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash
 
 # Client and Python MCP bridge for an existing server
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/35ba478b152ab462d34d6700058d2344114ce30a/install.sh | bash -s -- --client
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client
 ```
 
 Binaries install to `~/.local/bin`. Use `--install-dir` to choose another directory.
@@ -80,13 +80,14 @@ detected hosts. To register the workspace bridge alongside it, use the
 following command.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/35ba478b152ab462d34d6700058d2344114ce30a/install.sh | bash -s -- --client --workspace-mcp
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
 ```
 
 The installer adds missing entries and keeps existing ones. It backs
 up Claude and Cursor JSON files before replacing them atomically. Quit both
 apps first. A simultaneous save can still be lost after the final check for
-changes. If a file is skipped, follow the printed instructions for manual
+changes. The installer leaves files with more than 256 levels of JSON
+nesting untouched. If a file is skipped, follow the instructions for manual
 setup. You still need to [list the profiles the host may use](#mcp-setup).
 
 From a source checkout, run `bash ./install.sh --client --workspace-mcp --from-source` to build the client and install the bridge locally.
@@ -144,7 +145,7 @@ Close Claude Code and Cursor first. On macOS and Linux, use the same installer
 as above. The v0.2.0 release scripts predate uninstall support.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/35ba478b152ab462d34d6700058d2344114ce30a/install.sh | bash -s -- --uninstall
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --uninstall
 ```
 
 If you chose a custom directory, pass the same `--install-dir`. The script
