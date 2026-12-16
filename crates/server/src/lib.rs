@@ -2,6 +2,14 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! Two serving modes share initialization and directory coordination.
+//!
+//! Native connections dispatch through [`message`] to [`state`]. Workspace
+//! requests enter [`workspace_http`], which translates external representations
+//! into operations on [`foundation`]. Keep current permission checks with the
+//! store operation so HTTP, browser and local callers share the same rules.
+//! See [`directory_mode`] before adding a process that opens instance data.
+
 pub mod auth_request;
 pub mod directory_mode;
 pub mod foundation;

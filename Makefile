@@ -6,9 +6,31 @@ BASE ?= origin/main
 export RANGE
 export PATH := $(abspath $(LINT_BIN)):$(PATH)
 
+.PHONY: guide test-workspace-mcp check-quick check-guides test-protocol test-client test-server test-mcp test-panel lint-panel
 .PHONY: check nightly-tests installer-tests quality-tests tools build test integration mcp-smoke compat coverage semver test-integrity lint lint-fast lint-text lint-attribution lint-rust lint-docs lint-deps lint-python lint-types lint-deadcode lint-shell lint-workflows lint-secrets security fmt hooks help
 
-check: lint-fast quality-tests coverage integration test-integrity semver ## Run the offline gates a pull request must pass.
+guide: ## Suggest relevant guides and checks for local changes without running them.
+	$(PYTHON) scripts/guide.py
+
+check-quick: lint-python lint-types lint-text check-guides ## Check tooling, Python and documentation without building Rust.
+
+check-guides: ## Verify guide links, examples, MCP references and repository guidance.
+	$(PYTHON) -m unittest discover -s tests -p 'test_repo_hygiene.py' -v
+	$(PYTHON) -m unittest discover -s tests -p 'test_guide.py' -v
+
+test-protocol: ## Run protocol and transport tests.
+	$(CARGO) test --locked -p protocol -p ccp-transport
+
+test-client: ## Run client unit and integration tests.
+	$(CARGO) test --locked -p client -- --test-threads=1
+
+test-server: ## Run server unit and integration tests.
+	$(CARGO) test --locked -p server -- --test-threads=1
+
+lint-panel: ## Type-check the Svelte panel with warnings treated as errors.
+	npm --prefix crates/server/web run check
+
+check: lint-fast lint-panel quality-tests coverage integration test-integrity semver ## Run the offline gates a pull request must pass.
 
 nightly-tests: ## Check nightly packaging, failure recovery, and channel installation.
 	$(PYTHON) -m unittest discover -s tests -p 'test_nightly.py' -v
@@ -16,11 +38,17 @@ nightly-tests: ## Check nightly packaging, failure recovery, and channel install
 installer-tests: ## Run isolated Docker installer regressions.
 	$(PYTHON) tests/docker_install.py
 
-quality-tests: ## Run quality-tool and CLI-accounting regressions.
+quality-tests: check-guides test-workspace-mcp test-panel ## Run quality-tool, bridge, panel and CLI-accounting regressions.
 	$(PYTHON) -m unittest discover -s tests -p 'test_quality.py' -v
-	$(PYTHON) -m unittest discover -s tests -p 'test_repo_hygiene.py' -v
 	$(PYTHON) -m unittest discover -s tests -p 'test_attribution.py' -v
+
+test-mcp: test-workspace-mcp ## Check native discovery and workspace tools without release binaries.
+	$(PYTHON) -m unittest discover -s tests -p 'test_quality.py' -k Native -v
+
+test-workspace-mcp: ## Check the workspace bridge in process.
 	$(PYTHON) -m unittest discover -s tests -p 'test_workspace_mcp.py' -v
+
+test-panel: ## Run Node panel, onboarding, enrollment and dependency regressions.
 	node --test tests/workspace_panel.mjs tests/onboarding_panel.mjs tests/enrollment_link.mjs tests/frontend_dependency.mjs
 
 tools: ## Install pinned quality tools in the active venv and .lint-tools/bin.

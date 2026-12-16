@@ -96,10 +96,8 @@ even if its ID remains in the original public receipt. Global disable and the
 revocation of all readable bindings deny retry. Further renewal of the new
 credential ends retrieval through the previous receipt.
 
-Schema 9 records supersession separately from administrative revocation. Future
-network integration needs a dedicated retry-only authorization path for a
-verified superseded peer; it must never admit that peer to ordinary operations.
-No such network endpoint or automatic client renewal scheduler exists yet.
+The [registered-peer adapter](registered-tls-peers.md) restricts a superseded
+peer to renewal retries.
 An already expired credential requires
 [fresh targeted administrative recovery](workspace-recovery.md).
 
@@ -126,23 +124,6 @@ The [registered-peer adapter](registered-tls-peers.md) checks these records
 against the actual completed TLS peer on every request; a JSON identity field
 or certificate signature alone is insufficient. The
 [foundation migration and backup rules](workspace-foundation.md) apply.
-
-## Verification scope
-
-Tests verify the real signed certificate against its CA, ignore hostile CSR
-names/usages, reject invalid signatures and identity claims, preserve registration
-on second-workspace admission, roll back failed audits, enforce quota under
-concurrent admission, return one result under concurrent retry, retain receipts
-across database reopening, and enforce current lifecycle/revocation/expiry.
-Native CLI/MCP compatibility remains separately tested. Actual localhost
-HTTPS/mTLS enrollment, admission, discovery and renewal flows are tested by the
-limited API batch. [Initial client-profile bootstrap](workspace-client.md) is
-tested separately. Client joining, automatic renewal/recovery, context selection,
-MCP integration and the browser UI are also covered separately.
-
-Renewal tests cover current bound-scope capture, changed roles, archived reads,
-revocation/disable/expiry, exact retry, competing and identical concurrent
-rotations, audit/CA failure rollback, schema-8 upgrade and database reopening.
 
 Recovery can revoke a credential's binding in one workspace while retaining its
 other bindings. Both ordinary data authorization and renewal exclude revoked

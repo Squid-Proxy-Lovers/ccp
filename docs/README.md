@@ -40,8 +40,14 @@ the other guides describe the supported native interface.
 | Task | Guide |
 | --- | --- |
 | Set up the toolchain, run required checks, and submit changes | [Contributing](../CONTRIBUTING.md) |
-| Brief a coding agent on the repository standard | [Agent guide](../AGENTS.md) |
+| Trace a request from a tool or panel to storage and select checks | [Development guide](development.md) |
+| Review the admin panel and its setup flows | [Web UI handoff](web-ui-handoff.md) |
+| Understand the metrics shown on Overview | [Dashboard case study](dashboard-case-study.md) |
+| Load the shared coding instructions through Claude Code | [Instruction import](../CLAUDE.md) |
+| Write, evaluate or retire coding instructions and skills | [Agent authoring](agent-authoring.md) |
+| Check the coding instructions | [Agent guide](../AGENTS.md) |
 | Select tests or run benchmarks | [Tests and verification](../tests/README.md) |
+| Review published changes | [Changelog](../CHANGELOG.md) |
 | Read historical performance measurements | [Recorded benchmarks](benchmarks.md) |
 | Build the client crate | [Client crate](../crates/client/README.md) |
 | Build the server crate | [Server crate](../crates/server/README.md) |
@@ -77,7 +83,7 @@ the other guides describe the supported native interface.
 | Understand explicit readmission of a revoked workspace member | [Targeted readmission](workspace-readmission.md) |
 | Understand native/workspace data-directory exclusion and activation | [Runtime mode isolation](workspace-runtime-mode.md) |
 | Understand registered mTLS peers and renewal-only retries | [Registered TLS peers](registered-tls-peers.md) |
-| Edit documentation | [Writing guide](writing.md) |
+| Edit documentation | [Writing and verifying examples](writing.md) |
 
 ## Earlier versions
 

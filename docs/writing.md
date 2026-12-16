@@ -1,47 +1,52 @@
-# Documentation writing guide
+# Maintain the development guides
 
-Write for someone trying to complete a task or understand a contract.
-[Documentation index](README.md) · [Contribution requirements](../CONTRIBUTING.md)
+[Documentation index](README.md) · [Development guide](development.md)
 
-## Structure
+## Place the explanation near its reader
 
-- Keep the root README to purpose, installation, quick start, and links.
-- Put a task's prerequisites and commands before implementation details.
-- Use one title, sentence-case headings, and a short contents list for long guides.
-- Use numbered steps for sequences and tables for choices, fields, or commands.
-- Keep one canonical explanation of a contract; link to it from related pages.
-- Link every public Markdown document from the documentation index. Add a return
-  link from guides so readers can continue browsing.
-- Label historical behavior with its branch and revision. Verify claims against
-  the current source before describing them as supported behavior.
+| Reader's question | Best location | Evidence to include |
+| --- | --- | --- |
+| Should an instruction load automatically or become a check? | [Agent authoring](agent-authoring.md) | A concrete failure, a focused test or a blinded comparison |
+| How do I install or operate this? | Product guide under `docs/` | Prerequisites, a working command, expected effect and recovery |
+| Where should I make this change? | Crate README or [request trace](development.md) | Links to the caller, implementation and a relevant test |
+| Why does this check happen here? | Rustdoc, docstring or comment at the decision | A concrete failure that reordering or removal would cause |
+| What must stay compatible? | Type, fixture or integration test | Accepted and rejected cases, including earlier data when applicable |
+| What should I run first? | [Change guide](../scripts/guide.py) and [test guide](../tests/README.md) | A public Make target and the behavior it covers |
 
-## Language
+For example, a reader who gets a timeout after appending text needs to know
+which operation to inspect. Explain how to find the original pending intent,
+what resume does, and when resolution can cancel a delayed request. Link to
+[the recovery procedure](workspace-operation-resolution.md). Keep the exact
+binding fields in the typed request and its tests.
 
-Use familiar words, active voice, and concrete verbs. State what an operation does
-and what the reader needs to do. Explain a technical term when introducing it.
+## Verify a contribution
 
-Avoid em dashes, rhetorical contrasts, slogan-like fragments, generic praise,
-buzzwords, and filler such as “seamlessly,” “leverage,” “delve,” and “it's worth
-noting.” Keep sentences connected and remove repeated explanations. Claims about
-speed, security, automation, or reliability need evidence or a stated limit.
+1. Choose a unique heading with ordinary words. Link new public pages from
+   the [index](README.md). Prefer stable file and heading links over line numbers.
+2. Label shell and JSON fences. State the working directory and use fake
+   identifiers. Explain the effect before a command that changes persistent data.
+3. Run `make check-guides`. Review the reported file, tool or heading. If a
+   guide advertises a new Make target, give it a help description in the
+   [Makefile](../Makefile) so it appears in `make help`.
+4. Verify the procedure itself. A Bash syntax check cannot validate flags
+   or prove the command produced the promised result. A link check cannot
+   establish whether the destination still explains the intended behavior.
 
-Keep distinctions readers need: a checksum detects changed data, while sender
-authentication requires a separate trust mechanism. Describe error conditions,
-permissions, and data loss risks next to the relevant operation.
+## Extend change suggestions
 
-## Examples and verification
+First add a focused check with a stable target. In
+[guide.py](../scripts/guide.py), associate the relevant path patterns with
+a guide heading, source entry point and Make targets. Patterns match whole
+repository-relative paths and can overlap. Add a representative path to
+[the route tests](../tests/test_guide.py). Check the proposed output on a
+real example in both text and JSON modes.
 
-- State whether commands run from a checkout, an installed CLI, or a container.
-- Use shell-valid replacement values such as `YOUR_TOKEN` in executable examples.
-  Reserve angle-bracket placeholders for inline reference syntax.
-- Make JSON examples parseable. State which values are illustrative and which
-  fields or formats are part of the contract.
-- Check relative links, heading anchors, code fences, shell syntax, command flags,
-  and tool signatures. Check that the index reaches every public Markdown file.
-- Preserve useful information when shortening text; move it into its canonical
-  guide and update links. Record intentionally removed or obsolete material.
+```bash
+python3 scripts/guide.py crates/server/web/src/App.svelte
+python3 scripts/guide.py --json crates/server/web/src/App.svelte
+make check-guides
+```
 
-This policy follows [Google's guidance on tone](https://developers.google.com/style/tone),
-[Google's heading guidance](https://developers.google.com/style/headings), and
-[Microsoft's advice on concise language](https://learn.microsoft.com/en-us/style-guide/word-choice/use-simple-words-concise-sentences).
-The punctuation and rhetorical-contrast rules are this project's preferences.
+The suggestions are advisory. If the change requires a new mandatory gate,
+wire it into the [local checks](../Makefile) and [CI](../.github/workflows/ci.yml)
+and verify it fails on a deliberately broken fixture.

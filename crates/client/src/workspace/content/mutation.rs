@@ -2,6 +2,11 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! A send can fail after the server has already committed. The profile records
+//! the original binding before the first send. A replay uses that binding and
+//! the same request. Resolution can instead record a cancellation on the server,
+//! so inspecting local pending metadata must never trigger resolution.
+
 use super::*;
 use protocol::workspace::content as wire;
 use rusqlite::{Connection, params};

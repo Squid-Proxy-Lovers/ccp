@@ -1,6 +1,6 @@
 # Permanently delete an archived workspace
 
-Unreleased workspace API1, server schema25. The desktop panel exposes the same confirmation and tracking flow. [Archive/reactivate](workspace-http-api.md) preserves context for
+[Archive/reactivate](workspace-http-api.md) preserves context for
 reading; permanent deletion is a separate, irreversible action available only to
 that workspace's owner or an instance administrator. Workspace admins and clients
 cannot delete a workspace.

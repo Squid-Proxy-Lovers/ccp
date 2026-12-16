@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### 0.3.0 upgrade planning
+
+The [browser setup changes](https://github.com/Squid-Proxy-Lovers/ccp/pull/76)
+are under review for 0.3.0. When testing that branch, keep a new instance
+private until the first administrator finishes setup. Anyone who can reach
+an unclaimed instance can become its owner. Existing instances keep their
+owners and keys.
+
+### Changed
+
+- `make guide` suggests source files, guides and checks for a change. The
+  same suggestions appear in pull request summaries.
+- The admin panel builds with Vite 8.3.8.
+
+### Fixed
+
+- Workspace MCP now rejects blank status messages and agent labels on input
+  and readback. It preserves valid text exactly, including control characters
+  that the Rust client accepts as nonblank.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added
