@@ -46,10 +46,10 @@ these runtime assertions complement the complete `npm audit` policy.
 
 ## First-boot onboarding
 
-`cargo test -p server --test first_boot --locked` exercises actual HTTPS setup,
-current code authorization, concurrent claims, error handling and restart safety.
-`node --test tests/onboarding_panel.mjs` checks fragment handling, request privacy
-and uncertain claim responses. The normal quality suite includes these Node cases.
+`cargo test -p server --test first_boot --locked` exercises HTTPS setup status,
+concurrent claims, error handling and restart safety.
+`node --test tests/onboarding_panel.mjs` checks request bodies, privacy and
+uncertain claim responses. The normal quality suite includes these Node cases.
 
 `cargo test -p client --test workspace tests::links --locked` exercises link
 enrollment, actual TLS secret-send boundaries, profile reuse and durable recovery.

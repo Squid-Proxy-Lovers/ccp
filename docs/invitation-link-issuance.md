@@ -116,12 +116,18 @@ Expand **Advanced · public addresses** when public ports or hostnames differ fr
 those seen by your browser. Use HTTPS origins covered by the instance certificate;
 the client currently requires direct mTLS connectivity.
 
-After creation, copy the private enrollment link once. The recipient runs
-`ccp enroll` and pastes it at the hidden prompt. The optional POSIX command copy
-puts the secret on argv. Show the value and select it manually if clipboard access
-fails. The public `/join` page strips its fragment and shows these instructions;
-it does not submit the invitation, install software or change browser trust.
-Refreshing the page loses its in-memory link; reopen the original complete link.
+After creation, share the enrollment link privately. The recipient opens the
+link and selects **Copy join command** to run it in sh, bash or zsh. The
+command includes the invitation, which may appear in shell history and
+process listings. For other shells or shared terminals, select **Use a hidden
+prompt**, run `ccp enroll` and paste the link when prompted.
+
+The public `/join` page removes its URL fragment and prepares the command
+locally. The client submits the invitation when the recipient runs the command.
+Refreshing the page clears its copy. Reopen the original link or paste it
+into the Join page and select **Get join command**. **Clear link** removes
+the link from this page. The invitation remains valid until used, expired
+or revoked under its admission policy.
 
 An uncertain issuance is never retried automatically. Read invitation metadata
 and explicitly resolve the pending action before deliberately issuing another.

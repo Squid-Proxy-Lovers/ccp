@@ -13,14 +13,16 @@ export async function verifySession(state, deps, isCurrent = () => true) {
   try { current = await deps.wire('/api/v1/admin/session'); }
   catch (error) {
     if (!isCurrent()) throw new SupersededRead();
-    if (session === state.session && generation === state.generation) deps.lock(error.message);
+    if (session === state.session && generation === state.generation) {
+      deps.lock(error.status === 401 ? 'Use your admin key to continue.' : error.message);
+    }
     throw error;
   }
   if (!isCurrent()) throw new SupersededRead();
   if (session !== state.session) throw new Error('The browser session changed.');
   if (generation !== state.generation) throw new Error('The view changed.');
   if (signature(current) !== signature(session)) {
-    deps.lock('Another tab changed this browser session. Existing edits will not be sent under that key.');
+    deps.lock('Another tab changed the session.');
     throw new Error('The browser session changed.');
   }
   return current;
@@ -77,9 +79,11 @@ export function adoptSession(state, session) {
   state.refreshTick = (state.refreshTick ?? 0) + 1;
 }
 
+export const ownerKeyReminder = 'Workspace created. Save the owner key shown below before signing in again.';
+
 export function creationRecovery(path, result) {
   if (path === '/api/v1/admin/workspaces/create' && result?.workspace_id) {
-    return `Workspace creation confirmed: ${result.workspace_id}. Copy the owner key shown below privately before signing in again. Do not create a duplicate workspace.`;
+    return ownerKeyReminder;
   }
   return '';
 }

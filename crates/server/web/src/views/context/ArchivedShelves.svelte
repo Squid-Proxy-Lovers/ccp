@@ -27,7 +27,7 @@
 <article class="space-y-4" aria-labelledby="context-detail-title">
   <div class="space-y-1">
     <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight outline-none">Archived shelves</h2>
-    <p class="text-sm text-muted-foreground">Summary metadata only. Books, entry bodies and history stay hidden until the shelf is restored. Nothing is purged here.</p>
+    <p class="text-sm text-muted-foreground">Restore a shelf to see its books and entries again.</p>
   </div>
   <div aria-live="polite" aria-busy={pager.loading || undefined}>
     {#if pager.error && !pager.loaded}
@@ -63,7 +63,7 @@
     {/if}
   </div>
   <div class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" onclick={onreturn}>Return to context browser</Button>
+    <Button variant="outline" onclick={onreturn}>Back to shelves</Button>
     {#if pager.loaded && pager.after}
       <Button variant="ghost" class="ml-auto" busy={app.working('archived-shelves-first')} onclick={() => app.run(() => pager.first(), 'archived-shelves-first')}>First page</Button>
     {/if}

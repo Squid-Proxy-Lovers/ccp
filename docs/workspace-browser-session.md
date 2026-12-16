@@ -12,6 +12,9 @@ viewer/editor with revision history. Native-mode administration is separate.
 
 ## Exchange the existing key over HTTPS
 
+On a fresh server, [complete first-boot setup](workspace-foundation.md#start-an-instance-in-one-command)
+to obtain the first workspace owner and instance admin keys.
+
 Run the [workspace HTTPS server](workspace-http-api.md#prepare-and-start), trust
 its CA independently and use your issued personal or shared scoped admin key.
 The same key works with the existing Bearer API. No new user account or client
@@ -140,9 +143,9 @@ active URL before exchanging the key; the saved original bookmark remains
 reusable while its key is valid. Query-string keys are refused. The panel does
 not store keys, drafts or sessions in localStorage/sessionStorage.
 
-The header shows the active key/principal and scope. These labels do not prove
+The account menu shows the active key, principal and scope. These labels do not prove
 which person is using a shared key. Choose a workspace, then **Clients & access**
-or **Context & history**. Instance keys can create a workspace with a new owner
+or **Context**. Instance keys can create a workspace with a new owner
 principal and copy its owner key once. They can read workspace grants/context
 and disable a listed client instance-wide, but cannot invite or edit through
 borrowed workspace roles. Sign in using a workspace key for scoped actions.
@@ -169,16 +172,21 @@ workspace IDs with the authorized
 [invitation revocation API](workspace-http-api.md#manage-invitations-and-recover-a-client) before deliberately
 creating a replacement. Neither path automatically repeats the creation.
 
-For human context work, select an active shelf and book. Lists use explicit pages;
-**Next** means more records exist. Create containers/entries, edit an entry,
-append a separate note or inspect recorded revisions. A human admin-created
+In **Context**, select a shelf, book and entry. The path above the list
+takes you back. Filters apply to the current page, including any selected
+item pinned from another page. Choose **Next** for more results.
+
+Entries open for reading. Use **Copy text**, **Edit entry**, **Append a note**
+or **Revision history**. Expand **Details** for ownership and IDs. When
+creating an entry, add optional fields under **Description and labels**.
+A human admin-created
 entry has no registered-client owner; edits preserve an existing client owner
 and record the actual admin key. Agent labels are self-reported attribution.
 All text displays literally, including markup; the panel runs no entry HTML.
 Archived entries expose summaries only. Restore before reading their bodies or
 history. Archived workspaces remain readable but cannot receive content writes.
-Use **Browse archived shelves** for separately paged, body-free summaries.
-Select **Inspect shelf archive state** from an active shelf, or inspect an archived
+Use **Archived shelves** for separately paged, body-free summaries.
+Select **Shelf status** from an active shelf, or inspect an archived
 shelf summary. Workspace owners/admins can archive or restore shelves while the
 workspace is active. Archiving hides descendants without deleting them; restoration
 preserves individual entry archives. Same-name collisions are refused. Global keys
@@ -198,12 +206,19 @@ creates a replacement UUID. **Forget local attempt** only discards local trackin
 it does not cancel server execution. Copy its operation ID for investigation.
 A confirmed write stays confirmed even if the subsequent view refresh fails.
 
-Every operation refreshes current session metadata. A key/session change,
-permission loss or unavailable session locks the data view; only unsaved local
-text/original intent is offered for copying. Explicitly discard it before a new
-login. The panel never resends it with a new key or CSRF proof. Already-authorized
-server transactions may finish after logout. Browser-side view clearing does
-not erase text that was already delivered or copied elsewhere.
+If the session ends while you are editing, **Resume your draft** appears
+in the same tab. Enter your original admin key and choose **Sign in**.
+CCP checks the instance, principal,
+key and scope before restoring your work. Form drafts stay in memory. Entry
+and guidance editors reopen drafts only when the target is still editable
+at the original revision. If it changed, expand the saved draft to copy your
+edits and reconcile them with the current version.
+
+**Review draft** lets you copy or discard the local version before signing in.
+Closing or reloading the tab loses these drafts. Saving a draft in the tab
+does not publish changes. An unconfirmed request or a one-time key still
+requires explicit recovery. The panel never resends a request under a new
+session. A request already sent to the server may finish after logout.
 
 The desktop shell and scripts are bundled with the server, without external
 fonts, scripts or telemetry. Assets are public only on the HTTPS listener;
@@ -216,13 +231,31 @@ resizing and keyboard navigation are supported; phone-specific parity is deferre
 ## Read and edit guidance
 
 Choose **Global guidance** without selecting a workspace, or open a workspace’s
-**Guidance** tab to read both sources. The panel shows the loaded revision and
-actual publisher key/principal and timestamp. Revision 0 is unpublished. It does
-not poll or claim agents read or followed a board. Global guidance wins conflicts
-within CCP guidance; host instructions and actual permissions still take priority.
+**Guidance** tab to read both sources. Select the info icon or lock beside
+a board title to see the revision, publisher key, principal ID and exact
+time. Use **Refresh** to check for changes. Global
+instructions take priority over workspace instructions. Host instructions
+and server permissions still apply. CCP cannot verify whether agents read
+or followed the guidance.
+
+Switch between **Write** and **Preview** on an editable board without
+losing your draft. Read-only boards show the rendered instructions.
+Use the copy icon beside the title to copy the original Markdown.
+On a wide screen the separate **Global guidance** editor shows its live
+preview beside the source. Previews show HTML as text and images as
+descriptions. Saving or copying uses the original Markdown.
+
+On a board that has never been published, **Use example** starts a draft
+you can edit. **Save guidance** and **Discard edits** appear beside the
+page title while editing. Only **Save guidance** publishes the draft.
+**Discard edits** reloads
+the latest saved text after confirmation. Undoing changes back to the
+original text also clears the draft unless a save was forgotten locally.
 
 An instance key can edit the global board only from **Global guidance**.
 Workspace **Guidance** tabs always show the global board read-only.
+Select the lock to check which key you need. With an instance key, choose
+**Edit global guidance** to open the editor for all workspaces.
 Workspace owner/admin keys can
 edit their own active workspace board only. Archived workspace guidance stays
 readable and cannot be saved, including retries, until reactivation. Global
@@ -235,16 +268,17 @@ Each save freezes its original board, UUID, expected revision, exact text and
 session proof. Dirty drafts block navigation. Conflict or unknown responses
 preserve the draft and original request, freeze editing, and never retry
 automatically. **Compare current guidance** loads a separate current server
-snapshot without changing the draft or its base. **Check / retry exact guidance
-save** deliberately resends the same request under the same session. **Forget
-local guidance attempt** does not cancel execution. Copy/merge your draft,
+snapshot without changing the draft or its base. **Retry exact save**
+resends the same request under the same session. **Forget local attempt**
+does not cancel execution. Copy/merge your draft,
 deliberately discard/reload current guidance, then paste and review before a new
 Save. There is no force overwrite, implicit rebase or guidance history/rollback interface.
 
 A receipt confirms the original saved revision; another authorized save may
 already have superseded it. The panel reports that acknowledgement separately
 from the refreshed current revision. A failed refresh never relabels a confirmed
-save as unsaved. Session changes/loss still clear authorized views under the
+save as unsaved. Choose **Reload guidance** before editing again if that
+refresh fails. Session changes/loss still clear authorized views under the
 same draft/intent copying rules. Guidance drafts remain memory-only.
 
 
@@ -266,7 +300,7 @@ owners/admins and instance keys; only an active workspace’s owner/admin key ca
 configure it. If the policy is unavailable, the panel does not assume a default,
 and keeps independently authorized lifecycle actions available.
 
-To **Enable timed cleanup**, enter a positive whole duration, choose Days, Hours
+Choose **Set up timed cleanup**, enter a positive whole duration, choose Days, Hours
 or Seconds, and check the permanent-deletion confirmation. No duration is filled
 in automatically. Existing individual entry archives receive a fresh full window;
 new entry archives receive the chosen window. Cleanup removes due entry contents
@@ -282,7 +316,7 @@ exact integer range require the API rather than a rounded browser request.
 
 Retention changes keep a frozen UUID, expected revision, request and session proof.
 On conflict or a lost response the original request stays visible, controls freeze,
-and **Read current state** loads a separate policy snapshot. **Check / retry exact
+and **Read current state** loads a separate policy snapshot. **Retry exact
 policy change** deliberately resends the same request under the same session;
 it does not generate a new UUID. Confirmed saved and currently loaded policy
 revisions are reported separately. A failed refresh does not undo acknowledgement.
@@ -291,7 +325,7 @@ Archive/reactivate endpoints have no operation UUID or exact retry receipt. The
 panel sends each captured lifecycle attempt once. If its response is uncertain,
 it offers **Read current state** and a copy of the original endpoint/target,
 with no retry button. A matching observed state does not prove which request
-changed it. **Forget local settings attempt** explicitly discards local tracking;
+changed it. **Forget locally** explicitly discards local tracking;
 it does not cancel delayed execution. Keep a copy if needed, then deliberately
 reload current settings before another action. Drafts/unknown requests block
 navigation. Discard/reload keeps the local draft until the relevant state or
@@ -302,14 +336,14 @@ explicit discard. These remain memory-only.
 
 ## Manage administrators and keys as the owner
 
-Open **Settings → Manage administrators & keys** using this workspace’s owner
+Open **Clients & access → Team** using this workspace’s owner
 key. Instance and scoped administrator keys cannot read this security inventory.
 The roster shows principal UUIDs alongside labels; keys separately show expiry,
 revocation and recorded role activity. Role activity does not make an expired
 or revoked key valid. Use **Next administrators** and **Next keys** independently;
 pages are current observations and can change while you browse.
 
-Choose **Appoint administrator**, then explicitly choose a new principal label
+Choose **Appoint**, then explicitly choose a new principal label
 or an existing principal UUID. A matching label never selects an existing
 identity. Appointment is available only in active workspaces. Existing roles
 can receive an additional key through **Issue key**, including while archived.
@@ -346,9 +380,9 @@ Drafts and unknown actions remain local memory only; closing the tab loses them.
 
 ## Transfer workspace ownership
 
-Using the current workspace owner key, open **Settings → Manage administrators &
-keys**. In an active workspace, choose **Transfer ownership** on the intended
-enabled administrator’s row. Appoint them first if necessary. Verify privately
+Using the current workspace owner key, open **Settings → Ownership** in
+an active workspace. Choose **Transfer ownership**, then choose an enabled
+administrator. Appoint them in **Clients & access → Team** first if necessary. Verify privately
 that the recipient can use their workspace key. The server checks for a current
 scoped key record; that record alone does not prove delivery.
 
@@ -389,8 +423,9 @@ is not a redemption lease or a causal operation receipt. No secret can be
 retrieved. An empty list does not establish initial-group eligibility. The separate initial
 group section reads the real window state before offering its controls.
 
-In an active workspace, choose the requested data access and a 1–168 hour lifetime,
-then **Create invitation**. Copy its one-time secret privately before navigating
+In an active workspace, use **Invite client** in **Clients** or **Invitations**.
+Choose workspace access and link lifetime, then **Create enrollment link**.
+Copy the private link before navigating
 away. Creation does not select the workspace for the client. **Revoke invitation**
 is available to scoped owners/admins while archived too; it preserves existing
 client grants/content. Revoking an initial-group invitation closes its window.
@@ -449,7 +484,8 @@ without showing the unavailable secret or describing creation as failed.
 
 ## Recover or explicitly readmit a registered client
 
-Choose **Manage client access** on the exact grant row in **Clients & access**.
+In **Clients & access → Clients**, search the loaded page by client name,
+client ID or grant ID. Expand the exact grant and choose **Recovery & readmission**.
 The detail shows the registered client UUID and the current key’s recovery scope.
 An instance key recovers across all of that client’s still-authorized workspaces;
 a workspace key recovers this workspace only, including readable archived context.
@@ -457,7 +493,7 @@ The history list contains invitations in that exact scope, not a union of global
 and workspace records. Use its independent pager and current status facts; those
 facts do not prove fresh recovery is currently possible.
 
-**Issue workspace recovery invitation** requires a current grant row. For a
+**Recover credentials** with a workspace key requires a current grant row. For a
 historical revoked row, choose a current grant row if one exists. An instance key
 can request global recovery even from a historical row, but the server rejects an
 empty current capture. Globally disabled clients get no fresh recovery/readmission
@@ -471,7 +507,7 @@ profile for unrelated workspaces and use a separate empty recovery profile; do n
 merge aliases or permissions. Issuing another invitation does not revoke older
 ones. See [client recovery](workspace-client.md#recover-into-a-separate-profile).
 
-**Explicitly readmit client** is a different action: an active workspace owner/admin
+With **Readmit client**, an active workspace owner/admin
 chooses a new data role and issues targeted admission for the same client UUID.
 Every prior grant there must be revoked; the server rechecks the complete history.
 Old grant revocations remain terminal. An active initial group must close first;

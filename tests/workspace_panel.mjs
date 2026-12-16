@@ -17,7 +17,7 @@ const creationConfirmSource = await readFile(new URL('../crates/server/web/src/v
 const {creationConfirmedText} = await import('data:text/javascript;base64,' + Buffer.from(creationConfirmSource).toString('base64'));
 
 import {acquireDraft, dropDraft, dropDraftIfCurrent, isCurrentDraft, peekDraft, hasDraftContent, hasAnyDraftContent,
-  draftLabels, draftsRecoveryParts, recoveryText, draftLabel, shelfBadgeLabel} from '../crates/server/web/src/lib/drafts.js';
+  draftLabels, draftsRecoveryParts, draftPreview, draftReview, recoveryText, draftLabel, shelfBadgeLabel} from '../crates/server/web/src/lib/drafts.js';
 import {WORKSPACE_DRAFT_KEY, shelfDraftKey, bookDraftKey} from '../crates/server/web/src/lib/draftKeys.js';
 import {submitDraftCreate, reportCreateFailure} from '../crates/server/web/src/lib/draftCreate.js';
 import {discardDraft} from '../crates/server/web/src/lib/draftDiscard.js';
@@ -27,6 +27,211 @@ import {createWorkspaceFlow} from '../crates/server/web/src/lib/workspaceCreate.
 import {focusHandoffKey} from '../crates/server/web/src/lib/focusHandoff.js';
 import {hasUnsavedWork} from '../crates/server/web/src/lib/unsavedWork.js';
 import {clearedSessionState} from '../crates/server/web/src/lib/sessionReset.js';
+import {workspaceList} from '../crates/server/web/src/views/workspaceList.ts';
+import {filterGrants} from '../crates/server/web/src/views/access/grants.ts';
+import {freshnessWindow, reportList} from '../crates/server/web/src/views/reported/reports.ts';
+import {workspaceAvatar} from '../crates/server/web/src/components/workspaceAvatar.js';
+import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';
+
+const activityDays = count => Array.from({length: count}, (_, i) => ({
+  day: (100 - count + i) * 86400, create: 0, append: 0, revise: 0, archive: 0, restore: 0,
+}));
+
+test('workspace art is deterministic for the same ID across list order and name changes', () => {
+  const ids = Array.from({length: 1024}, (_, i) => '5a31cfe3-b9ed-47f3-951d-' + String(100 + i).padStart(12, '0'));
+  const original = ids.map(workspaceAvatar);
+  assert.deepEqual([...ids].reverse().map(workspaceAvatar).reverse(), original);
+  const originals = ['starfish', 'fish', 'turtle', 'seahorse', 'anglerfish', 'whale', 'octopus', 'crab', 'jellyfish', 'nautilus', 'lobster', 'ray'];
+  const firstSet = original.filter(icon => originals.includes(icon.name));
+  assert.equal(new Set(firstSet.map(icon => icon.path)).size, 12);
+  assert.equal(new Set(firstSet.map(icon => icon.name)).size, 12);
+  assert.equal(new Set(original.map(icon => icon.path)).size, 64);
+  assert.equal(new Set(original.map(icon => icon.name)).size, 64);
+  assert.equal(new Set(original.map(icon => icon.color)).size, 16);
+  for (const icon of original) {
+    assert.match(icon.path, /^(M(?:\d|1[01]) (?:\d|1[01])h1v1h-1z)+$/);
+    assert.match(icon.color, /^text-\w+-700 dark:text-\w+-300$/);
+  }
+});
+
+test('the workspace icon pool reaches every creature and colour pairing', () => {
+  const pairs = new Set();
+  for (let i = 100; i < 25100; i++) {
+    const icon = workspaceAvatar('5a31cfe3-b9ed-47f3-951d-' + String(i).padStart(12, '0'));
+    pairs.add(icon.name + ':' + icon.color);
+  }
+  assert.equal(pairs.size, 1024);
+});
+
+test('Context breadcrumbs guard edits and pending writes before closing the detail pane', async () => {
+  const calls = [];
+  const context = {stage: 'detail', app: {mayLeave: () => false},
+    shelf: {id: 's'}, book: {id: 'b'}, entry: {id: 'e'},
+    closeDetail: () => calls.push('closed'), focusId: () => calls.push('heading'),
+    focusRow: (_app, key, fallback) => calls.push([key, fallback])};
+  const back = await componentCallback('views/Context.svelte', '  function back(to:', '\n  // ---- creation', context, 'back;');
+  back('shelves');
+  assert.equal(context.stage, 'detail');
+  assert.deepEqual(calls, []);
+  context.app.mayLeave = () => true;
+  back('entries');
+  assert.equal(context.stage, 'entries');
+  assert.deepEqual(calls, ['closed', ['entry:e', 'entries-title']]);
+});
+
+test('Context copies the exact entry text and selects only the body on clipboard failure', async () => {
+  const original = {description: 'Summary', labels: 'topic', text: 'First line\n\n  Second line <literal> · '};
+  const body = {textContent: original.text};
+  let copied, selected, allowed = true;
+  const context = {
+    original,
+    app: {copyText: async value => { copied = value; return allowed; }, effect: fn => fn()},
+    document: {getElementById: id => id === 'entry-body' ? body : null},
+    window: {getSelection: () => ({selectAllChildren: node => { selected = node; }})},
+  };
+  const copy = await componentCallback('views/context/EntryEditor.svelte', '  async function copyBody()', '\n  function edit()', context, 'copyBody;');
+  await copy();
+  assert.equal(copied, original.text);
+  assert.equal(selected, undefined);
+  allowed = false;
+  await copy();
+  assert.equal(selected, body);
+});
+
+test('Context lets a writer discard an edit without removing a separate note', async () => {
+  let confirmed = false, running;
+  const context = {
+    app: {run: fn => { running = fn(); }, pending: null, dirty: true}, editing: true, entry: {id: 'e'},
+    entryChanged: true, forgotten: false, note: 'Keep this', noteOpen: false, text: 'Draft',
+    original: {description: 'Saved', labels: 'release', text: 'Original'}, description: 'Edited', labels: '',
+    confirmAction: async () => confirmed, sync: () => {}, focusId: () => {},
+  };
+  const discard = await componentCallback('views/context/EntryEditor.svelte', '  function discard()', '\n  async function discardNote()', context, 'discard;');
+  discard(); await running;
+  assert.equal(context.editing, true);
+  assert.equal(context.text, 'Draft');
+  confirmed = true;
+  discard(); await running;
+  assert.equal(context.editing, false);
+  assert.equal(context.text, 'Original');
+  assert.equal(context.labels, 'release');
+  assert.equal(context.description, 'Saved');
+  assert.equal(context.note, 'Keep this');
+  assert.equal(context.noteOpen, true);
+});
+
+test('workspace filters combine name or ID with state, count matches and preserve cursor order', () => {
+  const rows = [{id: 'alpha-01', name: 'North studio', archived: false},
+    {id: 'beta-02', name: 'Field Notes', archived: false}, {id: 'beta-03', name: 'Studio', archived: true}];
+  assert.deepEqual(workspaceList(rows, 'all', '  ').rows, rows);
+  assert.deepEqual(workspaceList(rows, 'archived', '  STUDIO '),
+    {rows: [rows[2]], counts: {all: 2, active: 1, archived: 1}});
+  assert.deepEqual(workspaceList(rows, 'active', 'BETA').rows, [rows[1]]);
+  assert.deepEqual(workspaceList(rows, 'all', 'absent').rows, []);
+  assert.deepEqual(workspaceList(rows, 'all', '').rows.map(row => row.id), ['alpha-01', 'beta-02', 'beta-03']);
+});
+
+test('workspace list distinguishes a failed page read from an empty result and recovers on retry', async t => {
+  const {app, server} = realAppHarness(t);
+  const prior = [{id: 'sample', name: 'Earlier', archived: false}];
+  app.workspaces = prior;
+  const failed = server.hold('/api/v1/admin/workspaces?limit=32&after=more', {status: 503});
+  const read = assert.rejects(app.loadWorkspaces('more'));
+  await failed.started;
+  failed.release();
+  await read;
+  assert.equal(app.workspaceListFailed, true);
+  assert.equal(app.workspaces, prior);
+  assert.equal(app.workspacesAfter, null);
+  await app.loadWorkspaces();
+  assert.equal(app.workspaceListFailed, false);
+  assert.deepEqual(app.workspaces, []);
+});
+
+test('overview counts all five actions and keeps UTC days without writes in the period', () => {
+  // Same distribution as the Rust overview fixture.
+  const days = activityDays(7);
+  days[4].restore = 1;
+  Object.assign(days[6], {create: 2, append: 1, revise: 1, archive: 1});
+  assert.deepEqual(summarize(days), {counts: [0, 0, 0, 0, 1, 0, 5], active: 2, today: 5, peak: 5, peakIndex: 6, sum: 6});
+  assert.equal(summarize(days, 'restore').peakIndex, 4);
+  assert.equal(summarize(days, 'archive').sum, 1);
+  assert.equal(summarize(days, 'create').sum, 2);
+  assert.equal(summarize(days, 'append').today, 1);
+  assert.equal(summarize(days, 'revise').active, 1);
+  assert.equal(total(days[6]), 5);
+  assert.equal(summarize(activityDays(90)).peakIndex, -1);
+  days[0].create = 5;
+  assert.equal(summarize(days).peakIndex, 6, 'latest peak wins ties');
+});
+
+test('quiet activity uses the last day with a write, including a restore, without inventing a date', () => {
+  assert.equal(lastActiveDay(null), undefined);
+  assert.equal(lastActiveDay(activityDays(30)), undefined);
+  const days = activityDays(14);
+  days[2].create = 12;
+  days[5].restore = 1;
+  const previous = priorDays(
+    {workspace_id: 'atlas', days: 7, activity: days.slice(7)},
+    {workspace_id: 'atlas', days: 14, activity: days},
+  );
+  assert.equal(lastActiveDay(previous), days[5]);
+  assert.equal(total(lastActiveDay(previous)), 1);
+  assert.equal(lastActiveDay(days.slice(7)), undefined);
+});
+
+test('quiet workspace previews show at most six usable grants and skip revoked or disabled clients', () => {
+  const read = {client_disabled: false, revoked_at: null, role: 'read'};
+  const clients = Array.from({length: 7}, (_, id) => ({...read, id, role: id === 0 ? 'read_write' : 'read'}));
+  const inactive = [{...read, revoked_at: 0}, {...read, client_disabled: true}, {...read, role: 'unknown'}];
+  assert.deepEqual(accessPreview({grants: inactive, next_cursor: 'more'}), []);
+  assert.deepEqual(accessPreview({grants: [...inactive, ...clients], next_cursor: 'more'}), clients.slice(0, 6));
+});
+
+test('overview comparisons require adjacent matching UTC windows and the same workspace', () => {
+  const series = days => ({days, workspace_id: 'atlas', activity: activityDays(days)});
+  for (const n of [7, 30]) {
+    const current = series(n), wide = series(2 * n);
+    assert.deepEqual(priorDays(current, wide), wide.activity.slice(0, n));
+    assert.equal(priorDays(current, null), null);
+    assert.equal(priorDays(current, {...wide, workspace_id: 'other'}), null);
+    assert.equal(priorDays(current, {...wide, activity: wide.activity.slice(1)}), null);
+    for (const item of wide.activity) item.day += 86400;
+    assert.equal(priorDays(current, wide), null, 'do not compare across a midnight rollover');
+  }
+  assert.equal(priorDays(series(90), series(180)), null);
+});
+
+test('dashboard scales include zero and the peak, and writer shares use the whole period', () => {
+  for (const high of [0, 1, 3, 7, 111, 1210, 5925625]) {
+    const scale = activityScale(high);
+    assert.equal(scale.ticks[0], 0);
+    assert.equal(scale.ticks.at(-1), scale.max);
+    assert.ok(scale.max >= high && scale.max > 0);
+    assert.ok(scale.ticks.every(Number.isSafeInteger));
+  }
+  const percent = new Intl.NumberFormat(undefined, {style: 'percent', maximumFractionDigits: 1});
+  assert.equal(share(5, 6), percent.format(5 / 6));
+  assert.equal(share(23, 100), percent.format(0.23));
+  assert.equal(share(0, 0), '0%');
+  assert.equal(share(1, 100000), '<0.1%');
+});
+
+test('invitation shortcut uses the navigation guard and cannot leak into a later normal access visit', async t => {
+  const {app} = realAppHarness(t);
+  app.workspace = {id: 'workspace', name: 'Example', archived: false};
+  app.setDraft('Kept');
+  await app.navigate('access', 'invitations');
+  assert.equal(app.view, 'overview');
+  assert.equal(app.accessStart, 'clients');
+  app.clean();
+  await app.navigate('access', 'invitations');
+  assert.equal(app.view, 'access');
+  assert.equal(app.accessStart, 'invitations');
+  await app.navigate('overview');
+  await app.navigate('access');
+  assert.equal(app.accessStart, 'clients');
+});
 
 /** A promise whose resolution is controlled from outside, for simulating an in-flight request. */
 function defer() {
@@ -584,6 +789,66 @@ test('archived shelf pages reject foreign, duplicate, unsafe or unbound cursor m
     {items: [item], next_cursor: 'other'}, {items: Array(33).fill(item), next_cursor: null}]) assert.throws(() => archivedShelfPage(value, 'workspace'), /metadata|numeric|page|cursor/);
 });
 
+test('client filters distinguish revoked grants, disabled clients and current access without merging identities', () => {
+  const active = {id: 'current', client_id: 'client-A', client_name: 'Studio', revoked_at: null, client_disabled: false};
+  const revoked = {...active, id: 'previous', revoked_at: 0};
+  const disabled = {...active, id: 'off', client_id: 'client-B', client_disabled: true};
+  const both = {...disabled, id: 'off-previous', revoked_at: 30};
+  const grants = Object.freeze([revoked, active, disabled, both]);
+  assert.deepEqual(filterGrants(grants, ' STUDIO ', 'all'), grants);
+  assert.deepEqual(filterGrants(grants, '', 'granted'), [active]);
+  assert.deepEqual(filterGrants(grants, 'client-a', 'revoked'), [revoked]);
+  assert.deepEqual(filterGrants(grants, 'previous', 'all'), [revoked, both]);
+  assert.deepEqual(filterGrants(grants, '', 'disabled'), [disabled, both]);
+  assert.deepEqual(filterGrants(grants, 'client-b', 'granted'), []);
+});
+
+test('reported work searches the loaded page and keeps independent reports in cursor order', () => {
+  const first = {client_id: 'client-a', client_name: 'Design team', status_id: 'status-z', agent: null,
+    message: 'Checking **layout**', stale: false, updated_at: 100};
+  const second = {...first, status_id: 'status-b', agent: 'Release helper', message: 'Waiting', stale: true, updated_at: 200};
+  const other = {...first, client_id: 'client-c', client_name: 'Docs', status_id: 'status-c', message: 'Updated'};
+  const reports = Object.freeze([first, second, other]);
+  assert.deepEqual(reportList(reports, 'all', ' DESIGN ').rows, [first, second]);
+  assert.deepEqual(reportList(reports, 'fresh', 'client-a'), {rows: [first], counts: {all: 2, fresh: 1, stale: 1}});
+  assert.deepEqual(reportList(reports, 'stale', 'release').rows, [second]);
+  assert.deepEqual(reportList(reports, 'all', '**LAYOUT**').rows, [first]);
+  assert.deepEqual(reportList(reports, 'all', 'status-c').rows, [other]);
+  assert.deepEqual(reportList(reports, 'stale', 'unknown').counts, {all: 0, fresh: 0, stale: 0});
+  assert.deepEqual([1, 60, 300, 3600, 3601].map(freshnessWindow), ['1 second', '1 minute', '5 minutes', '1 hour', '3601 seconds']);
+});
+
+test('a confirmed clear records its receipt before refreshing the same page and preserves it on lock', async () => {
+  for (const lock of [false, true]) {
+    const receipt = {operation_id: 'original', revision: 4, cleared: true};
+    const request = {body: 'original body', proof: 'test'};
+    const next = {path: 'clear', request: () => request, receipt: value => value};
+    const calls = [];
+    const session = {isCurrent: () => true, lock: message => calls.push(message)};
+    const app = {
+      forSession: () => session, pending: null, clean() {}, effect() {},
+      verify: async () => { if (lock && context.confirmed) throw new Error('locked'); },
+    };
+    const context = {
+      app, intent: null, observation: null, confirmed: '', failure: '', after: 'cursor',
+      receiptNotice: text => 'retained ' + text, tick: async () => {},
+      wire: async (path, body, proof) => { calls.push([path, body, proof]); return receipt; },
+      load: async (cursor, carried) => {
+        assert.equal(app.pending, null);
+        assert.equal(context.confirmed, carried);
+        calls.push([cursor, JSON.parse(carried)]);
+      },
+    };
+    const send = await componentCallback('views/Reported.svelte', '  async function send(', '\n  function observe(', context, 'send;');
+    await send(next);
+    assert.deepEqual(JSON.parse(context.confirmed), receipt);
+    assert.deepEqual(calls[0], ['clear', request.body, request.proof]);
+    assert.equal(calls.length, 2);
+    if (lock) assert.match(calls[1], /retained .*original/s);
+    else assert.deepEqual(calls[1], ['cursor', receipt]);
+  }
+});
+
 test('reported-work pages bind workspace, independent status slots, cursor and server-observed age', () => {
   const item = {workspace_id: 'workspace', status_id: 'status', client_id: 'client', client_name: 'registered name', client_disabled: false,
     revision: 2, agent: '<script>literal</script>', message: 'Investigating retries', updated_at: 1000, stale: false};
@@ -861,6 +1126,22 @@ test('discarding one draft leaves other unsaved work visible in recovery text', 
   assert.doesNotMatch(noteDiscarded, /unsaved append note/);
   assert.match(noteDiscarded, /Second shelf book/);
   assert.deepEqual(draftsRecoveryParts({}), []);
+});
+
+test('draft review shows editable text while keeping the original records for resume', () => {
+  const guidance = JSON.stringify({scope: {kind: 'global'}, base_revision: 2, text: 'First line\nSecond line'});
+  const entry = JSON.stringify({book_id: 'book', base_revision: null,
+    entry: {name: 'Title', description: 'Summary', labels: 'One', text: 'Body'}, append_note: 'Postscript'});
+  const drafts = {'saved:example': {label: 'Context draft', text: entry}};
+  assert.equal(draftReview(guidance, drafts),
+    'First line\nSecond line\n\nContext draft\nTitle\n\nSummary\n\nLabels: One\n\nBody\n\nNote: Postscript');
+  assert.deepEqual(draftLabels(drafts), ['Context draft']);
+  assert.equal(recoveryText(null, guidance, drafts), guidance + '\n\nContext draft\n' + entry);
+  assert.equal(draftPreview(JSON.stringify({scope: {kind: 'global'}, base_revision: 4, text: ''})), 'Guidance cleared');
+  assert.equal(draftPreview('Plain text'), 'Plain text');
+  const request = JSON.stringify({action: 'revise', expected_revision: 3, text: 'Original'});
+  assert.equal(draftPreview(request), request);
+  assert.equal(recoveryText({body: request}, guidance, drafts), request + '\n\nContext draft\n' + entry);
 });
 
 test('an uncertain pending write takes recovery precedence over a plain text draft', () => {
@@ -1379,8 +1660,8 @@ test('hasUnsavedWork is true for a kept draft, an undismissed owner key, either,
 test('clearedSessionState clears the session, every draft, the owner key, and returns to overview', () => {
   const cleared = clearedSessionState();
   assert.deepEqual(cleared, {
-    session: null, workspace: null, inspection: null, workspaces: [], workspacesNext: null, workspacesAfter: null,
-    dirty: false, pending: null, draft: '', drafts: {}, locked: false, lockMessage: '', createdWorkspace: null, accessSecret: null, view: 'overview',
+    session: null, workspace: null, inspection: null, workspaces: [], workspacesNext: null, workspacesAfter: null, workspaceListFailed: false,
+    dirty: false, navigationBlocked: false, pending: null, draft: '', drafts: {}, locked: false, lockMessage: '', createdWorkspace: null, accessSecret: null, view: 'overview',
   });
 });
 
@@ -1509,6 +1790,360 @@ test('request ordering: a concurrent lock after successful post-create verificat
   assert.equal(h.state.createdWorkspace, h.server.created);
   assert.equal(WORKSPACE_DRAFT_KEY in h.state.drafts, false);
   assert.equal(h.state.inflight, 0);
+});
+
+test('locked recovery distinguishes a local draft from a write already sent to the server', async t => {
+  const {app} = realAppHarness(t);
+  app.draft = 'Local changes';
+  app.lock('Session ended');
+  assert.equal(app.lockAdvice, '');
+  const draftDecision = app.discardAndSignIn();
+  assert.doesNotMatch(appRuntime.confirmation.body, /server|request/);
+  answerConfirmation(false);
+  await draftDecision;
+  assert.equal(app.recoveryText(), 'Local changes');
+
+  const request = {kind: 'entry', body: 'Original request'};
+  app.pending = request;
+  assert.match(app.lockAdvice, /original request/i);
+  const writeDecision = app.discardAndSignIn();
+  assert.match(appRuntime.confirmation.body, /won’t cancel a request/);
+  answerConfirmation(false);
+  await writeDecision;
+  assert.equal(app.pending, request);
+  assert.equal(app.recoveryText(), request.body);
+  assert.equal(app.locked, true);
+});
+
+import {startDeletion, inspectDeletion} from '../crates/server/web/src/views/settings/deletion.ts';
+
+test('an unconfirmed deletion keeps its original request without offering its confirmation as a draft', async t => {
+  const {app} = realAppHarness(t);
+  app.session = deletionSession();
+  app.workspace = deletedWorkspace();
+  app.setDraft(JSON.stringify({unsubmitted: true, confirmation: deletionWs}));
+  const intent = new WorkspaceDeletionIntent(app.session, app.workspace, deletionBase(), deletionWs, true, deletionOp);
+  const sent = [];
+  globalThis.fetch = async (path, {body}) => {
+    sent.push([path, body]);
+    return Response.json({api_version: 1}, {status: 401});
+  };
+  await startDeletion(app.forView(), intent);
+  assert.deepEqual(sent, [['/api/v1/admin/workspaces/deletion/start', intent.body]]);
+  assert.equal(app.locked, true);
+  assert.equal(app.pending, intent);
+  assert.equal(app.deletion.reference, intent);
+  assert.equal(app.canResumeDrafts, false);
+  assert.equal(app.recoveryText(), '');
+});
+
+for (const action of ['forget', 'check']) test(`deletion ${action} leaves an unrelated draft intact`, async t => {
+  const {app} = realAppHarness(t);
+  const reference = new WorkspaceDeletionIntent(deletionSession(), deletedWorkspace(), deletionBase(), deletionWs, true, deletionOp);
+  app.pending = reference;
+  app.deletion = {reference, receipt: null};
+  app.setDraft('Notes to keep');
+  if (action === 'forget') {
+    const forget = await componentCallback('views/DeletionTracker.svelte', '  async function forget()', '\n\n  function changeKey()',
+      {scoped: () => app.forView(), tracked: app.deletion, tick: async () => {}, document: {getElementById: () => null}}, 'forget;');
+    const decision = forget();
+    answerConfirmation(true);
+    await decision;
+    assert.equal(app.deletion, null);
+  } else {
+    app.session = {...deletionSession(), identity: {scope: {kind: 'instance'}}};
+    app.read = async () => deletionResult();
+    await inspectDeletion(app.forView(), app.deletion);
+    assert.deepEqual(app.deletion.receipt, deletionResult());
+  }
+  assert.equal(app.pending, null);
+  assert.equal(app.dirty, true);
+  assert.equal(app.recoveryText(), 'Notes to keep');
+});
+
+test('a tracked deletion stays in the receipt and is not offered as a disposable draft', async t => {
+  const {app} = realAppHarness(t);
+  const reference = new WorkspaceDeletionIntent(deletionSession(), deletedWorkspace(), deletionBase(), deletionWs, true, deletionOp);
+  const tracking = {reference, receipt: null};
+  app.pending = reference;
+  app.deletion = tracking;
+  app.lock('Deletion unconfirmed');
+  assert.equal(app.recoveryText(), '');
+  assert.equal(app.lockAdvice, '');
+  assert.deepEqual(JSON.parse(deletionTracking(reference, null)).request, JSON.parse(reference.body));
+
+  app.draft = 'Local notes';
+  assert.equal(app.recoveryText(), 'Local notes');
+  const cancel = app.discardAndSignIn();
+  assert.equal(appRuntime.confirmation.destructive, true);
+  answerConfirmation(false);
+  await cancel;
+  assert.equal(app.pending, reference);
+  assert.equal(app.deletion, tracking);
+
+  app.draft = '';
+  const resume = app.discardAndSignIn();
+  assert.equal(appRuntime.confirmation.confirm, 'Return to sign in');
+  answerConfirmation(true);
+  await resume;
+  assert.equal(app.deletion, tracking);
+  assert.equal(app.session, null);
+});
+
+for (const tracking of [false, true]) test(`inline sign-in replaces the expired session and preserves tracking=${tracking}`, async t => {
+  const {app, server} = realAppHarness(t);
+  const previous = app.session;
+  app.workspace = deletedWorkspace();
+  if (tracking) {
+    const reference = new WorkspaceDeletionIntent(deletionSession(), app.workspace, deletionBase(), deletionWs, true, deletionOp);
+    app.pending = reference;
+    app.deletion = {reference, receipt: null};
+  }
+  const saved = app.deletion;
+  app.lock('Expired');
+  assert.equal(app.canSignInAgain, true);
+  await assert.rejects(app.signInAgain('invalid'));
+  assert.equal(app.locked, true);
+  assert.equal(app.session, previous);
+  assert.equal(app.deletion, saved);
+  assert.equal(app.pending, saved?.reference ?? null);
+  await app.run(() => app.signInAgain('accepted-test-key'), 'login');
+  assert.equal(app.locked, false);
+  assert.equal(app.busy, false);
+  assert.equal(app.session, server.current());
+  assert.notEqual(app.session, previous);
+  assert.equal(app.workspace, null);
+  assert.equal(app.deletion, saved);
+  assert.equal(app.pending, null);
+  assert.equal(server.requests.some(request => request.path.includes('/deletion/')), false);
+});
+
+test('plain sign-in cannot bypass a recovery decision or replace work arriving during login', async t => {
+  const {app, server} = realAppHarness(t);
+  const previous = app.session;
+  app.lock('Expired');
+  for (const [field, value] of Object.entries({
+    draft: 'Writing', dirty: true, drafts: {book: {name: 'Plans'}}, pending: {body: 'Sent'},
+    createdWorkspace: server.created, accessSecret: {title: 'Key'}, workspaceCreates: 1, accessWrites: 1,
+  })) {
+    const old = app[field];
+    app[field] = value;
+    await assert.rejects(app.signInAgain('accepted-test-key'));
+    assert.equal(app[field], value);
+    app[field] = old;
+  }
+  assert.equal(server.requests.length, 0);
+  const login = server.hold('/api/v1/admin/session/login');
+  const signingIn = app.signInAgain('accepted-test-key');
+  await login.started;
+  app.setDraft('Still editing');
+  login.release();
+  await signingIn;
+  assert.equal(app.locked, true);
+  assert.equal(app.session, previous);
+  assert.equal(app.draft, 'Still editing');
+});
+
+test('the same key can resume an editor and form drafts after session expiry without posting the edits', async t => {
+  const {app, server} = realAppHarness(t);
+  app.view = 'guidance';
+  app.workspace = {id: 'workspace', name: 'Example', archived: false};
+  const form = app.formDraft('context.shelf.workspace');
+  form.name = 'Plans';
+  const text = JSON.stringify({scope: {kind: 'workspace', workspace_id: 'workspace'}, base_revision: 2, text: 'Unpublished'});
+  app.setDraft(text);
+  app.lock('Expired');
+  const old = app.session;
+  assert.equal(app.canResumeDrafts, true);
+  await app.resumeDrafts('accepted-test-key');
+  assert.equal(app.locked, false);
+  assert.equal(app.dirty, false);
+  assert.equal(app.view, 'guidance');
+  assert.equal(app.workspace.id, 'workspace');
+  assert.equal(app.peekFormDraft('context.shelf.workspace'), form);
+  assert.notEqual(app.session.csrf_token, old.csrf_token);
+  assert.equal(app.hasUnsavedIdentityWork, true);
+  assert.deepEqual(server.requests.map(r => r.path), ['/api/v1/admin/session/login', '/api/v1/admin/workspaces/inspect']);
+  assert.equal(server.requests[1].csrf, app.session.csrf_token);
+  const [key, saved] = Object.entries(app.drafts).find(([name]) => name.startsWith('saved:'));
+  assert.equal(saved.text, text);
+  assert.equal(saved.workspaceId, 'workspace');
+  assert.equal(saved.view, 'guidance');
+  assert.ok(app.recoveryText().includes(text));
+  assert.equal(app.recoveryText().includes(key), false);
+  app.reset();
+  assert.equal(app.recoveryText(), '');
+});
+
+for (const mismatch of ['instance', 'principal', 'key', 'scope', 'rejected', 'inspection']) {
+  test(`locked drafts survive a failed resume: ${mismatch}`, async t => {
+    const {app} = realAppHarness(t);
+    const old = structuredClone(app.session);
+    if (mismatch === 'instance') old.instance_id = 'other';
+    if (mismatch === 'key') old.identity.key_id = 'other';
+    if (mismatch === 'principal') old.identity.principal_id = 'other';
+    if (mismatch === 'scope') old.identity.scope.role = 'admin';
+    app.session = old;
+    app.workspace = {id: 'workspace', name: 'Example', archived: false};
+    if (mismatch === 'inspection') {
+      const fetch = globalThis.fetch;
+      globalThis.fetch = (path, options) => path.endsWith('/inspect')
+        ? Promise.resolve({ok: false, status: 403, json: async () => ({})}) : fetch(path, options);
+    }
+    app.setDraft('Keep this');
+    app.lock('Expired');
+    await assert.rejects(app.resumeDrafts(mismatch === 'rejected' ? 'invalid' : 'accepted-test-key'));
+    assert.equal(app.session, old);
+    assert.equal(app.locked, true);
+    assert.equal(app.draft, 'Keep this');
+    assert.equal(app.dirty, true);
+  });
+}
+
+test('late logins cannot adopt a reset session or clear a new pending operation', async t => {
+  const {app, server} = realAppHarness(t);
+  app.setDraft('Original');
+  app.lock('Expired');
+  const login = server.hold('/api/v1/admin/session/login');
+  const resume = app.resumeDrafts('accepted-test-key');
+  await login.started;
+  app.reset();
+  app.setDraft('Replacement');
+  app.pending = {body: 'Pending'};
+  login.release();
+  await resume;
+  assert.equal(app.session, null);
+  assert.equal(app.draft, 'Replacement');
+  assert.equal(app.pending.body, 'Pending');
+});
+
+test('resume leaves pending writes and one-time credentials for explicit recovery', async t => {
+  const {app, server} = realAppHarness(t);
+  app.setDraft('Original');
+  app.lock('Expired');
+  for (const [field, value] of Object.entries({
+    pending: {body: 'Unconfirmed'}, createdWorkspace: server.created, accessSecret: {title: 'Key'},
+    workspaceCreates: 1, accessWrites: 1,
+  })) {
+    const saved = app[field];
+    app[field] = value;
+    await assert.rejects(app.resumeDrafts('accepted-test-key'));
+    assert.equal(app[field], value);
+    app[field] = saved;
+  }
+  assert.equal(server.requests.length, 0);
+  assert.equal(app.draft, 'Original');
+});
+
+import {savedGuidanceDraft} from '../crates/server/web/src/views/guidance/guidance.ts';
+
+test('guidance examples only fill an untouched first draft and reverting cleans up navigation', async () => {
+  const board = {scope: {kind: 'workspace', workspace_id: 'workspace'}, text: '', revision: 0};
+  let draft = null, focused = 0;
+  const context = {
+    board, text: '', edited: false, forgotten: false, frozen: false, global: false,
+    app: {setDraft: value => { draft = JSON.parse(value); }, clean: () => { draft = null; }},
+    editor: {focus: () => { focused++; }},
+  };
+  const {useExample, updateDraft} = await componentCallback('views/guidance/Board.svelte',
+    '  function updateDraft(', '\n  function save(', context, '({useExample, updateDraft});');
+  useExample();
+  assert.equal(focused, 1);
+  assert.ok(context.text.length > 0);
+  assert.deepEqual(draft, {scope: board.scope, base_revision: 0, text: context.text});
+  updateDraft('  My instructions\n');
+  useExample();
+  assert.equal(draft.text, '  My instructions\n');
+  updateDraft('');
+  assert.equal(context.edited, false);
+  assert.equal(draft, null);
+  board.revision = 3;
+  useExample();
+  assert.equal(draft, null, 'cleared guidance stays empty');
+  context.forgotten = true;
+  updateDraft('');
+  assert.equal(context.edited, true, 'a forgotten write may have completed remotely');
+  assert.equal(draft.base_revision, 3);
+});
+
+test('guidance retries the original request and a failed refresh keeps its receipt', async () => {
+  const original = new GuidanceIntent(session(), {kind: 'global'}, 7, 'Draft', 'guidance-test');
+  const requests = [];
+  const app = {session: session(), pending: original, dirty: true, verify: async () => {}, clean() { this.dirty = false; }};
+  const context = {
+    app, SAVE: '/api/v1/admin/guidance/save', workspaceId: null, global: true,
+    edited: true, intent: null, failure: '', conflict: false, forgotten: false, comparison: null, confirmedRevision: null,
+    wire: async (_path, body) => {
+      requests.push(body);
+      if (requests.length === 1) throw Object.assign(new Error('Unavailable'), {status: 503});
+      return {scope: {kind: 'global'}, operation_id: 'guidance-test', revision: 8};
+    },
+    readGuidance: async () => { throw Object.assign(new Error('Unavailable'), {status: 503}); },
+    onreplace: assert.fail, notice: assert.fail,
+  };
+  const send = await componentCallback('views/guidance/Board.svelte', '  async function send(', '\n  function reload()', context, 'send;');
+  await send(original);
+  assert.equal(context.intent, original);
+  assert.equal(app.pending, original);
+  assert.equal(app.dirty, true);
+  assert.equal(context.confirmedRevision, null);
+  await send(context.intent);
+  assert.deepEqual(requests, [original.body, original.body]);
+  assert.equal(context.confirmedRevision, 8);
+  assert.equal(app.pending, null);
+  assert.equal(app.dirty, false);
+  assert.equal(context.edited, false);
+  assert.equal(context.intent, null);
+});
+
+for (const scope of [{kind: 'global'}, {kind: 'workspace', workspace_id: 'workspace'}]) {
+  test(`guidance restores even empty edits only to the original editable ${scope.kind} revision`, async t => {
+    const {app} = realAppHarness(t);
+    const board = {scope, revision: 0, text: 'Current'};
+    const record = {
+      view: scope.kind === 'global' ? 'global-guidance' : 'guidance', workspaceId: scope.workspace_id ?? '',
+      text: JSON.stringify({scope, base_revision: 0, text: ''}),
+    };
+    app.drafts['saved:one'] = record;
+    assert.equal(savedGuidanceDraft(app.drafts, {...board, revision: 1}), undefined);
+    assert.equal(savedGuidanceDraft({'saved:one': {...record, workspaceId: 'foreign'}}, board), undefined);
+    assert.equal(savedGuidanceDraft({'saved:one': {...record, text: 'invalid'}}, board), undefined);
+    const context = {app, board, savedGuidanceDraft, text: 'Current', editable: false, edited: false,
+      intent: null, forgotten: false, onMount: fn => fn(), untrack: fn => fn(), $effect: fn => fn()};
+    const mount = () => componentCallback('views/guidance/Board.svelte', '  onMount(() => {', '\n\n  const global', context);
+    await mount();
+    assert.equal(context.text, 'Current');
+    assert.equal(app.drafts['saved:one'], record);
+    context.editable = true;
+    await mount();
+    assert.equal(context.text, '');
+    assert.equal(context.edited, true);
+    assert.equal(app.draft, record.text);
+    assert.equal(app.dirty, true);
+    assert.equal(app.drafts['saved:one'], undefined);
+  });
+}
+
+test('a locked clipboard fallback selects work only in the original session', async () => {
+  for (const retired of [false, true]) {
+    const state = {session: {}}, effects = [], pending = defer();
+    const visit = viewScope(state, {copyText: () => pending.promise, effect: fn => fn()});
+    class TextArea {
+      focus() { effects.push('focus'); }
+      select() { effects.push('select'); }
+    }
+    const context = {
+      scoped: () => visit, recovery: 'draft', HTMLTextAreaElement: TextArea,
+      document: {getElementById: id => id === 'recovery' ? new TextArea() : null},
+    };
+    const copyRecovery = await componentCallback('components/LockedView.svelte',
+      '  async function copyRecovery()', '\n</script>', context, 'copyRecovery;');
+    const copying = copyRecovery();
+    if (retired) state.session = {};
+    pending.resolve(false);
+    await copying;
+    assert.deepEqual(effects, retired ? [] : ['focus', 'select']);
+  }
 });
 
 test('discard ordering: an owner key arriving during the open sign-in confirmation requires a fresh decision', async () => {
@@ -2070,6 +2705,47 @@ for (const failure of [503, 'deadline']) for (const view of ['workspaces', 'guid
   }
 });
 
+for (const block of ['dirty', 'pending']) test(`workspace picker protects ${block} global guidance even on reselection`, async t => {
+  const {app, server} = realAppHarness(t);
+  app.workspace = {id: 'workspace', name: 'Original', archived: false};
+  app.view = 'global-guidance';
+  if (block === 'dirty') app.setDraft('Local guidance');
+  else app.pending = {body: 'Unconfirmed guidance'};
+  const original = app.recoveryText(), generation = app.generation;
+  for (const id of ['workspace', 'another']) {
+    await app.openWorkspace({...app.workspace, id});
+    assert.equal(app.workspace.id, 'workspace');
+    assert.equal(app.view, 'global-guidance');
+    assert.equal(app.generation, generation);
+    assert.equal(app.recoveryText(), original);
+    assert.equal(app.navigationBlocked, true);
+    assert.equal(appRuntime.toasts.length, 0);
+  }
+  assert.equal(server.requests.length, 0);
+  app.clean();
+  app.pending = null;
+  assert.equal(app.navigationBlocked, false);
+  await app.openWorkspace(app.workspace);
+  assert.equal(app.view, 'overview');
+  assert.deepEqual(server.requests.map(request => request.path),
+    ['/api/v1/admin/session', '/api/v1/admin/workspaces/inspect', '/api/v1/admin/session']);
+});
+
+test('reselecting the open workspace asks once before refreshing with an enrollment link', async t => {
+  const {app} = realAppHarness(t);
+  app.workspace = {id: 'workspace', name: 'Example', archived: false};
+  app.accessSecret = {kind: 'enrollment_link', workspace_id: 'workspace', title: 'Link'};
+  let reads = 0;
+  app.registerReload(async () => { reads++; });
+  const selected = app.openWorkspace(app.workspace);
+  assert.match(appRuntime.confirmation.body, /enrollment link/i);
+  answerConfirmation(true);
+  await selected;
+  assert.equal(appRuntime.confirmation, null);
+  assert.equal(reads, 1);
+  assert.equal(app.accessSecret.kind, 'enrollment_link');
+});
+
 for (const view of ['context', 'guidance']) test(`round 7: selecting the current workspace leaves ${view} actions and new drafts live`, async t => {
   const {app, server} = realAppHarness(t);
   app.workspace = {id: 'workspace', name: 'Example', archived: false}; app.view = view;
@@ -2154,6 +2830,49 @@ for (const failure of [false, true]) test(`round 7: the scoped clipboard wrapper
   const copying = visit.copyText('private fixture'); state.session = {};
   if (failure) pending.reject(new Error('denied')); else pending.resolve();
   assert.equal(await copying, !failure); assert.deepEqual(notices, []);
+});
+
+test('a login link fallback belongs only to the key that requested it', async () => {
+  const clipboard = defer(), selected = [];
+  const app = {session: null, generation: 0};
+  const context = {
+    app, busy: false, key: 'first', link: '', pendingCopy: undefined,
+    location: {origin: 'https://example.test'}, tick: async () => {},
+    scoped: () => viewScope(app, {copyText: () => clipboard.promise}),
+    linkInput: {focus: () => selected.push('focus'), select: () => selected.push('select')},
+  };
+  const {copyLink, clearFeedback} = await componentCallback('components/LoginView.svelte',
+    '  function clearFeedback()', '\n</script>', context, '({copyLink, clearFeedback});');
+  const copying = copyLink();
+  context.key = 'second+key';
+  clearFeedback();
+  clipboard.resolve(false);
+  await copying;
+  assert.equal(context.link, '');
+  assert.deepEqual(selected, []);
+  await copyLink();
+  assert.equal(context.link, 'https://example.test/admin#key=second%2Bkey');
+  assert.deepEqual(selected, ['focus', 'select']);
+  clearFeedback();
+  assert.equal(context.link, '');
+});
+
+test('sign-in keeps the key during another action and masks the next entry on submission', async () => {
+  const submitted = [];
+  const app = {busy: true, run: action => action(), login: value => submitted.push(value)};
+  const context = {app, key: ' fixture ', shown: true, link: 'previous', pendingCopy: undefined};
+  const submit = await componentCallback('components/LoginView.svelte',
+    '  function clearFeedback()', '\n  async function copyLink()', context, 'submit;');
+  const event = {preventDefault() {}};
+  submit(event);
+  assert.equal(context.key, ' fixture ');
+  assert.deepEqual(submitted, []);
+  app.busy = false;
+  submit(event);
+  assert.deepEqual(submitted, ['fixture']);
+  assert.equal(context.key, '');
+  assert.equal(context.link, '');
+  assert.equal(context.shown, false);
 });
 
 test('round 7: boot retains its slot while loading and refuses a concurrent focus verify', async t => {
@@ -2804,3 +3523,126 @@ import './workspace_panel_wiring.mjs';
 import './helpers/accessLink.mjs';
 import './helpers/accessSettlement.mjs';
 import './helpers/retainedLink.mjs';
+
+import {savedEntryDraft, readEntryDraftTarget} from '../crates/server/web/src/views/context/entryDraft.js';
+
+function savedContextRecord(overrides = {}) {
+  const text = JSON.stringify({
+    workspace_id: 'w', book_id: 'b', entry_id: 'e', base_revision: 4,
+    entry: {name: 'Entry', description: '', labels: 'one\ntwo', text: 'Draft'}, ...overrides,
+  });
+  return {view: 'context', workspaceId: 'w', label: 'Context draft', text};
+}
+
+test('the entry editor captures both kinds of edits and the base revision for reauthentication', async t => {
+  const {app} = realAppHarness(t);
+  app.workspace = {id: 'w'};
+  const editor = {app, entry: {id: 'e', revision: 4, name: 'Entry'}, bookId: 'b', entryChanged: true,
+    description: '', labels: 'one\ntwo', text: 'Draft', note: 'Separate note'};
+  await componentCallback('views/context/EntryEditor.svelte', '  function sync()', '\n  async function write(', editor, 'sync();');
+  assert.deepEqual(JSON.parse(app.draft), JSON.parse(savedContextRecord({append_note: editor.note}).text));
+});
+
+test('saved entry selection requires the correct workspace, view, key and typed edit', () => {
+  const record = savedContextRecord();
+  const unrelated = {
+    'context-recovery:w:one': record,
+    'saved:foreign': {...record, workspaceId: 'other'},
+    'saved:other-view': {...record, view: 'settings'},
+    'saved:foreign-target': savedContextRecord({workspace_id: 'other'}),
+    'saved:bad-json': {...record, text: '{'},
+    'saved:purge': {...record, text: JSON.stringify({entry_id: 'e', expected_revision: 4, confirm_purge: true})},
+    'saved:unversioned': savedContextRecord({base_revision: null}),
+    'saved:invalid': savedContextRecord({entry: {name: 'Incomplete'}}),
+    'saved:no-target': savedContextRecord({entry_id: null, base_revision: null, append_note: 'note'}),
+  };
+  assert.equal(savedEntryDraft(unrelated, 'w'), null);
+  assert.equal(savedEntryDraft({'saved:one': record, ...unrelated}, 'w').record, record);
+});
+
+function contextResumeHarness(t, record) {
+  const {app} = realAppHarness(t);
+  app.workspace = {id: 'w', archived: false};
+  app.view = 'context';
+  app.drafts['saved:one'] = record;
+  const shelf = {id: 's', workspace_id: 'w'}, book = {id: 'b', workspace_id: 'w', shelf_id: 's'};
+  const snapshot = {entry: {id: 'e', book_id: 'b', workspace_id: 'w', revision: 4, archived: false}, revision: {revision: 4}};
+  const reads = [], opened = [];
+  const data = {'books/get': book, 'shelves/get': shelf, 'entries/get': snapshot};
+  app.read = async (path, body) => {
+    reads.push([path, body]);
+    return data[path.slice('/api/v1/content/'.length)];
+  };
+  const api = app.forView(), pager = {first: async () => {}};
+  const context = {app: api, workspaceId: 'w', writable: true, shelf: null, book: null, entry: null, detail: {kind: 'none'},
+    books: pager, entries: pager, savedEntryDraft, readEntryDraftTarget, selectionRead: new ReadTask(api),
+    show: detail => opened.push(detail)};
+  const restore = () => componentCallback('views/Context.svelte', '  async function restoreEntry()', '\n  async function reload()', context, 'restoreEntry();');
+  return {app, api, context, snapshot, reads, opened, restore};
+}
+
+for (const kind of ['new', 'edit', 'note', 'both']) test(`same-key Context recovery reopens ${kind} without sending a write`, async t => {
+  const overrides = kind === 'new' ? {entry_id: null, base_revision: null} : {};
+  if (kind === 'note') overrides.entry = undefined;
+  if (kind === 'note' || kind === 'both') overrides.append_note = 'Separate note';
+  const record = savedContextRecord(overrides);
+  const {app, context, opened, reads, restore} = contextResumeHarness(t, record);
+  await restore();
+  assert.equal(opened[0].kind, kind === 'new' ? 'new-entry' : 'entry');
+  assert.deepEqual(opened[0].restored, JSON.parse(record.text));
+  assert.equal(context.shelf.id, 's');
+  assert.equal(context.book.id, 'b');
+  assert.equal(app.draft, record.text);
+  assert.equal(app.dirty, true);
+  assert.equal(app.drafts['saved:one'], undefined);
+  assert.equal(app.pending, null);
+  assert.equal(reads.length, kind === 'new' ? 2 : 3);
+  if (kind !== 'new') assert.deepEqual(reads.at(-1)[1], {workspace_id: 'w', entry_id: 'e', revision: null});
+});
+
+for (const change of ['revision', 'archive', 'wrong book', 'missing', 'read-only', 'other selection', 'replacement', 'other view', 'unmount']) {
+  test(`Context keeps its saved copy when restoration encounters ${change}`, async t => {
+    const record = savedContextRecord();
+    const {app, api, context, snapshot, opened, restore} = contextResumeHarness(t, record);
+    if (change === 'revision') snapshot.entry.revision++;
+    if (change === 'archive') snapshot.entry.archived = true;
+    if (change === 'wrong book') snapshot.entry.book_id = 'other';
+    const read = app.read;
+    app.read = async (...args) => {
+      const value = await read(...args);
+      if (value === snapshot) {
+        if (change === 'missing') throw Object.assign(new Error('Missing entry'), {status: 404});
+        if (change === 'read-only') context.writable = false;
+        if (change === 'other selection') context.shelf = {id: 'another'};
+        if (change === 'replacement') app.drafts['saved:one'] = {...record};
+        if (change === 'other view') record.view = 'settings';
+        if (change === 'unmount') api.dispose();
+      }
+      return value;
+    };
+    await restore();
+    assert.equal(opened.length, 0);
+    assert.equal(app.dirty, false);
+    assert.equal(app.drafts['saved:one'].text, record.text);
+  });
+}
+
+test('an acknowledged entry clears its submitted edit before a failed session check, even after unmount', async t => {
+  const {app} = realAppHarness(t), api = app.forView();
+  const intent = {request: () => ({body: '{}'})};
+  app.pending = intent;
+  app.setDraft(savedContextRecord().text);
+  app.request = async (_path, _body, confirmed) => {
+    api.dispose();
+    const message = confirmed({revision: 5, entry_id: 'e'});
+    app.pending = null;
+    app.lock(message);
+    throw new Error(message);
+  };
+  const outcome = await componentCallback('views/context/entryWrite.ts', 'async function sendEntryWrite(', '\nexport const actionOf',
+    {api, intent, actionOf: () => 'revise', contentPath: part => part}, 'sendEntryWrite(api, intent);');
+  assert.equal(outcome, null);
+  assert.equal(app.dirty, false);
+  assert.equal(app.draft, '');
+  assert.match(app.lockMessage, /confirmed at revision 5/);
+});

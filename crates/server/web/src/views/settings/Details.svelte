@@ -1,15 +1,11 @@
 <script lang="ts">
-  // Read-only workspace identity. The server reports no creation time today;
-  // the row shows one only if the inspection carries it.
-  import {Copy} from '@lucide/svelte';
+  import {ChevronDown, Copy} from '@lucide/svelte';
+  import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
-  import {app as panelApp} from '../../lib/app.svelte';
-  import {mountedView} from '../../lib/viewLifecycle.js';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import WorkspaceAvatar from '../../components/WorkspaceAvatar.svelte';
+  import {app as panelApp} from '../../lib/app.svelte';
+  import {mountedView} from '../../lib/viewLifecycle.js';
   import type {Session, Workspace} from '../../lib/types';
 
   const app = mountedView(panelApp);
@@ -19,30 +15,48 @@
 
   const owner = $derived(app.inspection?.owner_id ?? null);
   const ownSession = $derived(owner !== null && owner === session.identity.principal_id);
+  const scope = $derived(session.identity.scope);
 </script>
 
-<Card>
-  <CardHeader title="Workspace details" description="Identifiers for support requests, CLI commands and audit records." />
-  <CardContent>
-    <dl class="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-[10rem_1fr]">
-      <dt class="text-muted-foreground">Name</dt>
-      <dd class="flex min-w-0 items-center gap-2 font-medium break-words"><WorkspaceAvatar id={workspace.id} class="size-5" />{workspace.name}</dd>
-      <dt class="self-center text-muted-foreground">Workspace ID</dt>
-      <dd class="flex min-w-0 items-center gap-2">
-        <code class="truncate font-mono text-[13px]">{workspace.id}</code>
-        <Button variant="ghost" size="icon-sm" aria-label="Copy workspace ID" onclick={() => copyText(workspace.id)}><Copy /></Button>
+<details class="group rounded-2xl bg-muted/65 dark:bg-muted/50">
+  <summary class="flex min-h-20 cursor-pointer list-none items-center gap-3 rounded-2xl p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring @min-[39rem]:gap-4 @min-[39rem]:p-5 [&::-webkit-details-marker]:hidden">
+    <WorkspaceAvatar id={workspace.id} class="size-11 @min-[39rem]:size-12" />
+    <span class="min-w-0 flex-1 space-y-0.5">
+      <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <bdi class="text-lg font-semibold tracking-tight">{workspace.name}</bdi>
+        <Badge tone={workspace.archived ? 'warning' : 'success'}>{workspace.archived ? 'Archived' : 'Active'}</Badge>
+      </span>
+      <span class="block text-sm text-muted-foreground">{scope.kind === 'instance' ? 'Instance admin' : `Workspace ${scope.role}`}</span>
+    </span>
+    <span class="flex shrink-0 items-center gap-1.5 text-sm font-medium text-muted-foreground group-hover:text-foreground">
+      <span class="@max-[25rem]:sr-only">Workspace details</span>
+      <ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
+    </span>
+  </summary>
+  <dl class="grid min-w-0 grid-cols-1 gap-4 px-4 pb-4 text-sm @min-[39rem]:grid-cols-2 @min-[39rem]:px-5 @min-[39rem]:pb-5 [&_dt]:text-muted-foreground">
+    <div class="min-w-0">
+      <dt>Workspace ID</dt>
+      <dd class="flex items-center gap-1">
+        <code class="font-mono text-xs break-all">{workspace.id}</code>
+        <Button variant="ghost" size="icon-sm" aria-label="Copy workspace ID" title="Copy workspace ID" onclick={() => copyText(workspace.id)}>
+          <Copy aria-hidden="true" />
+        </Button>
       </dd>
-      <dt class="text-muted-foreground">Owner</dt>
-      <dd class="min-w-0">
+    </div>
+    <div class="min-w-0">
+      <dt>Owner ID{ownSession ? ' (you)' : ''}</dt>
+      <dd class="flex min-h-8 items-center gap-1">
         {#if !app.inspection}
-          <Skeleton class="mt-0.5 h-4 w-72 max-w-full" /><span class="sr-only">Loading owner</span>
+          <Skeleton class="h-4 w-full max-w-64" /><span class="sr-only">Loading owner</span>
         {:else if owner}
-          <code class="font-mono text-[13px] break-all">{owner}</code>
-          {#if ownSession}<span class="text-muted-foreground"> (you)</span>{/if}
+          <code class="font-mono text-xs break-all">{owner}</code>
+          <Button variant="ghost" size="icon-sm" aria-label="Copy owner ID" title="Copy owner ID" onclick={() => copyText(owner)}>
+            <Copy aria-hidden="true" />
+          </Button>
         {:else}
           Not appointed
         {/if}
       </dd>
-    </dl>
-  </CardContent>
-</Card>
+    </div>
+  </dl>
+</details>

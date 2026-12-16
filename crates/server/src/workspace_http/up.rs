@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
-use crate::setup_code::SetupCode;
 use rusqlite::Connection;
 
 pub struct UpConfig {
@@ -13,8 +12,8 @@ pub struct UpConfig {
 }
 impl WorkspaceServer {
     /// Bind before first-boot filesystem changes; never create a provisional admin.
-    /// Returned plaintext capability belongs only in host-controlled startup output.
-    pub async fn up(config: UpConfig) -> anyhow::Result<(Self, Option<String>)> {
+    /// The flag indicates whether the operator should open first-run setup.
+    pub async fn up(config: UpConfig) -> anyhow::Result<(Self, bool)> {
         let https = TcpListener::bind(config.https_listen)
             .await
             .context("cannot bind workspace HTTPS listener")?;
@@ -36,18 +35,8 @@ impl WorkspaceServer {
         let database = lease.directory().join("ccp.sqlite3");
         // Real current state under the exclusive runtime lease, not the immutable
         // preflight observation (which may not include a pending WAL recovery).
-        let admins: u64 = Connection::open(&database)?.query_row(
-            "SELECT EXISTS(SELECT 1 FROM ccp_server_admins) OR EXISTS(SELECT 1 FROM ccp_setup_reservation WHERE claimed_at IS NOT NULL)",
-            [],
-            |row| row.get(0),
-        )?;
-        let (setup, code) = if admins == 0 {
-            let (gate, code) = SetupCode::issue()
-                .map_err(|_entropy| anyhow::anyhow!("cannot generate setup code"))?;
-            (Some(gate), Some(code))
-        } else {
-            (None, None)
-        };
+        let setup_pending = !setup::owned(&Connection::open(&database)?)
+            .map_err(|_database| anyhow::anyhow!("cannot inspect workspace initialization"))?;
         let https_tls = TlsAcceptor::from(identity.https_config()?);
         let mtls_tls = TlsAcceptor::from(identity.client_mtls_config()?);
         let browser_sessions = browser::Sessions::new()
@@ -63,13 +52,13 @@ impl WorkspaceServer {
                     identity,
                     database,
                     browser_sessions,
-                    setup,
+                    setup: setup_pending.then(setup::FirstBoot::default),
                     mtls_port,
                 }),
                 cleanup_budget: Arc::new(Semaphore::new(1)),
                 websocket_tunnels: false,
             },
-            code,
+            setup_pending,
         ))
     }
     pub fn panel_origin(&self) -> anyhow::Result<String> {

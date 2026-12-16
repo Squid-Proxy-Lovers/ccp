@@ -1,13 +1,12 @@
 <script lang="ts">
-  // Context browser: shelves | books | entries side by side from the md
-  // breakpoint, a stacked drill-down below it, and one detail panel.
+  // Keep the current list next to its parent on desktop. Hidden panes stay
+  // mounted so going back preserves the page, filter, scroll and draft.
   // Selection is kept by ID, so a selected or newly created item stays visible
   // even when it is not on the page currently shown.
   import {onMount, tick} from 'svelte';
-  import {Archive, ChevronLeft, Library, Plus} from '@lucide/svelte';
+  import {Archive, ChevronRight} from '@lucide/svelte';
   import Delayed from '../lib/ui/Delayed.svelte';
   import EntrySkeleton from './context/EntrySkeleton.svelte';
-  import PageHeader from '../components/PageHeader.svelte';
   import Badge from '../lib/ui/Badge.svelte';
   import Alert from '../lib/ui/Alert.svelte';
   import Textarea from '../lib/ui/Textarea.svelte';
@@ -15,10 +14,9 @@
   import {ReadTask} from '../lib/readTask.js';
   import {reloadContextSelection} from '../lib/contextReload.js';
   import Button from '../lib/ui/Button.svelte';
-  import Empty from '../lib/ui/Empty.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
-  import {shelfBadgeLabel} from '../lib/drafts.js';
+  import {hasDraftContent, shelfBadgeLabel} from '../lib/drafts.js';
   import {submitDraftCreate, reportCreateFailure} from '../lib/draftCreate.js';
   import {shelfDraftKey, bookDraftKey} from '../lib/draftKeys.js';
   import {creationConfirmedText} from './context/creationConfirm.js';
@@ -30,7 +28,8 @@
   import ShelfState from './context/ShelfState.svelte';
   import ArchiveOperation from './context/ArchiveOperation.svelte';
   import {Pager} from './context/pager.svelte';
-  import {contentPath, focusId, focusRow, message, outcomeUnknown, wide,
+  import {savedEntryDraft, readEntryDraftTarget, type EntryDraft} from './context/entryDraft.js';
+  import {contentPath, focusId, focusRow, message, outcomeUnknown,
     type Book, type EntryReceipt, type EntrySummary, type Shelf, type Snapshot} from './context/content';
   import type {EntryChange} from './context/entryWrite';
   import type {AdminIntent, ArchiveOutcome} from './context/archiveWrite';
@@ -42,8 +41,8 @@
   type Detail =
     | {kind: 'none'}
     | {kind: 'loading'}
-    | {kind: 'entry'; snapshot: Snapshot}
-    | {kind: 'new-entry'; bookId: string}
+    | {kind: 'entry'; snapshot: Snapshot; restored?: EntryDraft}
+    | {kind: 'new-entry'; bookId: string; restored?: EntryDraft}
     | {kind: 'archived-entry'; entry: EntrySummary}
     | {kind: 'archived-shelves'}
     | {kind: 'shelf-state'; shelfId: string}
@@ -79,7 +78,12 @@
   // reselected, since Context.svelte remounts with `shelf` reset to null.
   // peekFormDraft (not formDraft) so rendering the list never creates a draft.
   const shelfBadge = (item: Shelf) => shelfBadgeLabel(created.has(item.id), app.peekFormDraft(bookDraftKey(workspaceId, item.id)));
-  const paneClass = (pane: Stage) => (stage === pane ? 'flex' : 'hidden md:flex');
+  const parent = $derived(stage === 'detail' ? detailFrom : stage === 'entries' ? 'books' : stage === 'books' ? 'shelves' : null);
+  const paneClass = (pane: Stage) => stage === pane ? (parent ? 'flex md:pt-4' : 'flex') : parent === pane
+    ? 'hidden self-start rounded-2xl bg-muted/60 p-4 dark:bg-card md:flex' : 'hidden';
+  const activeList = $derived(stage === 'detail' ? detailFrom : stage);
+  const crumb = 'min-w-0 max-w-48 cursor-pointer truncate rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
+  const hasDraft = (key: string) => hasDraftContent(app.peekFormDraft(key));
 
   // ---- detail -------------------------------------------------------------
   function show(next: Detail, from: Stage) {
@@ -109,7 +113,7 @@
       shelf = next; book = null; entry = null; archivedEntries = false;
       books.clear(); entries.clear(); closeDetail();
       stage = 'books';
-      if (!wide()) void focusId(app, 'books-title');
+      void focusId(app, 'books-title');
       await books.first();
     }, 'select-shelf');
   }
@@ -121,7 +125,7 @@
       book = next; entry = null; archivedEntries = false;
       entries.clear(); closeDetail();
       stage = 'entries';
-      if (!wide()) void focusId(app, 'entries-title');
+      void focusId(app, 'entries-title');
       await entries.first();
     }, 'select-book');
   }
@@ -133,8 +137,9 @@
       if (next.archived) { entry = next; show({kind: 'archived-entry', entry: next}, 'entries'); }
       else {
         detail = {kind: 'loading'};
+        stage = 'detail'; detailFrom = 'entries';
         detailSerial += 1;
-        try { await openEntry(next.id); } catch (error) { closeDetail(); throw error; }
+        try { await openEntry(next.id); } catch (error) { closeDetail(); stage = 'entries'; throw error; }
       }
     }, 'select-entry');
   }
@@ -142,7 +147,9 @@
   function toggleArchived() {
     void app.run(async () => {
       if (!app.mayLeave()) return;
+      stage = 'entries';
       archivedEntries = !archivedEntries;
+      entries.clear();
       entry = null;
       closeDetail();
       await entries.first();
@@ -160,9 +167,11 @@
   }
 
   function back(to: Stage) {
+    if (!app.mayLeave()) return;
+    if (stage === 'detail') closeDetail();
     stage = to;
     const row = to === 'shelves' && shelf ? `shelf:${shelf.id}` : to === 'books' && book ? `book:${book.id}` : to === 'entries' && entry ? `entry:${entry.id}` : '';
-    void (row ? focusRow(app, row) : focusId(app, `${to}-title`));
+    void (row ? focusRow(app, row, `${to}-title`) : focusId(app, `${to}-title`));
   }
 
   // ---- creation (shelf and book) ---------------------------------------------
@@ -190,8 +199,8 @@
     created = new Set([...created, item.id]);
     const failure = await reveal(item);
     if (failure) notice(`${kind === 'shelf' ? 'Shelf' : 'Book'} “${item.name}” created and selected. The list refresh failed: ${failure} Use refresh to try again.`, 'warning');
-    else notice(`${kind === 'shelf' ? 'Shelf' : 'Book'} “${item.name}” created.`, 'success');
-    void focusRow(app, `${kind}:${item.id}`);
+    else recoveryAnnouncement = `${kind === 'shelf' ? 'Shelf' : 'Book'} “${item.name}” created.`;
+    void focusId(app, kind === 'shelf' ? 'books-title' : 'entries-title');
     return true;
   }
 
@@ -208,7 +217,7 @@
     {name: submitted.name ?? '', description: submitted.description ?? ''}, shelfDraftKey(workspaceId), submitted, item => {
     shelf = item; book = null; entry = null; archivedEntries = false;
     books.clear(); entries.clear(); closeDetail();
-    stage = 'shelves';
+    stage = 'books';
     return refreshed(() => shelves.reload(), () => books.first());
   });
 
@@ -219,7 +228,7 @@
       bookDraftKey(workspaceId, parent.id), submitted, item => {
       book = item; entry = null; archivedEntries = false;
       entries.clear(); closeDetail();
-      stage = 'books';
+      stage = 'entries';
       return refreshed(() => books.reload(), () => entries.first());
     });
   };
@@ -252,14 +261,14 @@
   function browseArchived() {
     void app.run(async () => {
       if (!app.mayLeave()) return;
-      show({kind: 'archived-shelves'}, stage === 'detail' ? detailFrom : 'shelves');
+      show({kind: 'archived-shelves'}, 'shelves');
     }, 'archived-shelves');
   }
 
   function inspectShelf(shelfId: string) {
     void app.run(async () => {
       if (!app.mayLeave()) return;
-      show({kind: 'shelf-state', shelfId}, stage === 'detail' ? detailFrom : 'books');
+      show({kind: 'shelf-state', shelfId}, detail.kind === 'archived-shelves' ? 'shelves' : 'books');
     }, 'shelf-state');
   }
 
@@ -273,6 +282,7 @@
     if (intent.action === 'shelf') {
       if (shelf?.id === intent.target_id && JSON.parse(intent.body).archived) {
         shelf = null; book = null; entry = null; books.clear(); entries.clear();
+        detailFrom = 'shelves';
       }
       failure = await refreshed(() => shelves.reload());
     } else {
@@ -296,6 +306,31 @@
   }
 
   const selectionRead = new ReadTask(app);
+  async function restoreEntry() {
+    if (!writable || app.dirty || app.pending) return;
+    const saved = savedEntryDraft(app.drafts, workspaceId);
+    if (!saved) return;
+    await selectionRead.run(readApp => readEntryDraftTarget(readApp, saved.draft), {
+      receive: target => {
+        // A different selection or a discarded copy wins over the in-flight read.
+        if (!target || shelf || detail.kind !== 'none' || app.dirty || app.pending || !writable) return;
+        const current = app.drafts[saved.key];
+        if (app.workspace?.id !== workspaceId || current !== saved.record || current.text !== saved.text
+          || current.view !== 'context' || current.workspaceId !== workspaceId) return;
+        shelf = target.shelf;
+        book = target.book;
+        entry = target.snapshot?.entry ?? null;
+        app.setDraft(saved.text);
+        app.dropFormDraft(saved.key);
+        show(target.snapshot
+          ? {kind: 'entry', snapshot: target.snapshot, restored: saved.draft}
+          : {kind: 'new-entry', bookId: book.id, restored: saved.draft}, 'entries');
+        // Each pager exposes its own loading and retry controls.
+        void Promise.allSettled([books.first(), entries.first()]);
+      },
+    });
+  }
+
   async function reload() {
     await selectionRead.run(readApp => reloadContextSelection({
       selection: {shelf, book, entry}, pages: {shelf: shelves, book: books, entry: entries},
@@ -324,25 +359,45 @@
     });
   }
   reloadView(app, reload);
-  onMount(() => { shelves.first().catch(() => {}); });
+  onMount(() => {
+    shelves.first().catch(() => {});
+    void restoreEntry();
+  });
 </script>
 
 <div class="space-y-6">
-  <PageHeader title="Context" description="Shelves, books and entries shared in this workspace.">
-    {#snippet meta()}
-      {#if !writable}<Badge tone="outline">Read-only</Badge>{/if}
-      {#if app.workspace?.archived}<Badge tone="warning">Workspace archived</Badge>{/if}
-    {/snippet}
-  </PageHeader>
+  <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-3">
+      <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Context</h1>
+      {#if app.workspace?.archived}<Badge tone="warning">Archived (read-only)</Badge>
+      {:else if !writable}<Badge tone="outline">Read-only</Badge>{/if}
+    </div>
+    <Button variant="ghost" size="sm" class="text-muted-foreground" busy={app.working('archived-shelves')} onclick={browseArchived}>
+      <Archive /> Archived shelves
+    </Button>
+  </div>
 
-  <nav aria-label="Context location" class="flex min-w-0 flex-wrap items-center gap-1 text-sm text-muted-foreground">
-    <button type="button" class="cursor-pointer rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onclick={() => back('shelves')}>Shelves</button>
-    {#if shelf}<span aria-hidden="true">/</span>
-      <button type="button" class="max-w-48 cursor-pointer truncate rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onclick={() => back('books')}>{shelf.name}</button>{/if}
-    {#if book}<span aria-hidden="true">/</span>
-      <button type="button" class="max-w-48 cursor-pointer truncate rounded px-1 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onclick={() => back('entries')}>{book.name}</button>{/if}
-    {#if entry}<span aria-hidden="true">/</span><span class="max-w-48 truncate px-1 text-foreground" aria-current="location">{entry.name}</span>{/if}
-  </nav>
+  {#if stage !== 'shelves'}
+    <nav aria-label="Context location" class="flex min-w-0 items-center gap-2 text-sm">
+      <button type="button" class={[crumb, 'shrink-0']} disabled={app.busy} onclick={() => back('shelves')}>Shelves</button>
+      {#if shelf && activeList !== 'shelves'}
+        <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {#if stage === 'books'}
+          <bdi class="truncate font-medium" aria-current="location">{shelf.name}</bdi>
+        {:else}
+          <button type="button" class={crumb} title={shelf.name} disabled={app.busy} onclick={() => back('books')}><bdi>{shelf.name}</bdi></button>
+        {/if}
+      {/if}
+      {#if book && activeList === 'entries'}
+        <ChevronRight class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+        {#if stage === 'entries'}
+          <bdi class="truncate font-medium" aria-current="location">{book.name}</bdi>
+        {:else}
+          <button type="button" class={crumb} title={book.name} disabled={app.busy} onclick={() => back('entries')}><bdi>{book.name}</bdi></button>
+        {/if}
+      {/if}
+    </nav>
+  {/if}
 
   <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{recoveryAnnouncement}</div>
   {#if inactiveNotice || recoveries.length}
@@ -370,102 +425,80 @@
     </section>
   {/each}
 
-  <div class="grid gap-4 md:grid-cols-3">
+  <div class={['grid grid-cols-1 gap-6 lg:gap-8', parent && 'md:grid-cols-[minmax(17rem,31%)_minmax(0,1fr)]']}>
     <ListPane id="shelves" kind="shelf" title="Shelves" pager={shelves} selectedId={shelf?.id ?? null} pinned={shelf}
-      label={item => item.name} detail={item => item.description} badge={shelfBadge} onselect={selectShelf}
-      emptyText="No active shelves on this page." class={paneClass('shelves')}
-      onretry={() => app.run(() => shelves.first(), 'shelves-retry')}>
-      {#snippet actions()}
-        <Button variant="ghost" size="sm" busy={app.working('archived-shelves')} onclick={browseArchived}><Archive /> Archived</Button>
-      {/snippet}
-      {#snippet footer()}
-        {#if writable}
-          <CreateNodeForm kind="shelf" draftKey={shelfDraftKey(workspaceId)} oncreate={createShelf} />
-        {:else}<p class="text-xs text-muted-foreground">Read-only with this key or workspace state.</p>{/if}
-      {/snippet}
-    </ListPane>
+      label={item => item.name} detail={item => item.description} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
+      emptyText="No active shelves" class={paneClass('shelves')}
+      onretry={() => app.run(() => shelves.reload(), 'shelves-retry')}
+      draft={hasDraft(shelfDraftKey(workspaceId))} create={writable ? shelfForm : undefined} />
+    {#snippet shelfForm(done: () => void)}
+      <CreateNodeForm kind="shelf" draftKey={shelfDraftKey(workspaceId)} oncreate={createShelf} oncreated={done} />
+    {/snippet}
 
     {#if shelf}
-      <ListPane id="books" kind="book" title="Books" description={shelf.description || shelf.name} pager={books} selectedId={book?.id ?? null} pinned={book}
-        label={item => item.name} detail={item => item.description} badge={isNew} onselect={selectBook}
-        emptyText="No books on this page." class={paneClass('books')} back={{label: 'Shelves', onclick: () => back('shelves')}}
-        onretry={() => app.run(() => books.first(), 'books-retry')}>
-        {#snippet actions()}
-          {@const shelfId = shelf?.id ?? ''}
-          <Button variant="ghost" size="sm" busy={app.working('shelf-state')} onclick={() => inspectShelf(shelfId)}>Archive state</Button>
+      {#key shelf.id}
+        <ListPane id="books" kind="book" title="Books" pager={books} selectedId={book?.id ?? null} pinned={book}
+          label={item => item.name} detail={item => item.description} badge={isNew} onselect={selectBook} time={item => item.created_at}
+          emptyText="No books yet" class={paneClass('books')} draft={hasDraft(bookDraftKey(workspaceId, shelf.id))}
+          onretry={() => app.run(() => books.reload(), 'books-retry')} create={writable ? bookForm : undefined}>
+          {#snippet actions()}
+            {@const shelfId = shelf?.id ?? ''}
+            <Button variant="ghost" size="sm" class="text-muted-foreground" title="Shelf status" aria-label="Shelf status"
+              busy={app.working('shelf-state')} onclick={() => inspectShelf(shelfId)}>
+              <Archive /><span class="hidden @min-[20rem]/pane:inline">Shelf status</span>
+            </Button>
+          {/snippet}
+        </ListPane>
+        {#snippet bookForm(done: () => void)}
+          <CreateNodeForm kind="book" draftKey={bookDraftKey(workspaceId, shelf?.id ?? '')} oncreate={createBook} oncreated={done} />
         {/snippet}
-        {#snippet footer()}
-          {#if writable}
-            {#key shelf?.id}<CreateNodeForm kind="book" draftKey={bookDraftKey(workspaceId, shelf?.id ?? '')} oncreate={createBook} />{/key}
-          {/if}
-        {/snippet}
-      </ListPane>
-    {:else}
-      <section aria-labelledby="books-title" class="hidden min-w-0 flex-col rounded-xl border border-dashed p-4 md:flex">
-        <h2 id="books-title" tabindex="-1" class="text-[15px] font-semibold outline-none">Books</h2>
-        <p class="mt-2 text-sm text-muted-foreground">Select a shelf to list its books.</p>
-      </section>
+      {/key}
     {/if}
 
     {#if book}
-      <ListPane id="entries" kind="entry" title={archivedEntries ? 'Archived entries' : 'Entries'} description={book.description || book.name}
-        pager={entries} selectedId={entry?.id ?? null} pinned={pinnedEntry}
-        label={item => item.name} detail={item => `Revision ${item.revision}`} badge={isNew} onselect={selectEntry}
-        emptyText={archivedEntries ? 'No archived entries on this page.' : 'No active entries on this page.'}
-        class={paneClass('entries')} back={{label: 'Books', onclick: () => back('books')}}
-        onretry={() => app.run(() => entries.first(), 'entries-retry')}>
-        {#snippet actions()}
-          <Button variant={archivedEntries ? 'secondary' : 'ghost'} size="sm" aria-pressed={archivedEntries}
-            busy={app.working('toggle-archived')} onclick={toggleArchived}><Archive /> Archived</Button>
-        {/snippet}
-        {#snippet footer()}
-          {#if writable && !archivedEntries}
-            <button type="button" aria-disabled={app.busy || undefined} onclick={() => { if (!app.busy) newEntry(); }}
-              class="flex cursor-pointer items-center gap-1.5 rounded-md text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring aria-disabled:opacity-60">
-              <Plus class="size-4 text-muted-foreground" aria-hidden="true" /> New entry
-            </button>
-          {:else if archivedEntries}
-            <p class="text-xs text-muted-foreground">Archived entries show summary metadata only.</p>
-          {/if}
-        {/snippet}
-      </ListPane>
-    {:else}
-      <section aria-labelledby="entries-title" class="hidden min-w-0 flex-col rounded-xl border border-dashed p-4 md:flex">
-        <h2 id="entries-title" tabindex="-1" class="text-[15px] font-semibold outline-none">Entries</h2>
-        <p class="mt-2 text-sm text-muted-foreground">Select a book to list its entries.</p>
-      </section>
+      {#key book.id + archivedEntries}
+        <ListPane id="entries" kind="entry" title={archivedEntries ? 'Archived entries' : 'Entries'}
+          pager={entries} selectedId={entry?.id ?? null} pinned={pinnedEntry}
+          label={item => item.name} detail={item => `Revision ${item.revision}`} badge={isNew} onselect={selectEntry} time={item => item.updated_at}
+          emptyText={archivedEntries ? 'No archived entries' : 'No entries yet'}
+          class={paneClass('entries')} onnew={writable && !archivedEntries ? newEntry : undefined}
+          onretry={() => app.run(() => entries.reload(), 'entries-retry')}>
+          {#snippet actions()}
+            <Button variant={archivedEntries ? 'secondary' : 'ghost'} size="sm" aria-label="Archived entries" aria-pressed={archivedEntries}
+              title={archivedEntries ? 'Show active entries' : 'Show archived entries'}
+              busy={app.working('toggle-archived')} onclick={toggleArchived}>
+              <Archive /><span class="hidden @min-[20rem]/pane:inline">{archivedEntries ? 'Show active' : 'Archived'}</span>
+            </Button>
+          {/snippet}
+        </ListPane>
+      {/key}
     {/if}
-  </div>
 
-  <section bind:this={detailElement} aria-label="Details" class={['rounded-xl border bg-card p-5 text-card-foreground shadow-xs', stage === 'detail' ? 'block' : 'hidden md:block']}>
-    <Button variant="ghost" size="sm" class="-mt-1 mb-3 -ml-2 md:hidden" onclick={() => back(detailFrom)}>
-      <ChevronLeft /> {{shelves: 'Shelves', books: 'Books', entries: 'Entries', detail: 'Back'}[detailFrom]}
-    </Button>
-    {#key detailSerial}
-      {#if detail.kind === 'loading'}
-        <Delayed><EntrySkeleton /></Delayed>
-      {:else if detail.kind === 'entry'}
-        <EntryEditor snapshot={detail.snapshot} bookId={detail.snapshot.entry.book_id} onwritten={written} onreload={reloadEntry} />
-      {:else if detail.kind === 'new-entry'}
-        <EntryEditor snapshot={null} bookId={detail.bookId} onwritten={written} onreload={reloadEntry} />
-      {:else if detail.kind === 'archived-entry'}
-        <ArchivedEntry entry={detail.entry} onwritten={written} onarchive={archived} />
-      {:else if detail.kind === 'archived-shelves'}
-        <ArchivedShelves oninspect={inspectShelf} onreturn={() => void app.run(returnToBrowser, 'archive-return')} />
-      {:else if detail.kind === 'shelf-state'}
-        <ShelfState shelfId={detail.shelfId} onarchive={archived} onbrowse={browseArchived} />
-      {:else if detail.kind === 'archive-op'}
-        {@const intent = detail.intent}
-        <ArchiveOperation {intent} outcome={detail.outcome} onconfirmed={outcome => confirmedArchive(intent, outcome)}
-          onread={() => readAfterArchive(intent)} onreturn={returnToBrowser} />
-      {:else if detail.kind === 'message'}
-        <div class="space-y-2">
-          <h2 id="context-detail-title" tabindex="-1" class="text-lg font-semibold tracking-tight outline-none">{detail.title}</h2>
-          <p class="text-sm text-muted-foreground" role="status">{detail.text}</p>
-        </div>
-      {:else}
-        <Empty icon={Library} title="Nothing selected" description="Choose a shelf, book and entry to read context or inspect its revisions." />
-      {/if}
-    {/key}
-  </section>
+    <section bind:this={detailElement} aria-label="Details" class={['min-w-0 md:pt-4 [overflow-wrap:anywhere]', stage === 'detail' ? 'block' : 'hidden']}>
+      {#key detailSerial}
+        {#if detail.kind === 'loading'}
+          <Delayed><EntrySkeleton /></Delayed>
+        {:else if detail.kind === 'entry'}
+          <EntryEditor snapshot={detail.snapshot} bookId={detail.snapshot.entry.book_id} restored={detail.restored} onwritten={written} onreload={reloadEntry} />
+        {:else if detail.kind === 'new-entry'}
+          <EntryEditor snapshot={null} bookId={detail.bookId} oncancel={() => back('entries')} restored={detail.restored} onwritten={written} onreload={reloadEntry} />
+        {:else if detail.kind === 'archived-entry'}
+          <ArchivedEntry entry={detail.entry} onwritten={written} onarchive={archived} />
+        {:else if detail.kind === 'archived-shelves'}
+          <ArchivedShelves oninspect={inspectShelf} onreturn={() => void app.run(returnToBrowser, 'archive-return')} />
+        {:else if detail.kind === 'shelf-state'}
+          <ShelfState shelfId={detail.shelfId} onarchive={archived} onbrowse={browseArchived} />
+        {:else if detail.kind === 'archive-op'}
+          {@const intent = detail.intent}
+          <ArchiveOperation {intent} outcome={detail.outcome} onconfirmed={outcome => confirmedArchive(intent, outcome)}
+            onread={() => readAfterArchive(intent)} onreturn={returnToBrowser} />
+        {:else if detail.kind === 'message'}
+          <div class="space-y-2">
+            <h2 id="context-detail-title" tabindex="-1" class="text-lg font-semibold tracking-tight outline-none">{detail.title}</h2>
+            <p class="text-sm text-muted-foreground" role="status">{detail.text}</p>
+          </div>
+        {/if}
+      {/key}
+    </section>
+  </div>
 </div>
