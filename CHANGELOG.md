@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 0.3.0 upgrade planning
+
+The [browser setup changes](https://github.com/Squid-Proxy-Lovers/ccp/pull/76)
+are under review for 0.3.0. When testing that branch, keep a new instance
+private until the first administrator finishes setup. Anyone who can reach
+an unclaimed instance can become its owner. Existing instances keep their
+owners and keys.
+
 ### Changed
 
 - `make guide` suggests source files, guides and checks for a change. The
