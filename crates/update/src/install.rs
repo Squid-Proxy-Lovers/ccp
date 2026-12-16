@@ -15,7 +15,7 @@ use tempfile::TempPath;
 /// Capture the executable identity at startup, before waiting for a scheduled check.
 #[derive(Clone)]
 pub struct Target {
-    component: Component,
+    pub(super) component: Component,
     #[cfg(unix)]
     path: PathBuf,
     #[cfg(unix)]
@@ -58,8 +58,28 @@ fn require_stable(path: &Path) -> Result<()> {
     }
 }
 
+impl Component {
+    pub(super) fn asset_name(&self) -> Result<String> {
+        let os = match std::env::consts::OS {
+            "linux" => "linux",
+            "macos" => "darwin",
+            _ => anyhow::bail!("unsupported update operating system"),
+        };
+        let arch = std::env::consts::ARCH;
+        ensure!(
+            matches!(arch, "aarch64" | "x86_64"),
+            "unsupported update architecture"
+        );
+        Ok(format!("{}-{os}-{arch}", self.name()))
+    }
+}
+
 impl Target {
     pub fn current(component: Component) -> Result<Self> {
+        ensure!(
+            option_env!("CCP_NIGHTLY_BUILD") != Some("true"),
+            "nightly build detected; use the nightly installer"
+        );
         Self::capture(component, fs::canonicalize(std::env::current_exe()?)?)
     }
 
@@ -79,38 +99,50 @@ impl Target {
             #[cfg(unix)]
             identity,
         };
-        target.asset_name()?;
+        target.component.asset_name()?;
+        target.preflight()?;
         Ok(target)
     }
 
-    pub(super) fn asset_name(&self) -> Result<String> {
-        let os = match std::env::consts::OS {
-            "linux" => "linux",
-            "macos" => "darwin",
-            _ => anyhow::bail!("unsupported update operating system"),
-        };
-        let arch = std::env::consts::ARCH;
+    /// A running server may have been upgraded by a separate CLI process.
+    pub fn changed(&self) -> Result<bool> {
+        #[cfg(unix)]
+        return Ok(identity(fs::symlink_metadata(&self.path)?)? != self.identity);
+        #[cfg(not(unix))]
+        anyhow::bail!("unsupported update operating system")
+    }
+
+    pub(super) fn preflight(&self) -> Result<()> {
         ensure!(
-            matches!(arch, "aarch64" | "x86_64"),
-            "unsupported update architecture"
+            !self.changed()?,
+            "executable changed since launch; restart and check again"
         );
-        Ok(format!("{}-{os}-{arch}", self.component.name()))
+        #[cfg(unix)]
+        {
+            require_stable(&self.path)?;
+            drop(self.temporary()?);
+        }
+        Ok(())
     }
 
     #[cfg(unix)]
-    pub(super) fn stage(&self, bytes: &[u8]) -> Result<TempPath> {
-        use std::{
-            io::Write,
-            os::unix::fs::{MetadataExt, PermissionsExt},
-        };
+    fn temporary(&self) -> Result<tempfile::NamedTempFile> {
+        use std::os::unix::fs::MetadataExt;
         let dir = self.path.parent().context("missing binary directory")?;
-        let mut staged = tempfile::NamedTempFile::new_in(dir)
+        let staged = tempfile::NamedTempFile::new_in(dir)
             .context("cannot stage update beside executable; check directory permissions")?;
         let meta = staged.as_file().metadata()?;
         ensure!(
             meta.uid() == self.identity.owner && meta.gid() == self.identity.group,
             "update would change executable ownership"
         );
+        Ok(staged)
+    }
+
+    #[cfg(unix)]
+    pub(super) fn stage(&self, bytes: &[u8]) -> Result<TempPath> {
+        use std::{io::Write, os::unix::fs::PermissionsExt};
+        let mut staged = self.temporary()?;
         staged.write_all(bytes)?;
         staged
             .as_file()
@@ -190,7 +222,10 @@ mod tests {
         assert!(target.replace(b"busy").is_err());
         drop(lock);
         assert_eq!(fs::read(&alias).unwrap(), b"original");
+        assert!(!target.changed().unwrap());
         target.replace(b"new").unwrap();
+        assert!(target.changed().unwrap());
+        assert!(target.preflight().is_err());
         assert!(alias.is_symlink());
         assert_eq!(
             fs::metadata(&path).unwrap().permissions().mode() & 0o777,

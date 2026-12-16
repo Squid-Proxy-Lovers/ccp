@@ -12,10 +12,14 @@ fn release_identity_contracts_and_binary_must_match() {
         "format":1,"repository":REPO,"source_sha":"a".repeat(40),"package_version":"0.2.9",
         "platforms":["linux-x86_64"],
         "contracts":{"native_wire":protocol::PROTOCOL_VERSION,"workspace_api":protocol::workspace::API_VERSION,
-        "client_profile_read_min":1,"client_profile_write":5,"server_schema_write":27},
+        "client_profile_read_min":CLIENT_PROFILE.0,"client_profile_write":CLIENT_PROFILE.1,"server_schema_write":SERVER_SCHEMA},
         "artifacts":{(name):{"size":3,"sha256":format!("{:x}",Sha256::digest(b"new"))}}
     });
     let raw = data.to_string();
+    assert!(compatible(raw.as_bytes(), "0.2.9", name).unwrap());
+    let mut migration = data.clone();
+    migration["contracts"]["server_schema_write"] = json!(SERVER_SCHEMA + 1);
+    assert!(!compatible(migration.to_string().as_bytes(), "0.2.9", name).unwrap());
     let (_, artifact) = parse(raw.as_bytes(), "0.2.9", name).unwrap();
     artifact.verify(b"new").unwrap();
     assert!(artifact.verify(b"old").is_err());
@@ -26,8 +30,11 @@ fn release_identity_contracts_and_binary_must_match() {
         ("/repository", json!("foreign")),
         ("/source_sha", json!("x".repeat(40))),
         ("/contracts/native_wire", json!(0)),
-        ("/contracts/client_profile_write", json!(6)),
-        ("/contracts/server_schema_write", json!(28)),
+        (
+            "/contracts/client_profile_write",
+            json!(CLIENT_PROFILE.1 + 1),
+        ),
+        ("/contracts/server_schema_write", json!(SERVER_SCHEMA + 1)),
         ("/format", json!(2)),
         ("/artifacts/ccp-server-linux-x86_64/size", json!(268435457)),
         ("/artifacts/ccp-server-linux-x86_64/sha256", json!("bad")),
@@ -71,5 +78,21 @@ fn rejects_ambiguous_or_malformed_release_metadata() {
             parse(changed.as_bytes(), "0.2.9", name).is_err(),
             "{replacement}"
         );
+    }
+}
+
+#[tokio::test]
+async fn verifier_diagnostics_distinguish_causes_and_hide_raw_output() {
+    for (error, expected) in [
+        ("unknown flag", "upgrade gh"),
+        ("no valid Sigstore verifiers", "cache access"),
+        ("wrong digest", "signing identity"),
+        ("connection failed", "network"),
+        ("unclassified", "manually"),
+    ] {
+        let input = format!("{error} {}", "private".repeat(700));
+        let hint = diagnostics(input.as_bytes()).await.unwrap();
+        assert!(hint.contains(expected));
+        assert!(!hint.contains("private"));
     }
 }

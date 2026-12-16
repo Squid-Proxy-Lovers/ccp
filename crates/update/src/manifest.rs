@@ -57,7 +57,20 @@ fn hex(value: &str, size: usize) -> bool {
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
+pub(super) fn compatible(raw: &[u8], version: &str, name: &str) -> Result<bool> {
+    Ok(inspect(raw, version, name)?.2)
+}
+
 fn parse(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact)> {
+    let (sha, artifact, compatible) = inspect(raw, version, name)?;
+    ensure!(
+        compatible,
+        "release contracts changed. See When an update is refused in docs/install.md"
+    );
+    Ok((sha, artifact))
+}
+
+fn inspect(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact, bool)> {
     let manifest = metadata::decode(raw)?;
     let platform = name
         .strip_prefix("ccp-client-")
@@ -73,15 +86,12 @@ fn parse(raw: &[u8], version: &str, name: &str) -> Result<(String, Artifact)> {
     );
     let c = &manifest.contracts;
     // Standalone updates cannot migrate server data or inspect every client profile.
-    ensure!(
-        c.native_wire == protocol::PROTOCOL_VERSION
-            && c.workspace_api == protocol::workspace::API_VERSION
-            && (c.client_profile_read_min, c.client_profile_write) == CLIENT_PROFILE
-            && c.server_schema_write == SERVER_SCHEMA,
-        "release contracts changed; follow the manual upgrade guide"
-    );
+    let compatible = c.native_wire == protocol::PROTOCOL_VERSION
+        && c.workspace_api == protocol::workspace::API_VERSION
+        && (c.client_profile_read_min, c.client_profile_write) == CLIENT_PROFILE
+        && c.server_schema_write == SERVER_SCHEMA;
     let sha = manifest.source_sha.clone();
-    Ok((sha, metadata::select(manifest, name)?))
+    Ok((sha, metadata::select(manifest, name)?, compatible))
 }
 
 pub(super) async fn verified(release: &Release, name: &str) -> Result<Artifact> {
@@ -90,6 +100,12 @@ pub(super) async fn verified(release: &Release, name: &str) -> Result<Artifact> 
     let bundle = release
         .asset("ccp-provenance.json", 4 * 1024 * 1024)
         .await?;
+    let stage = tokio::task::spawn_blocking(move || stage_files(&raw, &bundle)).await??;
+    verify_attestation(stage, &release.version(), &sha).await?;
+    Ok(artifact)
+}
+
+fn stage_files(raw: &[u8], bundle: &[u8]) -> Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("ccp-provenance-");
     #[cfg(unix)]
@@ -102,7 +118,13 @@ pub(super) async fn verified(release: &Release, name: &str) -> Result<Artifact> 
     let provenance = stage.path().join("ccp-provenance.json");
     fs::write(&manifest, raw)?;
     fs::write(&provenance, bundle)?;
-    let source = format!("refs/tags/v{}", release.version());
+    Ok(stage)
+}
+
+async fn verify_attestation(stage: tempfile::TempDir, version: &str, sha: &str) -> Result<()> {
+    let manifest = stage.path().join("ccp-release.json");
+    let provenance = stage.path().join("ccp-provenance.json");
+    let source = format!("refs/tags/v{version}");
     let identity = format!("https://github.com/{REPO}/.github/workflows/ci.yml@{source}");
     let mut command = tokio::process::Command::new("gh");
     command
@@ -122,24 +144,56 @@ pub(super) async fn verified(release: &Release, name: &str) -> Result<Artifact> 
             "--source-ref",
             &source,
             "--source-digest",
-            &sha,
+            sha,
             "--signer-digest",
-            &sha,
+            sha,
             "--deny-self-hosted-runners",
         ])
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let status = tokio::time::timeout(Duration::from_secs(60), command.status())
-        .await?
+    let mut child = command
+        .spawn()
         .context("GitHub CLI (gh) is required for provenance verification")?;
+    let stderr = child
+        .stderr
+        .take()
+        .context("cannot read verifier diagnostics")?;
+    let (status, diagnostic) = tokio::time::timeout(Duration::from_secs(60), async {
+        let diagnostic = diagnostics(stderr).await?;
+        std::io::Result::Ok((child.wait().await?, diagnostic))
+    })
+    .await
+    .context("GitHub CLI provenance verification timed out")??;
     ensure!(
         status.success(),
-        "GitHub CLI could not verify official release provenance"
+        "GitHub CLI could not verify official release provenance ({status}): {diagnostic}"
     );
-    Ok(artifact)
+    Ok(())
+}
+
+async fn diagnostics(
+    mut reader: impl tokio::io::AsyncRead + Unpin,
+) -> std::io::Result<&'static str> {
+    use tokio::io::AsyncReadExt;
+    // Drain without retaining arbitrary verifier output or logging local credentials.
+    let mut prefix = Vec::new();
+    (&mut reader).take(4096).read_to_end(&mut prefix).await?;
+    tokio::io::copy(&mut reader, &mut tokio::io::sink()).await?;
+    let message = String::from_utf8_lossy(&prefix).to_ascii_lowercase();
+    Ok(if message.contains("unknown flag") {
+        "upgrade gh to a version supporting attestation policy flags"
+    } else if message.contains("sigstore verifier") || message.contains("trust root") {
+        "check Sigstore trust root and cache access"
+    } else if message.contains("digest") || message.contains("certificate") {
+        "check the release digest and signing identity"
+    } else if message.contains("timeout") || message.contains("connection") {
+        "check network access"
+    } else {
+        "verify the release manually as described in docs/client-release-bundles.md"
+    })
 }
 
 #[cfg(test)]
