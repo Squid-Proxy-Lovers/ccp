@@ -152,14 +152,14 @@ impl TestServer {
         let guard = TEST_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let auth_port = allocate_port()?;
-        let mtls_port = allocate_port()?;
-        let auth_addr = format!("127.0.0.1:{auth_port}");
-        let mtls_addr = format!("127.0.0.1:{mtls_port}");
+        let (auth, mtls) = reserve_listener_pair()?;
+        let auth_addr = auth.local_addr()?.to_string();
+        let mtls_addr = mtls.local_addr()?;
         let data_dir = std::env::temp_dir().join(format!("ccp-e2e-{}", Uuid::new_v4()));
         let session_name = format!("session-{}", Uuid::new_v4());
 
-        set_server_env(&data_dir, &auth_addr, &mtls_addr);
+        set_server_env(&data_dir, &auth_addr, &mtls_addr.to_string());
+        drop((auth, mtls));
 
         let server_task = tokio::spawn({
             let session_name = session_name.clone();
@@ -176,7 +176,7 @@ impl TestServer {
             session_name,
             session_id,
             auth_redeem_url: server::init::auth_redeem_url(),
-            mtls_endpoint: format!("https://localhost:{mtls_port}"),
+            mtls_endpoint: format!("https://localhost:{}", mtls_addr.port()),
             http_client: reqwest::Client::new(),
         })
     }
@@ -1027,9 +1027,18 @@ fn extract_protocol_error(response: ServerResponse) -> anyhow::Error {
     }
 }
 
-fn allocate_port() -> anyhow::Result<u16> {
-    let listener = StdTcpListener::bind("127.0.0.1:0").context("failed to allocate a port")?;
-    Ok(listener.local_addr()?.port())
+fn reserve_listener_pair() -> anyhow::Result<(StdTcpListener, StdTcpListener)> {
+    // Keep the first port bound so the OS cannot reuse it for the second listener.
+    let auth = StdTcpListener::bind("127.0.0.1:0").context("failed to reserve auth port")?;
+    let mtls = StdTcpListener::bind("127.0.0.1:0").context("failed to reserve mTLS port")?;
+    Ok((auth, mtls))
+}
+
+#[test]
+fn auth_and_mtls_reserve_distinct_ports() -> anyhow::Result<()> {
+    let (auth, mtls) = reserve_listener_pair()?;
+    assert_ne!(auth.local_addr()?.port(), mtls.local_addr()?.port());
+    Ok(())
 }
 
 #[expect(
