@@ -6,7 +6,11 @@ use super::Component;
 #[cfg(unix)]
 use anyhow::Context;
 use anyhow::{Result, ensure};
-use std::{fs, path::PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+use tempfile::TempPath;
 
 /// Capture the executable identity at startup, before waiting for a scheduled check.
 #[derive(Clone)]
@@ -46,6 +50,14 @@ fn identity(metadata: fs::Metadata) -> Result<Identity> {
     })
 }
 
+fn require_stable(path: &Path) -> Result<()> {
+    match fs::symlink_metadata(path.with_file_name("ccp-nightly.json")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+        Ok(_) => anyhow::bail!("nightly install detected; use the nightly installer"),
+    }
+}
+
 impl Target {
     pub fn current(component: Component) -> Result<Self> {
         Self::capture(component, fs::canonicalize(std::env::current_exe()?)?)
@@ -57,10 +69,7 @@ impl Target {
             "self-update requires a standalone {} install on Linux or macOS; use the original installer or manager",
             component.name()
         );
-        ensure!(
-            !path.with_file_name("ccp-nightly.json").try_exists()?,
-            "nightly install detected; use the nightly installer"
-        );
+        require_stable(&path)?;
         #[cfg(unix)]
         let identity = identity(fs::symlink_metadata(&path)?)?;
         let target = Self {
@@ -89,7 +98,7 @@ impl Target {
     }
 
     #[cfg(unix)]
-    pub(super) fn replace(&self, bytes: &[u8]) -> Result<()> {
+    pub(super) fn stage(&self, bytes: &[u8]) -> Result<TempPath> {
         use std::{
             io::Write,
             os::unix::fs::{MetadataExt, PermissionsExt},
@@ -107,7 +116,15 @@ impl Target {
             .as_file()
             .set_permissions(fs::Permissions::from_mode(self.identity.mode))?;
         staged.as_file().sync_all()?;
-        let staged = staged.into_temp_path();
+        Ok(staged.into_temp_path())
+    }
+
+    #[cfg(unix)]
+    pub(super) fn publish(&self, staged: TempPath) -> Result<()> {
+        ensure!(
+            identity(fs::symlink_metadata(&self.path)?)? == self.identity,
+            "executable changed since launch; restart and check again"
+        );
         let original = fs::File::open(&self.path)?;
         original
             .try_lock()
@@ -117,6 +134,7 @@ impl Target {
                 && identity(fs::symlink_metadata(&self.path)?)? == self.identity,
             "executable changed since launch; restart and check again"
         );
+        require_stable(&self.path)?;
         staged
             .persist(&self.path)
             .context("could not replace executable")?;
@@ -124,7 +142,12 @@ impl Target {
     }
 
     #[cfg(not(unix))]
-    pub(super) fn replace(&self, _bytes: &[u8]) -> Result<()> {
+    pub(super) fn stage(&self, _bytes: &[u8]) -> Result<TempPath> {
+        anyhow::bail!("self-update requires Linux or macOS")
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn publish(&self, _staged: TempPath) -> Result<()> {
         anyhow::bail!("self-update requires Linux or macOS")
     }
 }
@@ -133,6 +156,25 @@ impl Target {
 mod tests {
     use super::*;
     use std::os::unix::fs::{PermissionsExt, symlink};
+
+    impl Target {
+        fn replace(&self, bytes: &[u8]) -> Result<()> {
+            self.publish(self.stage(bytes)?)
+        }
+    }
+
+    #[test]
+    fn cancelled_staging_leaves_the_running_executable_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ccp-server");
+        fs::write(&path, b"original").unwrap();
+        let target = Target::capture(Component::Server, path.clone()).unwrap();
+        let staged = target.stage(b"new").unwrap();
+        assert_eq!(fs::read(&staged).unwrap(), b"new");
+        drop(staged);
+        assert_eq!(fs::read(path).unwrap(), b"original");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    }
 
     #[test]
     fn preserves_alias_and_permissions_and_refuses_stale_writer() {
@@ -157,6 +199,21 @@ mod tests {
         assert!(target.replace(b"stale").is_err());
         assert_eq!(fs::read(&alias).unwrap(), b"new");
         assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn nightly_marker_created_after_startup_blocks_replacement() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ccp-server");
+        fs::write(&path, b"original").unwrap();
+        let target = Target::capture(Component::Server, path.clone()).unwrap();
+        let marker = dir.path().join("ccp-nightly.json");
+        fs::write(&marker, b"{}").unwrap();
+        assert!(target.replace(b"changed").is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"original");
+        fs::remove_file(&marker).unwrap();
+        symlink("missing", &marker).unwrap();
+        assert!(Target::capture(Component::Server, path).is_err());
     }
 
     #[test]

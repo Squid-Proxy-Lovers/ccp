@@ -96,12 +96,15 @@ impl Release {
         let name = target.asset_name()?;
         let artifact = manifest::verified(self, &name).await?;
         let bytes = self.asset(&name, artifact.size).await?;
-        let target = target.clone();
-        tokio::task::spawn_blocking(move || {
+        let destination = target.clone();
+        let staged = tokio::task::spawn_blocking(move || {
             artifact.verify(&bytes)?;
-            target.replace(&bytes)
+            destination.stage(&bytes)
         })
-        .await?
+        .await??;
+        // A blocking job can outlive server shutdown. Only the live update
+        // future may publish, so a cancelled job drops its temporary file.
+        target.publish(staged)
     }
 }
 
