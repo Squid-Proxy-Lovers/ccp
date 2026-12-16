@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- `install.sh --workspace-mcp` registers the workspace bridge alongside
+  the native bridge for detected Claude, Cursor and Codex hosts. It leaves
+  profile configuration to the user.
+
 ### Changed
 
 - The workspace server now queues a new HTTPS or mTLS connection for up to five

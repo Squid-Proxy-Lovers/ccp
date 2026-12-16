@@ -21,6 +21,7 @@ RELEASE_STAGE=""
 PUBLISH_STAGE=""
 MCP_CONFIG_WARNINGS=""
 UNINSTALL=false
+WORKSPACE_MCP=false
 INSTALL_ONLY_OPTIONS=""
 MCP_VENV_MARKER=".ccp-installer"
 UNINSTALL_REMOVED=0
@@ -88,6 +89,7 @@ while [[ $# -gt 0 ]]; do
             SESSION_NAME="$2"; INSTALL_ONLY_OPTIONS+=" --session"; shift 2
             ;;
         --from-source) FROM_SOURCE=true; INSTALL_ONLY_OPTIONS+=" --from-source"; shift ;;
+        --workspace-mcp) WORKSPACE_MCP=true; INSTALL_ONLY_OPTIONS+=" --workspace-mcp"; shift ;;
         --uninstall)   UNINSTALL=true; shift ;;
         --channel|--version)
             if [ $# -lt 2 ] || [[ "$2" == --* ]] || [ -z "$2" ]; then
@@ -113,16 +115,22 @@ Options:
   --from-source          Build from repo instead of downloading release binaries
   --channel <channel>    stable (default) or nightly
   --version <tag>        Pin an exact nightly release (requires --channel nightly)
+  --workspace-mcp        Also register the workspace bridge (ccp-workspace-mcp) as
+                         "ccp-workspace", reading the profiles listed in
+                         ~/.ccp-client/workspace-mcp.json (or \$CCP_CLIENT_HOME).
+                         Installs the MCP bridge without asking. The native
+                         "ccp" entry is still configured.
 
 Uninstall (bash install.sh --uninstall [--install-dir <path>]) removes
 ccp-client, ccp-server and ccp-nightly.json from the install directory, the
 ccp alias if it links to ccp-client, the MCP bridge environment in
 ~/.ccp-mcp/venv when it has the installer marker and only standard files
 (never ~/.ccp-mcp/src), and the
-"ccp" entry in the Claude and Cursor MCP configs when it points at that
-bridge. It never deletes enrollment profiles, client state, server data or
-Docker volumes. It prints where they are and how to remove them. It does not
-edit Codex config.toml; remove the [mcp_servers.ccp] table by hand.
+"ccp" and "ccp-workspace" entries in the Claude and Cursor MCP configs when
+they point at that bridge. It never deletes enrollment profiles, client
+state, server data or Docker volumes. It prints where they are and how to remove them. It does not
+edit Codex config.toml; remove the [mcp_servers.ccp] (and
+[mcp_servers.ccp-workspace]) tables by hand.
 EOF
             exit 0
             ;;
@@ -171,6 +179,10 @@ if [ -n "$RELEASE_VERSION" ]; then
         err "--version requires --channel nightly and a nightly-YYYY-MM-DD-<12-character SHA> tag."
         exit 1
     fi
+fi
+if [ "$WORKSPACE_MCP" = true ] && [ "$MODE" = docker ]; then
+    err "--workspace-mcp configures MCP hosts for a client install; it cannot be combined with --docker."
+    exit 1
 fi
 if [ "$CHANNEL" = "nightly" ] && [ "$FROM_SOURCE" = true ]; then
     err "Choose --channel nightly for published builds or --from-source for your checkout."
@@ -548,12 +560,13 @@ mcp_config_warning() {
     MCP_CONFIG_WARNINGS+="the $1 MCP config was not written"
 }
 
-# Inspect or update the Codex config with one python3 process. Mode "check"
-# prints the state of [mcp_servers.ccp]: present, absent, unsafe (a value we
-# must not touch or extend), unsupported (no tomllib) or invalid (unparseable).
-# Mode "append CONFIG COMMAND CLIENT SERVER" builds the entry with escaped TOML
-# strings, takes an flock on the sidecar file CONFIG.ccp-lock, retrying for
-# about two seconds (CCP_CODEX_LOCK_RETRIES tenths of a second, for tests),
+# Inspect or update the Codex config with one python3 process. Mode
+# "check CONFIG NAME" prints the state of [mcp_servers.NAME]: present, absent,
+# unsafe (a value we must not touch or extend), unsupported (no tomllib) or
+# invalid (unparseable). NAME is ccp or ccp-workspace. Mode
+# "append CONFIG NAME COMMAND KEY=VALUE..." builds the entry and its env table
+# with escaped TOML strings, takes an flock on the sidecar file
+# CONFIG.ccp-lock, retrying for about two seconds (CCP_CODEX_LOCK_RETRIES tenths of a second, for tests),
 # then reads, validates and appends the entry through one descriptor on the
 # config, in place, all in that one process, so the kernel drops the lock
 # however the process ends. If the write fails, or the path stops naming the
@@ -579,13 +592,16 @@ except ModuleNotFoundError:
     sys.exit(0)
 
 
+NAME = sys.argv[3]
+
+
 def classify(config):
     servers = config.get("mcp_servers", {})
     if not isinstance(servers, dict):
         return "unsafe"
-    if "ccp" not in servers:
+    if NAME not in servers:
         return "absent"
-    return "present" if isinstance(servers["ccp"], dict) else "unsafe"
+    return "present" if isinstance(servers[NAME], dict) else "unsafe"
 
 
 def inspect(raw):
@@ -619,11 +635,12 @@ def quote(value):
     return '"' + "".join(chars) + '"'
 
 
-def build_block(command, client, server):
-    lines = ["", "[mcp_servers.ccp]", "command = " + quote(command), ""]
-    lines += ["[mcp_servers.ccp.env]", "CCP_CLIENT_BIN = " + quote(client)]
-    if server:
-        lines.append("CCP_SERVER_BIN = " + quote(server))
+def build_block(command, *pairs):
+    lines = ["", "[mcp_servers." + NAME + "]", "command = " + quote(command), ""]
+    lines.append("[mcp_servers." + NAME + ".env]")
+    for pair in pairs:
+        key, _, value = pair.partition("=")
+        lines.append(key + " = " + quote(value))
     block = "\n".join(lines)
     block.encode("utf-8")
     tomllib.loads(block)
@@ -731,7 +748,7 @@ if mode == "check":
     print(check(path))
     sys.exit(0)
 try:
-    block = build_block(*sys.argv[3:6])
+    block = build_block(*sys.argv[4:])
 except ValueError:
     print("badentry")
     sys.exit(0)
@@ -751,29 +768,31 @@ PY
     esac
 }
 
+# configure_codex_mcp LABEL CONFIG NAME COMMAND KEY=VALUE...
 configure_codex_mcp() {
-    local codex_config="$1" mcp_cmd="$2" client_bin="$3" server_bin=""
+    local label="$1" codex_config="$2" name="$3" t entry=""
     local codex_state
-    codex_state="$(codex_config_tool check "$codex_config")"
+    shift 3
+    t="[mcp_servers.$name]"
+    if [ "$name" != ccp ]; then entry="$name "; fi
+    codex_state="$(codex_config_tool check "$codex_config" "$name")"
     if [ "$codex_state" = absent ]; then
-        # only include the server binary if it's installed (full install mode)
-        if [ -f "$INSTALL_DIR/ccp-server" ]; then server_bin="$INSTALL_DIR/ccp-server"; fi
-        codex_state="$(codex_config_tool append "$codex_config" "$mcp_cmd" "$client_bin" "$server_bin")"
+        codex_state="$(codex_config_tool append "$codex_config" "$name" "$@")"
         if [ "$codex_state" = added ]; then
-            ok "Added to $codex_config"
+            ok "Added ${entry}to $codex_config"
             return
         fi
     fi
     case "$codex_state" in
-        present) ok "$codex_config already configured" ;;
-        unsupported) mcp_config_warning "Codex" "Could not check $codex_config: Python 3.11+ is required; add [mcp_servers.ccp] manually" ;;
-        invalid) mcp_config_warning "Codex" "Could not parse $codex_config; repair the TOML, then add [mcp_servers.ccp]" ;;
-        locked) mcp_config_warning "Codex" "Another installer is updating $codex_config (lock file $codex_config.ccp-lock is held); retry later or add [mcp_servers.ccp] manually" ;;
-        failed) mcp_config_warning "Codex" "Could not update $codex_config" ;;
-        changed) mcp_config_warning "Codex" "Could not update $codex_config: it changed during the update and was left as it is; retry or add [mcp_servers.ccp] manually" ;;
-        damaged) mcp_config_warning "Codex" "Could not update $codex_config cleanly: it changed during the update and may need manual repair; check it, then add [mcp_servers.ccp] if it is missing" ;;
-        badentry) mcp_config_warning "Codex" "Could not build a valid [mcp_servers.ccp] entry for $codex_config; add it manually" ;;
-        *) mcp_config_warning "Codex" "Cannot add [mcp_servers.ccp] to $codex_config safely: mcp_servers or mcp_servers.ccp is not a table that can be extended (a scalar, array or inline table); replace it, then add the entry manually" ;;
+        present) ok "$codex_config already configured${entry:+ for $name}" ;;
+        unsupported) mcp_config_warning "$label" "Could not check $codex_config: Python 3.11+ is required; add $t manually" ;;
+        invalid) mcp_config_warning "$label" "Could not parse $codex_config; repair the TOML, then add $t" ;;
+        locked) mcp_config_warning "$label" "Another installer is updating $codex_config (lock file $codex_config.ccp-lock is held); retry later or add $t manually" ;;
+        failed) mcp_config_warning "$label" "Could not update $codex_config" ;;
+        changed) mcp_config_warning "$label" "Could not update $codex_config: it changed during the update and was left as it is; retry or add $t manually" ;;
+        damaged) mcp_config_warning "$label" "Could not update $codex_config cleanly: it changed during the update and may need manual repair; check it, then add $t if it is missing" ;;
+        badentry) mcp_config_warning "$label" "Could not build a valid $t entry for $codex_config; add it manually" ;;
+        *) mcp_config_warning "$label" "Cannot add $t to $codex_config safely: mcp_servers or mcp_servers.$name is not a table that can be extended (a scalar, array or inline table); replace it, then add the entry manually" ;;
     esac
 }
 
@@ -793,17 +812,18 @@ home_path_has_symlink() {
     return 1
 }
 
-# Add one server to the mcpServers object of a JSON MCP host config (Claude's
+# Add missing servers together to the mcpServers object of a JSON config (Claude's
 # ~/.claude.json, Cursor's ~/.cursor/mcp.json), with one python3 process.
 #
-#   json_mcp_tool MODE CONFIG NAME COMMAND [KEY=VALUE ...]
+#   json_mcp_tool MODE CONFIG NAME COMMAND KEY=VALUE... [--entry NAME COMMAND KEY=VALUE...]
+# The optional second entry shares the first entry's backup and atomic write.
 #
 # Every value arrives as an argument and every file is built with json.dumps,
 # so quotes, backslashes and other characters in paths are never parsed as
 # Python or JSON syntax. MODE is:
-#   update  add mcpServers.NAME to an existing CONFIG;
+#   update  add missing entries to an existing CONFIG;
 #   create  the same, but create CONFIG (mode 0600) when it does not exist;
-#   print   print the {"NAME": {...}} block for manual setup and touch nothing.
+#   print   print the entries for manual setup and touch nothing.
 # An update parses the file (refusing invalid UTF-8 or JSON, a non-object top
 # level or mcpServers, repeated keys, and numbers that would not round-trip),
 # leaves an existing NAME entry as it is, and keeps every other setting, the
@@ -821,7 +841,8 @@ home_path_has_symlink() {
 # file is removed on every failure, including HUP, INT and TERM. Like the
 # Codex append, a writer that saves in the moment between the final read and
 # the rename can still be lost; that window is accepted.
-# Output: the first line is added (second line: backup path), created,
+# Output: the first line is added or added-kept (existing workspace entry
+# retained, second line for either result: backup path), created,
 # present, missing, invalid, unsafe, linked, notfile, readonly, changed,
 # badentry or failed (second line: the system error).
 json_mcp_tool() {
@@ -886,7 +907,7 @@ def exact_float(text):
     return value
 
 
-def parse(raw, name):
+def parse(raw):
     try:
         config = json.loads(
             raw.decode("utf-8"), object_pairs_hook=unique_keys,
@@ -899,8 +920,6 @@ def parse(raw, name):
     servers = config.setdefault("mcpServers", {})
     if not isinstance(servers, dict):
         raise Outcome("unsafe")
-    if name in servers:
-        raise Outcome("present")
     return config, servers
 
 
@@ -984,17 +1003,21 @@ def backup(path, raw):
     return target
 
 
-def update(path, name, entry):
+def update(path, entries):
     before, raw = read_config(path)
     if before is None:
         raise Outcome("missing")
     if before.st_nlink > 1:
         raise Outcome("linked")
-    config, servers = parse(raw, name)
+    config, servers = parse(raw)
+    missing = {name: entry for name, entry in entries.items() if name not in servers}
+    if not missing:
+        raise Outcome("present")
+    kept = "ccp-workspace" in entries and "ccp-workspace" in servers
     # Renaming would bypass the file's own permissions; respect a read-only file.
     if not os.access(path, os.W_OK):
         raise Outcome("readonly")
-    servers[name] = entry
+    servers.update(missing)
     data = render(config, raw.endswith(b"\n"))
     temp = stage(path, data, stat.S_IMODE(before.st_mode), before)
     try:
@@ -1018,16 +1041,16 @@ def update(path, name, entry):
     finally:
         discard(temp)
     sync_directory(path)
-    return ["added", saved]
+    return ["added-kept" if kept else "added", saved]
 
 
-def create_or_update(path, name, entry):
+def create_or_update(path, entries):
     try:
-        return update(path, name, entry)
+        return update(path, entries)
     except Outcome as outcome:
         if outcome.args[0] != "missing":
             raise
-    temp = stage(path, render({"mcpServers": {name: entry}}, True), 0o600, None)
+    temp = stage(path, render({"mcpServers": entries}, True), 0o600, None)
     try:
         # link() never replaces an existing name, so a file saved meanwhile wins.
         os.link(temp, path)
@@ -1040,16 +1063,26 @@ def create_or_update(path, name, entry):
 
 
 def main(mode, path, name, command, *pairs):
-    entry = build_entry(command, pairs)
+    # A KEY=VALUE argument cannot equal the separator, including when
+    # VALUE contains spaces, equals signs or the literal string "--entry".
+    if "--entry" in pairs:
+        split = pairs.index("--entry")
+        other, executable, *env = pairs[split + 1:]
+        entries = {
+            name: build_entry(command, pairs[:split]),
+            other: build_entry(executable, env),
+        }
+    else:
+        entries = {name: build_entry(command, pairs)}
     if mode == "print":
-        emit(render({name: entry}, False).decode("utf-8"))
+        emit(render(entries, False).decode("utf-8"))
         return
     for signame in ("SIGHUP", "SIGINT", "SIGTERM"):
         signal.signal(getattr(signal, signame), lambda *_: sys.exit(1))
     if mode == "create":
-        emit(*create_or_update(path, name, entry))
+        emit(*create_or_update(path, entries))
     else:
-        emit(*update(path, name, entry))
+        emit(*update(path, entries))
 
 
 try:
@@ -1063,7 +1096,7 @@ except OSError as error:
 PY
 }
 
-# Print a JSON MCP entry (NAME COMMAND [KEY=VALUE ...]) to add by hand.
+# Print the JSON MCP entries to add by hand.
 print_json_mcp_block() {
     local block
     block="$(json_mcp_tool print "" "$@")" || return 0
@@ -1071,13 +1104,19 @@ print_json_mcp_block() {
     printf '%s\n' "$block"
 }
 
-# configure_json_mcp LABEL CONFIG MODE NAME COMMAND [KEY=VALUE ...]
-# Add the entry with json_mcp_tool (MODE update or create) and report the
+# configure_json_mcp LABEL CONFIG MODE ENTRY... [--entry ENTRY...]
+# Add missing entries with json_mcp_tool (MODE update or create) and report the
 # result. Anything that is not written is a warning, followed by the entry to
 # add by hand.
 configure_json_mcp() {
-    local label="$1" config="$2" mode="$3" name="$4" out status detail=""
+    local host="$1" label="$1" config="$2" mode="$3" name="$4" out status detail="" arg
     shift 3
+    for arg in "$@"; do
+        if [ "$arg" = --entry ]; then
+            label="$label workspace"
+            name=ccp-workspace
+        fi
+    done
     if home_path_has_symlink "$config"; then
         status=linked
     else
@@ -1086,16 +1125,25 @@ configure_json_mcp() {
         if [ "$status" != "$out" ]; then detail="${out#*$'\n'}"; fi
     fi
     case "$status" in
-        added)
+        added|added-kept)
             ok "Added to $config"
+            if [ "$status" = added-kept ]; then ok "$config already has a ccp-workspace entry; it was kept"; fi
             info "The previous version was saved as $detail"
             return ;;
         created) ok "Created $config"; return ;;
-        present) ok "$config already configured"; return ;;
-        linked) mcp_config_warning "$label" "$config is a symlink, sits under one, or has other hard links, so it was not edited. Add the \"$name\" entry under mcpServers by hand:" ;;
+        present)
+            ok "$config already configured"
+            if [ "$name" = ccp-workspace ]; then ok "$config already has a ccp-workspace entry; it was kept"; fi
+            return ;;
+        linked)
+            if [ "$name" = ccp-workspace ] && [ -L "$config" ]; then
+                mcp_config_warning "$label" "$config is a symlink and was not edited. Add the missing entries under mcpServers by hand:"
+            else
+                mcp_config_warning "$label" "$config is a symlink, sits under one, or has other hard links, so it was not edited. Add the missing entries under mcpServers by hand:"
+            fi ;;
         invalid) mcp_config_warning "$label" "Could not parse $config as UTF-8 JSON; it was left unchanged. Repair it and re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
         unsafe) mcp_config_warning "$label" "Cannot add \"$name\" to $config safely: it is not a JSON object with an mcpServers object, repeats a key, or holds a number that would change when rewritten. It was left unchanged; add the entry by hand:" ;;
-        changed) mcp_config_warning "$label" "$config changed while the installer was updating it, probably because $label is running, and was left as it is. Quit $label and re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
+        changed) mcp_config_warning "$label" "$config changed while the installer was updating it, probably because $host is running, and was left as it is. Quit $host and re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
         readonly) mcp_config_warning "$label" "$config is read-only for this user, so it was not edited. Add the \"$name\" entry under mcpServers by hand:" ;;
         notfile) mcp_config_warning "$label" "Could not create $config: it exists and is not a regular file. Replace it with a file holding this entry under mcpServers:" ;;
         missing) mcp_config_warning "$label" "Could not update $config: it was removed during the update. Re-run, or add the \"$name\" entry under mcpServers by hand:" ;;
@@ -1105,11 +1153,35 @@ configure_json_mcp() {
     print_json_mcp_block "$@"
 }
 
+# The bridge requires at least one explicitly chosen alias, so never create
+# or edit this file during installation.
+check_workspace_profiles() {
+    local ws_config="$1" mode
+    if [ -L "$ws_config" ] || { [ -e "$ws_config" ] && [ ! -f "$ws_config" ]; }; then
+        warn "$ws_config is not a regular file; the workspace bridge refuses it. Replace it with a regular file."
+    elif [ -f "$ws_config" ]; then
+        mode="$(python3 -I -c 'import os, stat, sys; print(oct(stat.S_IMODE(os.stat(sys.argv[1]).st_mode) & 0o077))' "$ws_config" 2>/dev/null)"
+        if [ "$mode" != 0o0 ]; then
+            warn "$ws_config is readable by other users; the workspace bridge refuses it until you run: chmod 600 $(printf '%q' "$ws_config")"
+        else
+            ok "Workspace profiles are read from $ws_config (left unchanged)"
+        fi
+    else
+        info "ccp-workspace reads its profiles from $ws_config, which does not exist yet."
+        echo "    The bridge reports an error until it lists at least one profile. After"
+        echo "    ccp enroll prints \"Profile: <path>\", create it owner-only (mode 0600):"
+        echo "      {\"format\": 1, \"profiles\": {\"work\": \"<that profile path>\"}}"
+        echo "    Then restart your MCP host. See docs/workspace-mcp.md."
+    fi
+}
+
 configure_mcp() {
     local client_bin="$INSTALL_DIR/ccp-client"
     local venv_dir="$HOME/.ccp-mcp/venv"
     local mcp_cmd="$venv_dir/bin/ccp-mcp-server"
-    local -a mcp_entry
+    local -a mcp_entry ws_entry
+    local ws_cmd="$venv_dir/bin/ccp-workspace-mcp" ws_config=""
+    local client_home="${CCP_CLIENT_HOME:-$HOME/.ccp-client}"
 
     if [ ! -f "$mcp_cmd" ]; then
         warn "MCP bridge not found at $mcp_cmd. Skipping configuration."
@@ -1128,7 +1200,26 @@ configure_mcp() {
     # Codex: ~/.codex/config.toml
     local codex_config="$HOME/.codex/config.toml"
     if [ -f "$codex_config" ]; then
-        configure_codex_mcp "$codex_config" "$mcp_cmd" "$client_bin"
+        configure_codex_mcp "Codex" "$codex_config" "${mcp_entry[@]}"
+    fi
+
+    if [ "$WORKSPACE_MCP" = true ]; then
+        if [[ "$client_home" != /* ]]; then
+            mcp_config_warning "workspace" "CCP_CLIENT_HOME must be an absolute path for the workspace bridge; ccp-workspace was not configured"
+        elif [ ! -f "$ws_cmd" ]; then
+            mcp_config_warning "workspace" "Workspace bridge not found at $ws_cmd; this MCP release does not include it, so ccp-workspace was not configured"
+        else
+            ws_config="${client_home%/}/workspace-mcp.json"
+            # A host can start in a different directory. The workspace bridge
+            # requires an absolute client path even for a relative --install-dir.
+            local ws_bin="$client_bin"
+            if [[ "$ws_bin" != /* ]]; then ws_bin="$PWD/$ws_bin"; fi
+            ws_entry=(ccp-workspace "$ws_cmd" "CCP_WORKSPACE_CONFIG=$ws_config" "CCP_CLIENT_BIN=$ws_bin")
+            if [ -f "$codex_config" ]; then
+                configure_codex_mcp "Codex workspace" "$codex_config" "${ws_entry[@]}"
+            fi
+            mcp_entry+=(--entry "${ws_entry[@]}")
+        fi
     fi
 
     local claude_config="$HOME/.claude.json"
@@ -1138,7 +1229,7 @@ configure_mcp() {
         cursor_present=true
     fi
     if [ -f "$claude_config" ] || [ "$cursor_present" = true ]; then
-        info "Claude Code and Cursor rewrite these files while they run and can drop a new entry. If either is open, quit it, and re-run this installer if \"ccp\" is missing afterwards."
+        info "Claude Code and Cursor rewrite these files while they run and can drop a new entry. If either is open, quit it, and re-run this installer if an entry is missing afterwards."
     fi
 
     # Claude: ~/.claude.json
@@ -1160,6 +1251,7 @@ configure_mcp() {
         warn "No MCP host configs found. Add this to your agent's MCP config:"
         print_json_mcp_block "${mcp_entry[@]}"
     fi
+    if [ -n "$ws_config" ]; then check_workspace_profiles "$ws_config"; fi
 }
 
 # -- Uninstall ----------------------------------------------------------------
@@ -1322,28 +1414,33 @@ uninstall_mcp_bridge() {
     fi
 }
 
-# Drop mcpServers.ccp from a Claude or Cursor JSON config, but only when its
-# command is this installer's bridge. The file is rewritten through a temporary
-# file in the same directory and an atomic rename.
+# Drop mcpServers.NAME (ccp by default, or ccp-workspace) from a Claude or
+# Cursor JSON config, but only when its command is this installer's bridge
+# (ccp-mcp-server, or the given entry point in the same environment). The
+# file is rewritten through a temporary file in the same directory and an
+# atomic rename.
 uninstall_json_host() {
-    local label="$1" config="$2" bridge="$HOME/.ccp-mcp/venv/bin/ccp-mcp-server" status mode=edit
+    local label="$1" config="$2" name="${3:-ccp}" bridge="$HOME/.ccp-mcp/venv/bin/${4:-ccp-mcp-server}" status mode=edit
     if [ ! -e "$config" ] && [ ! -L "$config" ]; then return; fi
     # A symlink anywhere on the path is managed elsewhere; never rewrite through it.
     if home_path_has_symlink "$config"; then
         mode=check
     elif [ ! -f "$config" ]; then
-        uninstall_failed "$config is not a regular file and was left unchanged. Remove the \"ccp\" entry under mcpServers by hand if present."
-        return
-    fi
-    if ! command -v python3 &>/dev/null; then
-        if grep -q '"ccp"' "$config" 2>/dev/null; then
-            warn "python3 was not found, so $config was not edited. Remove the \"ccp\" entry under mcpServers by hand."
+        # Reported once, by the call for the native entry.
+        if [ "$name" = ccp ]; then
+            uninstall_failed "$config is not a regular file and was left unchanged. Remove the \"ccp\" and \"ccp-workspace\" entries under mcpServers by hand if present."
         fi
         return
     fi
-    status="$(python3 - "$config" "$bridge" "$mode" <<'PY'
+    if ! command -v python3 &>/dev/null; then
+        if grep -q "\"$name\"" "$config" 2>/dev/null; then
+            warn "python3 was not found, so $config was not edited. Remove the \"$name\" entry under mcpServers by hand."
+        fi
+        return
+    fi
+    status="$(python3 - "$config" "$bridge" "$mode" "$name" <<'PY'
 import json, os, sys, tempfile
-path, bridge, mode = sys.argv[1], sys.argv[2], sys.argv[3]
+path, bridge, mode, name = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 try:
     with open(path, encoding="utf-8") as handle:
         raw = handle.read()
@@ -1356,17 +1453,17 @@ except ValueError:
     print("invalid")
     sys.exit(0)
 servers = cfg.get("mcpServers") if isinstance(cfg, dict) else None
-if not isinstance(servers, dict) or "ccp" not in servers:
+if not isinstance(servers, dict) or name not in servers:
     print("absent")
     sys.exit(0)
-entry = servers["ccp"]
+entry = servers[name]
 if not isinstance(entry, dict) or entry.get("command") != bridge:
     print("foreign")
     sys.exit(0)
 if mode != "edit":
     print("manual")
     sys.exit(0)
-del servers["ccp"]
+del servers[name]
 text = json.dumps(cfg, indent=2, ensure_ascii=False)
 if raw.endswith("\n"):
     text += "\n"
@@ -1391,17 +1488,17 @@ print("removed")
 PY
     )" || status="ioerror"
     case "$status" in
-        removed) uninstall_removed "the ccp entry from $label config $config" ;;
+        removed) uninstall_removed "the $name entry from $label config $config" ;;
         absent) ;;
-        foreign) warn "The ccp entry in $config does not point at $bridge and was kept." ;;
-        manual) warn "$config is, or sits under, a symlink, so it was not edited. Remove the \"ccp\" entry under mcpServers by hand." ;;
-        invalid) warn "$config is not valid JSON and was left unchanged. Remove the \"ccp\" entry under mcpServers by hand if present." ;;
+        foreign) warn "The $name entry in $config does not point at $bridge and was kept." ;;
+        manual) warn "$config is, or sits under, a symlink, so it was not edited. Remove the \"$name\" entry under mcpServers by hand." ;;
+        invalid) warn "$config is not valid JSON and was left unchanged. Remove the \"$name\" entry under mcpServers by hand if present." ;;
         ioerror) if [ "$mode" = check ]; then
-                warn "$config could not be read, and it is, or sits under, a symlink, so it was not edited. Remove the \"ccp\" entry under mcpServers by hand if present."
+                warn "$config could not be read, and it is, or sits under, a symlink, so it was not edited. Remove the \"$name\" entry under mcpServers by hand if present."
             else
-                uninstall_failed "Could not read or update $config; it was left unchanged. Fix the problem and re-run, or remove the \"ccp\" entry under mcpServers by hand."
+                uninstall_failed "Could not read or update $config; it was left unchanged. Fix the problem and re-run, or remove the \"$name\" entry under mcpServers by hand."
             fi ;;
-        *) uninstall_failed "Could not read or update $config; it was left unchanged. Fix the problem and re-run, or remove the \"ccp\" entry under mcpServers by hand." ;;
+        *) uninstall_failed "Could not read or update $config; it was left unchanged. Fix the problem and re-run, or remove the \"$name\" entry under mcpServers by hand." ;;
     esac
 }
 
@@ -1410,6 +1507,9 @@ uninstall_codex_notice() {
     local codex_config="$HOME/.codex/config.toml"
     if [ -f "$codex_config" ] && grep -q "mcp_servers.ccp" "$codex_config" 2>/dev/null; then
         warn "Codex: $codex_config still has a CCP entry. Remove the [mcp_servers.ccp] table, and the [mcp_servers.ccp.env] table under it, by hand. This installer does not edit TOML."
+        if grep -q "mcp_servers.ccp-workspace" "$codex_config" 2>/dev/null; then
+            warn "Codex: also remove the [mcp_servers.ccp-workspace] and [mcp_servers.ccp-workspace.env] tables by hand."
+        fi
     fi
 }
 
@@ -1440,7 +1540,9 @@ uninstall_ccp() {
     uninstall_file "$INSTALL_DIR/ccp-nightly.json"
     uninstall_alias
     uninstall_json_host "Claude" "$HOME/.claude.json"
+    uninstall_json_host "Claude" "$HOME/.claude.json" ccp-workspace ccp-workspace-mcp
     uninstall_json_host "Cursor" "$HOME/.cursor/mcp.json"
+    uninstall_json_host "Cursor" "$HOME/.cursor/mcp.json" ccp-workspace ccp-workspace-mcp
     uninstall_codex_notice
     uninstall_mcp_bridge
     echo ""
@@ -1551,7 +1653,7 @@ fi
 # Decide on the MCP bridge first, so release downloads fetch and verify its
 # archive only when it will be installed.
 INSTALL_MCP=false
-if [ "$MODE" = "client" ]; then
+if [ "$MODE" = "client" ] || [ "$WORKSPACE_MCP" = true ]; then
     INSTALL_MCP=true
 elif [ "$MODE" = "both" ]; then
     printf '%b>>>%b Install the MCP bridge for Claude/Cursor/Codex? [y/N] ' "$CYAN" "$RESET"
@@ -1614,6 +1716,11 @@ fi
 ensure_path
 
 echo ""
+if [ "$WORKSPACE_MCP" = true ]; then
+    info "Enroll in a workspace with an enrollment link:"
+    echo -e "  ${DIM}ccp enroll${RESET}"
+    echo ""
+fi
 if [ "$MODE" = "client" ]; then
     info "Enroll with a server:"
     echo -e "  ${DIM}ccp-client enroll --redeem-url <url> --token <token>${RESET}"
