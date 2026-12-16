@@ -6,6 +6,8 @@ The client saves credentials locally and sends data operations to the server.
 [Documentation index](README.md) · [Server guide](server.md) · [MCP setup](../mcp/README.md)
 
 - [Windows installation](#windows-installation)
+  - [Register the workspace bridge on Windows](#register-the-workspace-bridge-on-windows)
+  - [Uninstall on Windows](#uninstall-on-windows)
 - [Enroll and select a session](#enroll-and-select-a-session)
 - [CLI reference](#cli-reference)
 - [Entry model](#entry-model)
@@ -33,7 +35,9 @@ by project policy. Fetching and running that script trusts GitHub transport and
 the repository content at that tag; the bootstrap itself is not
 attestation-verified before it runs. The script then authenticates every installed
 release component as described below.
-Review a replacement release before changing this URL.
+Review a replacement release before changing this URL. The v0.2.0 bootstrap
+registers the native `ccp` entry. The `-WorkspaceMcp` and `-Uninstall` examples
+below use the script in this checkout, even when installing stable assets.
 
 This selects the latest stable release from the official GitHub repository.
 To select the latest published nightly, or pin a dated nightly, invoke the same
@@ -80,12 +84,10 @@ Close CCP processes before upgrading and restart MCP hosts afterward.
 
 The installer adds CCP to detected Claude, Codex and Cursor configurations, and
 refreshes entries it previously configured to use the new matched generation.
-It configures only the native `ccp` entry; the
-[workspace bridge](workspace-mcp.md#let-the-linux-and-macos-installer-register-it)
-is not registered on Windows yet.
 Customized entries are retained with a reminder to check their paths. Missing
-hosts are reported. Codex configuration requires `codex mcp add` and
-`codex mcp get --json` on PATH. Unrelated JSON settings remain intact. Before
+hosts are reported. Codex configuration requires `codex` on PATH with
+`codex mcp add` and `codex mcp get --json`. The checkout installer also uses
+`codex mcp list --json`. Unrelated JSON settings remain intact. Before
 modifying an existing JSON or Codex config, the installer saves a timestamped
 `.backup.*` copy beside it and retains the three most recent installer-recorded
 backups per config. Modified or unregistered backups are left alone. Codex edits
@@ -117,19 +119,51 @@ checks remain unchanged. Profile publication uses same-directory hard links and
 requires a filesystem supporting them. Hidden enrollment-link paste uses the
 Windows console through `rpassword`.
 
-### Uninstall on Windows
+### Register the workspace bridge on Windows
 
-`-Uninstall` needs an installer from a release that includes it, which is the
-release after 0.2.0; the v0.2.0 bootstrap does not have it. Fetch `install.ps1` from
-that release's tag as in the steps above, then run it with `-Uninstall`, and with
-`-InstallDir` if you chose one:
+From the root of the current checkout, run the following command to add
+`ccp-workspace` alongside `ccp` for detected Claude, Cursor and Codex hosts.
+The v0.2.0 script assigned to `$installer` above predates this switch.
 
 ```powershell
-& ([scriptblock]::Create($installer)) -Uninstall
+.\install.ps1 -WorkspaceMcp
 ```
 
-`-Uninstall` accepts only `-InstallDir`. `-Channel` and `-Version` are rejected, and so
-is an empty install directory, a drive root, or your profile folder itself.
+The installer validates the [workspace bridge](workspace-mcp.md) before
+publishing the new generation. The entry uses its
+`venv\Scripts\ccp-workspace-mcp.exe` and sets `CCP_CLIENT_BIN` to the
+same generation's `ccp-client.exe`. The installer sets `CCP_WORKSPACE_CONFIG`
+to `workspace-mcp.json` in the client home described above
+(`CCP_CLIENT_HOME`, `HOME\.ccp-client` or `%USERPROFILE%\.ccp-client`).
+If the home is a relative path such as `C:dir` or `\dir`, the installer
+warns and skips new workspace entries. It refreshes already managed entries
+using the last recorded path.
+
+The installer never creates or edits `workspace-mcp.json`. If it is missing, the
+installer prints its path and the shape to create once `ccp enroll` has printed
+`Profile: <path>`. List only the profiles that host may use. Until the file lists
+a profile, hosts report that `ccp-workspace` failed to start. If the file exists,
+the installer warns when it is a directory, junction or symlink, or when its ACL
+lets accounts other than you, SYSTEM and Administrators access it.
+
+Keep using an installer that supports `-WorkspaceMcp` on upgrades. It refreshes
+managed entries even if you omit the switch. If the upgrade fails, rollback
+restores them along with the other configuration. It keeps custom entries
+and only re-adds a deleted workspace entry if you pass `-WorkspaceMcp`.
+When no host has a managed workspace entry left, the installer clears its
+workspace ownership record.
+
+### Uninstall on Windows
+
+The v0.2.0 bootstrap predates uninstall support. Run this command from the
+current checkout. If you chose a custom directory, pass the same `-InstallDir`.
+
+```powershell
+.\install.ps1 -Uninstall
+```
+
+`-Uninstall` accepts only `-InstallDir`. `-Channel`, `-Version` and `-WorkspaceMcp` are
+rejected, and so is an empty install directory, a drive root, or your profile folder itself.
 
 Uninstall relies on the ownership record, `.ccp-install.json`. If there is no record
 and nothing CCP-named is left (no `ccp-client.exe`, `ccp.exe` or `.ccp-mcp`), it
@@ -157,13 +191,19 @@ passes through a junction or symlink, because that cannot be ruled out as inside
 metadata files. If anything was kept, the record stays so a re-run repeats the
 warning. It holds the installer's lock while it works and never deletes the lock file.
 
-It removes the `ccp` entry from `.claude.json` and `.cursor\mcp.json` only when its
-command and `CCP_CLIENT_BIN` match the record, saves a `.backup.*` copy of each
-file it changes, and leaves those backups for you to delete. For Codex it prints a
-reminder to remove the `[mcp_servers.ccp]` table by hand and does not edit
-`config.toml`. The record cannot show whether the installer created the install
-directory or its user PATH entry, so both are kept; delete the directory if it is
-empty and unused, and remove it from your user PATH yourself.
+In `.claude.json` and `.cursor\mcp.json`, uninstall removes the `ccp` entry
+only when its command and `CCP_CLIENT_BIN` match the record. A managed
+`ccp-workspace` entry must also match its recorded command, `CCP_CLIENT_BIN`
+and `CCP_WORKSPACE_CONFIG`. It saves a `.backup.*` copy of each file it
+changes and leaves the backups for you to delete.
+
+For Codex, follow the printed instructions to remove matching
+`[mcp_servers.ccp]` and `[mcp_servers.ccp-workspace]` tables and their
+environment tables by hand. Uninstall leaves `config.toml` and
+`workspace-mcp.json` untouched. The ownership record cannot show whether
+the installer created the install directory or its user PATH entry, so both
+are kept. Delete the directory if empty and unused, and remove it from your
+user PATH yourself.
 
 Close CCP and MCP processes if Windows reports a file in use, or an interrupted upgrade
 is pending (re-run the install command first), then re-run uninstall; it can be

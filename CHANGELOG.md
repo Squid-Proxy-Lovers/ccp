@@ -7,6 +7,12 @@
 - `install.sh --workspace-mcp` registers the workspace bridge alongside
   the native bridge for detected Claude, Cursor and Codex hosts. It leaves
   profile configuration to the user.
+- `install.ps1 -WorkspaceMcp` registers the workspace bridge as `ccp-workspace`,
+  next to `ccp`, in detected Claude, Cursor and Codex configurations, matching
+  `install.sh --workspace-mcp`. It checks permissions without changing
+  `workspace-mcp.json`. Upgrades refresh managed entries and roll them back
+  on failure. Uninstall removes matching Claude and Cursor entries and
+  prints instructions for manual Codex cleanup.
 
 ### Changed
 

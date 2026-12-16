@@ -1,6 +1,6 @@
 # Read workspace context through MCP
 
-This unreleased stdio bridge connects an agent host to configured workspace
+This stdio bridge connects an agent host to configured workspace
 client profiles. It exposes current workspace metadata and explicit caller
 selections, shelves, books, entries and revision history, plus shelf/book creation.
 It also exposes durable entry mutations and guarded outcome controls.
@@ -61,41 +61,60 @@ variables. Replace every example path with its actual absolute path:
 }
 ```
 
-### Let the Linux and macOS installer register it
-
-`install.sh --workspace-mcp` (usually with `--client`) installs the MCP package and
-registers this bridge as `ccp-workspace` in the detected Claude (`~/.claude.json`),
-Cursor (`~/.cursor/mcp.json`) and Codex (`~/.codex/config.toml`) configurations,
-next to the native `ccp` entry, which is still configured. The entry runs
-`~/.ccp-mcp/venv/bin/ccp-workspace-mcp` with `CCP_CLIENT_BIN` set to the installed
-client and `CCP_WORKSPACE_CONFIG` set to `~/.ccp-client/workspace-mcp.json`, or
-`$CCP_CLIENT_HOME/workspace-mcp.json` when `CCP_CLIENT_HOME` is set. Without the
-flag, the installer configures only the native `ccp` entry, as before.
-
-The installer never creates, edits or replaces `workspace-mcp.json`. The bridge
-refuses a configuration with no aliases, so there is nothing valid to write before
-you enroll. After `ccp enroll` prints `Profile: <path>`, create the file with that
-path, for example `(umask 077 && cat > ~/.ccp-client/workspace-mcp.json)`, and
-restart the MCP host. Until then the host reports that `ccp-workspace` failed to
-start. On every run the installer checks an existing file and warns when it is not
-a regular file or is readable by other users.
-
-An existing `ccp-workspace` entry is kept as it is. A JSON config that is a symlink
-is not edited; the installer prints a warning and you add the entry by hand.
-`install.sh --uninstall` removes the `ccp-workspace` entry from the Claude and
-Cursor configs only when it runs the installer's `ccp-workspace-mcp`; it never
-removes `workspace-mcp.json` or your profiles. Remove a Codex
-`[mcp_servers.ccp-workspace]` table by hand.
-
-The Windows installer does not register this bridge yet. On Windows, add the
-`ccp-workspace` entry by hand with the current generation's
-`%USERPROFILE%\.ccp-mcp\generations\<generation>\venv\Scripts\ccp-workspace-mcp.exe`
-and update it after each upgrade.
-
 The bridge runs over local stdio. It has no HTTP MCP listener, automatic binary
 discovery, source build, enrollment or administrative tools. Tool arguments cannot
 choose local paths or executables. The Rust client uses the profile's pinned
 CA/name/instance and actual mTLS credential; it never falls back to native access.
+
+### Let the Linux and macOS installer register it
+
+The [pinned Unix installer](../README.md#macos-and-linux) predates
+`--workspace-mcp`. To use the switch, run this command in the current checkout.
+
+```bash
+bash ./install.sh --client --workspace-mcp
+```
+
+It installs the MCP package and adds `ccp-workspace` beside the native `ccp`
+entry in detected Claude (`~/.claude.json`), Cursor (`~/.cursor/mcp.json`)
+and Codex (`~/.codex/config.toml`) configurations. The entry runs
+`~/.ccp-mcp/venv/bin/ccp-workspace-mcp` with `CCP_CLIENT_BIN` set to the installed
+client and `CCP_WORKSPACE_CONFIG` set to `~/.ccp-client/workspace-mcp.json`, or
+`$CCP_CLIENT_HOME/workspace-mcp.json` when `CCP_CLIENT_HOME` is set. Use an
+absolute path for `CCP_CLIENT_HOME`. The installer warns and skips workspace
+registration for a relative path. Without the flag, the installer configures
+only the native `ccp` entry.
+
+The installer never creates, edits or replaces `workspace-mcp.json`. After
+`ccp enroll` prints `Profile: <path>`, add that path to the private JSON file
+shown above and restart the MCP host. The bridge requires at least one alias
+to start. With the flag, the installer checks an existing file and warns
+if it is not a regular file or has group or other permission bits.
+
+Quit Claude Code and Cursor before installation. The installer adds missing JSON
+entries together, saves one backup of each existing config it changes and keeps
+any existing `ccp` and `ccp-workspace` entries. If it detects a concurrent edit
+or a linked JSON config, it prints the entries for manual setup. Add only the
+missing entries under `mcpServers`.
+
+From the same checkout, `bash ./install.sh --uninstall` removes the
+`ccp-workspace` entry from Claude and Cursor only when its command points to
+the installer's `ccp-workspace-mcp`. It keeps `workspace-mcp.json` and your
+profiles. Remove the matching Codex `[mcp_servers.ccp-workspace]` table and
+its environment table by hand.
+
+### Let the Windows installer register it
+
+The v0.2.0 bootstrap predates `-WorkspaceMcp`. In PowerShell, run
+`.\install.ps1 -WorkspaceMcp` from the current checkout to register
+`ccp-workspace` alongside `ccp` in detected Claude, Cursor and Codex
+configurations. The entry uses the installed generation's
+`ccp-workspace-mcp.exe` and client, and points to `workspace-mcp.json`
+in the client home. The installer never creates or edits that file. Create it as above, listing only the profiles the host may use, and
+limit its ACL to your user. Without the switch, a new install registers only
+`ccp`. Upgrades also refresh previously managed workspace entries. See
+[Register the workspace bridge on Windows](client.md#register-the-workspace-bridge-on-windows)
+for upgrades, rollback and uninstall.
 
 ## Keep an explicit selection handle
 
@@ -467,15 +486,16 @@ process slot, and gives each child 60 seconds. Only the fixed entry-snapshot
 command gets 4 MiB of stdout, preserving escaped text and append contributions;
 all other commands retain 1 MiB. There is no tool argument to raise these limits.
 Selection operations using one handle/alias serialize. Guidance, content and
-status reads sharing one profile overlap their server requests; writes on it
-still run one at a time (see the
-[workspace client profile storage notes](workspace-client.md#profile-storage-and-recovery-limits)).
-A content read captures
-the default and then reads that explicit target; a subsequent selection change
-does not retarget an in-flight read. Timeout, cancellation or excess output kills and
-reaps the child. CLI stderr and malformed output are not echoed through MCP;
-use the CLI for detailed local errors. A timed-out renewal may have committed on
-the server: preserve the profile and let the client's exact retry recover it.
+status reads sharing one profile can overlap their server requests when
+credentials are current and no operation is pending. Writes on the same
+profile still run one at a time. See the
+[workspace client profile storage notes](workspace-client.md#profile-storage-and-recovery-limits).
+A content read captures the default and then reads that explicit target.
+A subsequent selection change does not retarget an in-flight read.
+Timeout, cancellation or excess output kills and reaps the child.
+The bridge omits CLI stderr and malformed output. Use the CLI for detailed
+local errors. A timed-out renewal may have committed on the server. Preserve
+the profile and let the client's exact retry recover it.
 The underlying target resolution also has its documented page bounds.
 
 The bridge exposes 32 tools: eight metadata/selection tools, one guidance reader,

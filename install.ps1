@@ -7,7 +7,8 @@ param(
     [ValidateSet('stable', 'nightly')][string]$Channel = 'stable',
     [string]$Version = '',
     [string]$InstallDir = "$env:LOCALAPPDATA\ccp\bin",
-    [switch]$Uninstall
+    [switch]$Uninstall,
+    [switch]$WorkspaceMcp
 )
 
 $ErrorActionPreference = 'Stop'
@@ -694,7 +695,95 @@ function Get-CcpInstallState {
         ($null -ne $state.alias_sha256 -and $state.alias_sha256 -cnotmatch '^[0-9a-f]{64}$')) { throw 'Invalid installation ownership record.' }
     Confirm-CcpPath $state.mcp_command
     if ($state.PSObject.Properties['mcp_client']) { Confirm-CcpPath $state.mcp_client }
+    Confirm-CcpWorkspaceRecord $state (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $state.mcp_command)))
     return $state
+}
+
+# True for a drive-qualified or UNC path (or a rooted path on a Unix test host).
+# Rooted forms such as \dir or C:dir depend on the current drive or directory.
+function Test-CcpFullPath {
+    param([string]$Path)
+    return [bool]($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^[\\/]{2}' -or
+        ([IO.Path]::DirectorySeparatorChar -eq '/' -and $Path.StartsWith('/')))
+}
+
+# The workspace ownership fields are optional. When present they must name this
+# generation's ccp-workspace-mcp and a full profile-file path, so a record cannot
+# point host-config matching or refreshes anywhere else.
+function Confirm-CcpWorkspaceRecord {
+    param($Record, [string]$Generation)
+    $command = $Record.PSObject.Properties['workspace_command']
+    $config = $Record.PSObject.Properties['workspace_config']
+    $commandValue = if ($command) { $command.Value } else { $null }
+    $configValue = if ($config) { $config.Value } else { $null }
+    if ($null -eq $commandValue -and $null -eq $configValue) { return }
+    if ($commandValue -isnot [string] -or $configValue -isnot [string] -or
+        $commandValue -ne (Join-Path $Generation 'venv\Scripts\ccp-workspace-mcp.exe') -or
+        -not (Test-CcpFullPath $configValue)) { throw 'Invalid installation ownership record.' }
+}
+
+# The installer-owned ccp-workspace entry, or $null when the record has none.
+function Get-CcpWorkspaceOwnership {
+    param($Record)
+    if (-not $Record -or -not $Record.PSObject.Properties['workspace_command'] -or -not $Record.workspace_command) { return $null }
+    return [PSCustomObject]@{ command = [string]$Record.workspace_command; config = [string]$Record.workspace_config }
+}
+
+# The profile file the workspace bridge reads, or $null when the client home is
+# not a full path. The installer never creates or edits this file.
+function Get-CcpWorkspaceConfigPath {
+    $clientHome = Get-CcpClientHome
+    if (-not (Test-CcpFullPath $clientHome)) { return $null }
+    return (Join-Path $clientHome 'workspace-mcp.json')
+}
+
+# True when only the current user, SYSTEM and Administrators may access the
+# file. Deny rules only narrow access, so they are ignored.
+function Test-CcpPrivateFile {
+    param([string]$Path)
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        # Isolated Unix test hosts: owner-only mode, as the bridge requires there.
+        return ([int][IO.File]::GetUnixFileMode($Path) -band 63) -eq 0
+    }
+    $allowed = @((Get-CcpUserSid).Value, 'S-1-5-18', 'S-1-5-32-544')
+    $acl = Get-Acl -LiteralPath $Path
+    if ($allowed -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq [Security.AccessControl.AccessControlType]::Allow -and
+            $allowed -notcontains $rule.IdentityReference.Value) { return $false }
+    }
+    return $true
+}
+
+# Check the existing profile file without reading or changing it, or explain how
+# to create it. An empty profile list is invalid, so nothing is created here.
+function Write-CcpWorkspaceConfigNotice {
+    param([string]$Path)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) {
+        Write-Information -InformationAction Continue @"
+The workspace bridge reads $Path, which does not exist yet.
+After ccp enroll prints 'Profile: <path>', create it with only the profiles this
+host may use (double every backslash), and limit its ACL to your user:
+  {
+    "format": 1,
+    "profiles": {
+      "office": "C:\\path\\printed\\by\\ccp-enroll"
+    }
+  }
+Until it lists a profile, MCP hosts report that ccp-workspace failed to start.
+"@
+        return
+    }
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.PSIsContainer) {
+        Write-Warning "$Path is not a regular file (it is a directory, junction or symlink). The workspace bridge refuses it; replace it with a regular file."
+        return
+    }
+    $restricted = $false
+    try { $restricted = Test-CcpPrivateFile $Path } catch { $restricted = $false }
+    if (-not $restricted) {
+        Write-Warning "$Path may be readable or writable by other accounts. Limit its ACL to your user; SYSTEM and Administrators may keep access."
+    }
 }
 
 function Install-CcpCommand {
@@ -724,19 +813,43 @@ function Install-CcpCommand {
 }
 
 function Invoke-CcpUpgrade {
-    param([string]$Stage, [string]$BinDirectory, [string]$BootstrapPython)
+    param([string]$Stage, [string]$BinDirectory, [string]$BootstrapPython, [bool]$WorkspaceRequested = $false)
     $previous = Get-CcpInstallState $BinDirectory
     $oldCommand = if ($previous) { $previous.mcp_command } else { Join-Path $env:USERPROFILE '.ccp-mcp\venv\Scripts\ccp-mcp-server.exe' }
     $oldClient = if ($previous -and $previous.PSObject.Properties['mcp_client']) { $previous.mcp_client } else { Join-Path $BinDirectory 'ccp-client.exe' }
-    $candidate = Install-CcpMcp $Stage $env:USERPROFILE $BootstrapPython
+    # A recorded ccp-workspace entry is refreshed into each new generation, like
+    # ccp, so it never points at a pruned one. Only -WorkspaceMcp adds a new one.
+    $oldWorkspace = Get-CcpWorkspaceOwnership $previous
+    $workspaceConfig = $null
+    if ($WorkspaceRequested) {
+        $workspaceConfig = Get-CcpWorkspaceConfigPath
+        if (-not $workspaceConfig) { Write-Warning 'CCP_CLIENT_HOME (or HOME) is not a full path, so ccp-workspace was not added. Set a full path and re-run with -WorkspaceMcp.' }
+    }
+    $addWorkspace = [bool]$workspaceConfig
+    if (-not $workspaceConfig -and $oldWorkspace) { $workspaceConfig = $oldWorkspace.config }
+    if ($workspaceConfig) { Write-CcpWorkspaceConfigNotice $workspaceConfig }
+    $candidate = Install-CcpMcp $Stage $env:USERPROFILE $BootstrapPython ([bool]$workspaceConfig)
+    $workspace = $null
+    if ($workspaceConfig) {
+        $workspace = [PSCustomObject]@{
+            requested = $addWorkspace; command = $candidate.workspace; config = $workspaceConfig
+            previous_command = $(if ($oldWorkspace) { $oldWorkspace.command } else { '' })
+            previous_config = $(if ($oldWorkspace) { $oldWorkspace.config } else { '' })
+        }
+    }
     $state = $null
     try {
         $state = Start-CcpUpgrade $BinDirectory $candidate.directory
         $script:CcpUpgrade = $state
         $managedAlias = Install-CcpCommand (Join-Path $Stage $CcpClientAsset) $BinDirectory
-        Set-CcpMcpHost $env:USERPROFILE $candidate.command $candidate.client $oldCommand $oldClient
+        $workspaceOwned = Set-CcpMcpHost $env:USERPROFILE $candidate.command $candidate.client $oldCommand $oldClient $workspace
         $hash = Get-CcpFileDigest (Join-Path $Stage $CcpClientAsset)
         $record = @{ format = 1; client_sha256 = $hash; alias_sha256 = $(if ($managedAlias) { $hash } else { $null }); mcp_command = $candidate.command; mcp_client = $candidate.client }
+        # Ownership is recorded only while at least one host entry is the installer's.
+        if ($workspaceOwned) {
+            $record.workspace_command = $candidate.workspace
+            $record.workspace_config = $workspaceConfig
+        }
         $recordPath = Join-Path $state.directory 'install.json'
         [IO.File]::WriteAllText($recordPath, ($record | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
         Publish-CcpUpgradeFile $recordPath (Join-Path $BinDirectory '.ccp-install.json')
@@ -773,7 +886,7 @@ function Set-CcpUserPath {
 }
 
 function Install-CcpMcp {
-    param([string]$Stage, [string]$ProfileDirectory, [string]$BootstrapPython)
+    param([string]$Stage, [string]$ProfileDirectory, [string]$BootstrapPython, [bool]$Workspace = $false)
     $parent = Join-Path $ProfileDirectory '.ccp-mcp\generations'
     New-CcpDirectory $parent
     $directory = New-CcpPrivateStage $parent
@@ -791,12 +904,27 @@ function Install-CcpMcp {
         $command = Join-Path $venv 'Scripts\ccp-mcp-server.exe'
         Confirm-CcpPath $command
         if (-not (Test-Path -LiteralPath $command -PathType Leaf)) { throw 'MCP entry point is missing.' }
+        $workspaceCommand = $null
+        if ($Workspace) { $workspaceCommand = Confirm-CcpWorkspaceEntryPoint $python $venv }
         $client = Join-Path $directory 'ccp-client.exe'
         [IO.File]::Copy((Join-Path $Stage $CcpClientAsset), $client, $false)
         if ((Get-CcpFileDigest $client) -ne (Get-CcpFileDigest (Join-Path $Stage $CcpClientAsset))) { throw 'Candidate client changed.' }
         Confirm-CcpPrivateStage $directory
-        return [PSCustomObject]@{directory = $directory; command = $command; client = $client}
+        return [PSCustomObject]@{directory = $directory; command = $command; client = $client; workspace = $workspaceCommand}
     } catch { Remove-CcpPrivateStage $directory; throw }
+}
+
+# Validate the candidate's workspace console script before any host points at it.
+function Confirm-CcpWorkspaceEntryPoint {
+    param([string]$Python, [string]$Venv)
+    $message = 'The release MCP package has no working ccp-workspace-mcp entry point, so ccp-workspace cannot be registered or kept current. Nothing was changed.'
+    $check = "import importlib.metadata as m; ep = next(e for e in m.distribution('ccp-mcp-server').entry_points if e.group == 'console_scripts' and e.name == 'ccp-workspace-mcp'); assert ep.value == 'ccp_mcp_server.workspace:main' and callable(ep.load())"
+    try { Invoke-CcpNative $Python @('-I', '-c', $check) }
+    catch { throw (Get-CcpPrerequisiteFailure $message) }
+    $command = Join-Path $Venv 'Scripts\ccp-workspace-mcp.exe'
+    Confirm-CcpPath $command -AllowMissing
+    if (-not (Test-Path -LiteralPath $command -PathType Leaf)) { throw (Get-CcpPrerequisiteFailure $message) }
+    return $command
 }
 
 function Backup-CcpConfig {
@@ -814,10 +942,46 @@ function Backup-CcpConfig {
     if ($bin) { Remove-CcpRecordedBackup (Get-CcpRetention $bin) $bin }
 }
 
+# True when Codex reports exactly the stdio entry the installer wrote: the
+# command, no arguments, and only the given environment variables and values.
+function Test-CcpCodexEntry {
+    param($Current, [string]$Command, [Collections.IDictionary]$Environment)
+    $custom = $Current.PSObject.Properties['enabled'] -and -not $Current.enabled
+    foreach ($property in $Current.PSObject.Properties) {
+        if ($property.Name -notin @('name', 'enabled', 'transport') -and $null -ne $property.Value) { $custom = $true }
+    }
+    foreach ($property in $Current.transport.PSObject.Properties) {
+        if ($property.Name -notin @('type', 'command', 'args', 'env') -and $null -ne $property.Value -and @($property.Value).Count) { $custom = $true }
+    }
+    if ($custom -or -not $Command -or $Current.transport.type -ne 'stdio' -or
+        $Current.transport.command -ne $Command -or -not $Current.transport.env -or
+        @($Current.transport.args).Count -ne 0 -or @($Current.transport.env.PSObject.Properties).Count -ne $Environment.Count) { return $false }
+    foreach ($name in $Environment.Keys) {
+        if (-not $Current.transport.env.PSObject.Properties[$name] -or $Current.transport.env.$name -ne $Environment[$name]) { return $false }
+    }
+    return $true
+}
+
+# Let Codex resolve quoted keys, whitespace and inline tables. Preserve the
+# array even on PowerShell versions that enumerate ConvertFrom-Json output.
+function Get-CcpCodexServerMap {
+    $json = Invoke-CcpNative 'codex' @('mcp', 'list', '--json') -Capture
+    $result = ConvertFrom-Json -InputObject ('{"servers":' + $json + '}')
+    if ($result.servers -isnot [array]) { throw 'Invalid Codex server list.' }
+    $names = @{}
+    foreach ($server in $result.servers) {
+        if ($server.name -isnot [string] -or [string]::IsNullOrWhiteSpace($server.name) -or
+            $names.ContainsKey($server.name)) { throw 'Invalid or ambiguous Codex server name.' }
+        $names[$server.name] = $true
+    }
+    return $names
+}
+
 function Set-CcpCodexConfig {
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Path, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '')
-    if (-not $PSCmdlet.ShouldProcess($Path, 'Configure CCP')) { return }
+    [OutputType([bool])]
+    param([string]$Path, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '', $Workspace = $null)
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Configure CCP')) { return $false }
     Confirm-CcpPath $Path
     $stage = New-CcpPrivateStage (Split-Path -Parent $Path)
     $savedHome = $env:CODEX_HOME
@@ -825,27 +989,32 @@ function Set-CcpCodexConfig {
         $stagedConfig = Join-Path $stage 'config.toml'
         [IO.File]::Copy($Path, $stagedConfig, $false)
         $env:CODEX_HOME = $stage
-        if ((Get-Content -Encoding UTF8 -LiteralPath $Path -Raw) -match '(?m)^\s*\[mcp_servers\.ccp(?:\]|\.)') {
+        $names = Get-CcpCodexServerMap
+        $addNative = $true
+        if ($names.ContainsKey('ccp')) {
             $current = Invoke-CcpNative 'codex' @('mcp', 'get', 'ccp', '--json') -Capture | ConvertFrom-Json
-            $custom = $current.PSObject.Properties['enabled'] -and -not $current.enabled
-            foreach ($property in $current.PSObject.Properties) {
-                if ($property.Name -notin @('name', 'enabled', 'transport') -and $null -ne $property.Value) { $custom = $true }
-            }
-            foreach ($property in $current.transport.PSObject.Properties) {
-                if ($property.Name -notin @('type', 'command', 'args', 'env') -and $null -ne $property.Value -and @($property.Value).Count) { $custom = $true }
-            }
-            if ($custom -or -not $PreviousMcp -or $current.transport.type -ne 'stdio' -or
-                $current.transport.command -ne $PreviousMcp -or -not $current.transport.env -or
-                -not $current.transport.env.PSObject.Properties['CCP_CLIENT_BIN'] -or
-                $current.transport.env.CCP_CLIENT_BIN -ne $PreviousClient -or
-                @($current.transport.args).Count -ne 0 -or @($current.transport.env.PSObject.Properties).Count -ne 1) {
-                Write-Warning 'Existing Codex CCP MCP configuration retained; check its paths.'
-                return
-            }
+            $addNative = Test-CcpCodexEntry $current $PreviousMcp @{ CCP_CLIENT_BIN = $PreviousClient }
+            if (-not $addNative) { Write-Warning 'Existing Codex CCP MCP configuration retained; check its paths.' }
         }
-        Invoke-CcpNative 'codex' @('mcp', 'add', 'ccp', '--env', "CCP_CLIENT_BIN=$Client", '--', $McpCommand)
+        $addWorkspace = $false
+        if ($Workspace) {
+            if ($names.ContainsKey('ccp-workspace')) {
+                $current = Invoke-CcpNative 'codex' @('mcp', 'get', 'ccp-workspace', '--json') -Capture | ConvertFrom-Json
+                $addWorkspace = Test-CcpCodexEntry $current $Workspace.previous_command @{
+                    CCP_WORKSPACE_CONFIG = $Workspace.previous_config; CCP_CLIENT_BIN = $PreviousClient
+                }
+                if (-not $addWorkspace -and $Workspace.requested) { Write-Warning 'Existing Codex ccp-workspace MCP configuration retained; check its paths.' }
+            } else { $addWorkspace = $Workspace.requested }
+        }
+        if (-not $addNative -and -not $addWorkspace) { return $false }
+        if ($addNative) { Invoke-CcpNative 'codex' @('mcp', 'add', 'ccp', '--env', "CCP_CLIENT_BIN=$Client", '--', $McpCommand) }
+        if ($addWorkspace) {
+            Invoke-CcpNative 'codex' @('mcp', 'add', 'ccp-workspace', '--env', "CCP_WORKSPACE_CONFIG=$($Workspace.config)",
+                '--env', "CCP_CLIENT_BIN=$Client", '--', $Workspace.command)
+        }
         Backup-CcpConfig $Path
         Publish-CcpUpgradeFile $stagedConfig $Path
+        return $addWorkspace
     } finally {
         [Environment]::SetEnvironmentVariable('CODEX_HOME', $savedHome, 'Process')
         Remove-CcpPrivateStage $stage
@@ -884,10 +1053,52 @@ function ConvertFrom-CcpConfigJson {
     return (ConvertFrom-CcpConfigToken $token)
 }
 
+# True when a JSON ccp-workspace entry is exactly the one recorded: same
+# command, CCP_CLIENT_BIN and CCP_WORKSPACE_CONFIG strings.
+function Test-CcpWorkspaceEntry {
+    param($Entry, [string]$Command, [string]$Client, [string]$Config)
+    if (-not $Command -or -not $Entry -or -not $Entry.PSObject.Properties['command'] -or
+        $Entry.command -isnot [string] -or $Entry.command -ne $Command -or
+        -not $Entry.PSObject.Properties['env'] -or -not $Entry.env) { return $false }
+    $variables = $Entry.env
+    foreach ($pair in @(@('CCP_CLIENT_BIN', $Client), @('CCP_WORKSPACE_CONFIG', $Config))) {
+        $property = $variables.PSObject.Properties[$pair[0]]
+        if (-not $property -or $property.Value -isnot [string] -or $property.Value -ne $pair[1]) { return $false }
+    }
+    return $true
+}
+
+# Refresh the recorded ccp-workspace entry, or add one when requested. Returns
+# whether the entry is the installer's afterwards. Any other entry is kept.
+function Set-CcpWorkspaceJsonEntry {
+    [CmdletBinding(SupportsShouldProcess)]
+    [OutputType([bool])]
+    param($Servers, $Workspace, [string]$Client, [string]$PreviousClient)
+    if (-not $PSCmdlet.ShouldProcess('ccp-workspace', 'Configure CCP')) { return $false }
+    $property = $Servers.PSObject.Properties['ccp-workspace']
+    if ($property) {
+        $current = $property.Value
+        if (-not (Test-CcpWorkspaceEntry $current $Workspace.previous_command $PreviousClient $Workspace.previous_config)) {
+            if ($Workspace.requested) { Write-Warning 'Existing ccp-workspace MCP configuration retained; check its command, CCP_WORKSPACE_CONFIG and CCP_CLIENT_BIN.' }
+            return $false
+        }
+        $current.command = $Workspace.command
+        $current.env.CCP_CLIENT_BIN = $Client
+        $current.env.CCP_WORKSPACE_CONFIG = $Workspace.config
+        return $true
+    }
+    if (-not $Workspace.requested) { return $false }
+    $Servers | Add-Member -NotePropertyName 'ccp-workspace' -NotePropertyValue ([ordered]@{
+        command = $Workspace.command; env = [ordered]@{ CCP_WORKSPACE_CONFIG = $Workspace.config; CCP_CLIENT_BIN = $Client }
+    })
+    return $true
+}
+
 function Set-CcpJsonHost {
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Path, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '')
-    if (-not $PSCmdlet.ShouldProcess($Path, 'Configure CCP')) { return }
+    [OutputType([bool])]
+    param([string]$Path, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '', $Workspace = $null)
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Configure CCP')) { return $false }
     Confirm-CcpPath $Path -AllowMissing
     $config = [PSCustomObject]@{}
     if (Test-Path -LiteralPath $Path) {
@@ -896,20 +1107,25 @@ function Set-CcpJsonHost {
     if (-not $config.PSObject.Properties['mcpServers']) {
         $config | Add-Member -NotePropertyName mcpServers -NotePropertyValue ([PSCustomObject]@{})
     }
+    $changed = $true
     if ($config.mcpServers.PSObject.Properties['ccp']) {
         $current = $config.mcpServers.ccp
         if (-not $PreviousMcp -or $current.command -ne $PreviousMcp -or -not $current.PSObject.Properties['env'] -or
             -not $current.env -or -not $current.env.PSObject.Properties['CCP_CLIENT_BIN'] -or $current.env.CCP_CLIENT_BIN -ne $PreviousClient) {
             Write-Warning 'Existing CCP MCP configuration retained; check its command and CCP_CLIENT_BIN.'
-            return
+            $changed = $false
+        } else {
+            $current.command = $McpCommand
+            $current.env.CCP_CLIENT_BIN = $Client
         }
-        $current.command = $McpCommand
-        $current.env.CCP_CLIENT_BIN = $Client
     } else {
         $config.mcpServers | Add-Member -NotePropertyName ccp -NotePropertyValue @{
             command = $McpCommand; env = @{ CCP_CLIENT_BIN = $Client }
         }
     }
+    $workspaceOwned = $false
+    if ($Workspace) { $workspaceOwned = Set-CcpWorkspaceJsonEntry $config.mcpServers $Workspace $Client $PreviousClient }
+    if (-not $changed -and -not $workspaceOwned) { return $false }
     $directory = Split-Path -Parent $Path
     New-CcpDirectory $directory
     $stageDirectory = New-CcpPrivateStage $directory
@@ -922,12 +1138,17 @@ function Set-CcpJsonHost {
     } finally {
         Remove-CcpPrivateStage $stageDirectory
     }
+    return $workspaceOwned
 }
 
+# Configure every detected host. Returns whether any host's ccp-workspace entry
+# is the installer's afterwards, which decides the recorded workspace ownership.
 function Set-CcpMcpHost {
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$ProfileDirectory, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '')
-    if (-not $PSCmdlet.ShouldProcess($ProfileDirectory, 'Configure CCP')) { return }
+    [OutputType([bool])]
+    param([string]$ProfileDirectory, [string]$McpCommand, [string]$Client, [string]$PreviousMcp = '', [string]$PreviousClient = '', $Workspace = $null)
+    if (-not $PSCmdlet.ShouldProcess($ProfileDirectory, 'Configure CCP')) { return $false }
+    $workspaceOwned = $false
     $hosts = @{
         Claude = (Join-Path $ProfileDirectory '.claude.json')
         Cursor = (Join-Path $ProfileDirectory '.cursor\mcp.json')
@@ -940,8 +1161,10 @@ function Set-CcpMcpHost {
                 (Test-Path -LiteralPath "$env:APPDATA\Cursor")
         }
         if (-not $present) { Write-Warning "$name MCP not configured: no host configuration found."; continue }
-        try { Set-CcpJsonHost $path $McpCommand $Client $PreviousMcp $PreviousClient; Write-Information -InformationAction Continue "$name MCP configuration checked." }
-        catch {
+        try {
+            if (Set-CcpJsonHost $path $McpCommand $Client $PreviousMcp $PreviousClient $Workspace) { $workspaceOwned = $true }
+            Write-Information -InformationAction Continue "$name MCP configuration checked."
+        } catch {
             if ($script:CcpUpgrade) { throw 'MCP host configuration update failed.' }
             Write-Warning "$name MCP not configured: configuration could not be updated."
         }
@@ -950,16 +1173,17 @@ function Set-CcpMcpHost {
     Confirm-CcpPath $codexConfig -AllowMissing
     if (-not (Test-Path -LiteralPath $codexConfig)) {
         Write-Warning 'Codex MCP not configured: no host configuration found.'
-        return
+        return $workspaceOwned
     }
     try {
         # Let the host parse and write TOML; never interpolate Windows paths into it.
-        Set-CcpCodexConfig $codexConfig $McpCommand $Client $PreviousMcp $PreviousClient
+        if (Set-CcpCodexConfig $codexConfig $McpCommand $Client $PreviousMcp $PreviousClient $Workspace) { $workspaceOwned = $true }
         Write-Information -InformationAction Continue 'Codex MCP configured.'
     } catch {
         if ($script:CcpUpgrade) { throw 'Codex MCP configuration update failed.' }
         Write-Warning 'Codex MCP not configured: codex mcp add failed or is unavailable.'
     }
+    return $workspaceOwned
 }
 
 function Get-CcpPrerequisiteFailure {
@@ -1029,6 +1253,7 @@ function Read-CcpInstallRecord {
         (Split-Path -Leaf $generation) -cnotmatch '^\.ccp-stage-[0-9a-f]{32}$' -or
         $record.mcp_command -ne (Join-Path $generation 'venv\Scripts\ccp-mcp-server.exe') -or
         $record.mcp_client -ne (Join-Path $generation 'ccp-client.exe')) { throw 'Invalid installation ownership record.' }
+    Confirm-CcpWorkspaceRecord $record $generation
     return $record
 }
 
@@ -1055,28 +1280,42 @@ function Remove-CcpOwnedExecutable {
     Write-CcpRemoved $Path
 }
 
-# Drop mcpServers.ccp from a Claude or Cursor JSON config when it is the entry
-# this installer wrote: same command and CCP_CLIENT_BIN as the install record.
+# True when a JSON ccp entry is the one this installer wrote: same command and
+# CCP_CLIENT_BIN as the install record.
+function Test-CcpNativeEntry {
+    param($Entry, [string]$McpCommand, [string]$Client)
+    $owned = $McpCommand -and $Client -and $Entry -and $Entry.PSObject.Properties['command'] -and $Entry.command -eq $McpCommand
+    if ($owned) {
+        $owned = $Entry.PSObject.Properties['env'] -and $Entry.env -and
+            $Entry.env.PSObject.Properties['CCP_CLIENT_BIN'] -and $Entry.env.CCP_CLIENT_BIN -eq $Client
+    }
+    return [bool]$owned
+}
+
+# Drop mcpServers.ccp, and mcpServers.ccp-workspace when the record owns one,
+# from a Claude or Cursor JSON config when each is the entry this installer wrote.
 function Remove-CcpJsonHost {
     [CmdletBinding(SupportsShouldProcess)]
-    param([string]$Path, [string]$McpCommand, [string]$Client)
+    param([string]$Path, [string]$McpCommand, [string]$Client, [string]$WorkspaceCommand = '', [string]$WorkspaceConfig = '')
     if (-not $PSCmdlet.ShouldProcess($Path, 'Remove CCP MCP entry')) { return }
     Confirm-CcpPath $Path -AllowMissing
     if (-not (Test-Path -LiteralPath $Path)) { return }
     $config = ConvertFrom-CcpConfigJson (Get-Content -Encoding UTF8 -LiteralPath $Path -Raw)
-    if (-not $config -or -not $config.PSObject.Properties['mcpServers'] -or -not $config.mcpServers -or
-        -not $config.mcpServers.PSObject.Properties['ccp']) { return }
-    $current = $config.mcpServers.ccp
-    $owned = $McpCommand -and $Client -and $current -and $current.PSObject.Properties['command'] -and $current.command -eq $McpCommand
-    if ($owned) {
-        $owned = $current.PSObject.Properties['env'] -and $current.env -and
-            $current.env.PSObject.Properties['CCP_CLIENT_BIN'] -and $current.env.CCP_CLIENT_BIN -eq $Client
+    if (-not $config -or -not $config.PSObject.Properties['mcpServers'] -or -not $config.mcpServers) { return }
+    $servers = $config.mcpServers
+    $removed = @()
+    if ($servers.PSObject.Properties['ccp']) {
+        if (Test-CcpNativeEntry $servers.ccp $McpCommand $Client) { $removed += 'ccp' }
+        else { Write-Warning "The ccp entry in $Path does not match the CCP installation record and was kept." }
     }
-    if (-not $owned) {
-        Write-Warning "The ccp entry in $Path does not match the CCP installation record and was kept."
-        return
+    # A ccp-workspace entry the record does not own is the user's and is kept quietly.
+    $workspace = $servers.PSObject.Properties['ccp-workspace']
+    if ($workspace -and $WorkspaceCommand) {
+        if (Test-CcpWorkspaceEntry $workspace.Value $WorkspaceCommand $Client $WorkspaceConfig) { $removed += 'ccp-workspace' }
+        else { Write-Warning "The ccp-workspace entry in $Path does not match the CCP installation record and was kept." }
     }
-    [void]$config.mcpServers.PSObject.Properties.Remove('ccp')
+    if (-not $removed.Count) { return }
+    foreach ($name in $removed) { [void]$servers.PSObject.Properties.Remove($name) }
     $stageDirectory = New-CcpPrivateStage (Split-Path -Parent $Path)
     try {
         $stage = Join-Path $stageDirectory 'config.json'
@@ -1084,16 +1323,22 @@ function Remove-CcpJsonHost {
         Backup-CcpConfig $Path
         Publish-CcpFile $stage $Path
     } finally { Remove-CcpPrivateStage $stageDirectory }
-    Write-CcpRemoved "the ccp entry from $Path (a .backup copy of the original was kept beside it)"
+    $what = if ($removed.Count -eq 1) { "the $($removed[0]) entry" } else { 'the ccp and ccp-workspace entries' }
+    Write-CcpRemoved "$what from $Path (a .backup copy of the original was kept beside it)"
 }
 
-# The Codex config is TOML; it is never rewritten here.
+# The Codex config is TOML; it is never rewritten here. A ccp-workspace table is
+# mentioned only when the record says the installer added one.
 function Write-CcpCodexNotice {
-    param([string]$Path)
+    param([string]$Path, $Workspace, [string]$Client)
     Confirm-CcpPath $Path -AllowMissing
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return }
-    if ((Get-Content -Encoding UTF8 -LiteralPath $Path -Raw) -match '(?m)^\s*\[mcp_servers\.ccp(?:\]|\.)') {
+    $text = Get-Content -Encoding UTF8 -LiteralPath $Path -Raw
+    if ($text -match '(?m)^\s*\[mcp_servers\.ccp(?:\]|\.)') {
         Write-Warning "Codex: $Path still has a CCP entry. Remove the [mcp_servers.ccp] table, and the [mcp_servers.ccp.env] table under it, by hand. This installer does not edit TOML."
+    }
+    if ($Workspace -and $text -match 'ccp-workspace') {
+        Write-Warning "Codex: In $Path, remove [mcp_servers.ccp-workspace] and its env table by hand only if command matches $($Workspace.command), CCP_CLIENT_BIN matches $Client and CCP_WORKSPACE_CONFIG matches $($Workspace.config). Keep custom entries. Your workspace-mcp.json is kept."
     }
 }
 
@@ -1104,10 +1349,7 @@ function Write-CcpCodexNotice {
 function Get-CcpStateCandidate {
     param([string]$Path)
     $separators = [char[]]@('\', '/')
-    if ($Path -match '^[A-Za-z]:[\\/]' -or $Path -match '^[\\/]{2}' -or
-        ([IO.Path]::DirectorySeparatorChar -eq '/' -and $Path.StartsWith('/'))) {
-        return @([IO.Path]::GetFullPath($Path))
-    }
+    if (Test-CcpFullPath $Path) { return @([IO.Path]::GetFullPath($Path)) }
     $location = $null
     try { $location = (Get-Location -PSProvider FileSystem -ErrorAction Stop).ProviderPath }
     catch { $location = $null }
@@ -1378,9 +1620,12 @@ function Uninstall-CcpWindows {
         }
         $mcpCommand = [string]$record.mcp_command
         $mcpClient = [string]$record.mcp_client
-        Invoke-CcpUninstallStep 'The Claude MCP entry' { Remove-CcpJsonHost (Join-Path $env:USERPROFILE '.claude.json') $mcpCommand $mcpClient }
-        Invoke-CcpUninstallStep 'The Cursor MCP entry' { Remove-CcpJsonHost (Join-Path $env:USERPROFILE '.cursor\mcp.json') $mcpCommand $mcpClient }
-        Invoke-CcpUninstallStep 'The Codex notice' { Write-CcpCodexNotice (Join-Path $env:USERPROFILE '.codex\config.toml') }
+        $workspace = Get-CcpWorkspaceOwnership $record
+        $workspaceCommand = if ($workspace) { $workspace.command } else { '' }
+        $workspaceConfig = if ($workspace) { $workspace.config } else { '' }
+        Invoke-CcpUninstallStep 'The Claude MCP entry' { Remove-CcpJsonHost (Join-Path $env:USERPROFILE '.claude.json') $mcpCommand $mcpClient $workspaceCommand $workspaceConfig }
+        Invoke-CcpUninstallStep 'The Cursor MCP entry' { Remove-CcpJsonHost (Join-Path $env:USERPROFILE '.cursor\mcp.json') $mcpCommand $mcpClient $workspaceCommand $workspaceConfig }
+        Invoke-CcpUninstallStep 'The Codex notice' { Write-CcpCodexNotice (Join-Path $env:USERPROFILE '.codex\config.toml') $workspace $mcpClient }
         $clientHash = $record.client_sha256
         $aliasHash = if ($record.alias_sha256) { $record.alias_sha256 } else { '' }
         Invoke-CcpUninstallStep 'ccp.exe' { Remove-CcpOwnedExecutable (Join-Path $bin 'ccp.exe') $aliasHash }
@@ -1407,11 +1652,14 @@ function Invoke-CcpCommand {
     param([bool]$UninstallRequested, [Collections.IDictionary]$Bound, [string]$ReleaseChannel, [string]$RequestedVersion, [string]$BinDirectory)
     try {
         if ($UninstallRequested) {
-            if ($Bound.Contains('Channel') -or $Bound.Contains('Version')) {
-                throw (Get-CcpPrerequisiteFailure '-Uninstall only accepts -InstallDir; it cannot be combined with -Channel or -Version.')
+            if ($Bound.Contains('Channel') -or $Bound.Contains('Version') -or $Bound.Contains('WorkspaceMcp')) {
+                throw (Get-CcpPrerequisiteFailure '-Uninstall only accepts -InstallDir; it cannot be combined with -Channel, -Version or -WorkspaceMcp.')
             }
             Uninstall-CcpWindows $BinDirectory
-        } else { Install-CcpWindows $ReleaseChannel $RequestedVersion $BinDirectory }
+        } else {
+            $workspace = $Bound.Contains('WorkspaceMcp') -and [bool]$Bound['WorkspaceMcp']
+            Install-CcpWindows $ReleaseChannel $RequestedVersion $BinDirectory $workspace
+        }
     } catch {
         $prerequisite = $_.Exception.Data['CcpPrerequisite']
         if ($UninstallRequested) {
@@ -1424,7 +1672,7 @@ function Invoke-CcpCommand {
 }
 
 function Install-CcpWindows {
-    param([string]$ReleaseChannel, [string]$RequestedVersion, [string]$BinDirectory)
+    param([string]$ReleaseChannel, [string]$RequestedVersion, [string]$BinDirectory, [bool]$WorkspaceRequested = $false)
     if ($env:OS -ne 'Windows_NT' -or
         ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64')) {
         throw 'This installer requires x86_64 Windows.'
@@ -1463,9 +1711,12 @@ function Install-CcpWindows {
             }
             Set-CcpUserPath $bin
             Write-Information -InformationAction Continue 'Building and validating the matching MCP bridge before replacing any commands.'
-            Invoke-CcpUpgrade $stage $bin $python
+            Invoke-CcpUpgrade $stage $bin $python $WorkspaceRequested
             Write-Information -InformationAction Continue "Installed verified Windows client and MCP bridge from $tag."
             Write-Information -InformationAction Continue 'Installation complete. Open a new terminal and restart MCP hosts. Re-run the same command to update.'
+            if ($WorkspaceRequested) {
+                Write-Information -InformationAction Continue 'Next: run ccp enroll with your enrollment link, then list the printed profile in workspace-mcp.json.'
+            }
         } finally {
             Remove-CcpPrivateStage $stage
         }
