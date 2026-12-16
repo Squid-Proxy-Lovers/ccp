@@ -179,9 +179,12 @@ export function updateSummary(status) {
   switch (status.state) {
   case 'checking': return {tone: 'info', label: 'Checking', text: 'Checking for a newer stable release.'};
   case 'installing': return {tone: 'info', label: 'Installing', text: `Installing ${latest ?? 'the update'}. ${current} keeps running meanwhile.`};
-  case 'restart_required': return {tone: 'warning', label: 'Restart required', text: `${latest ?? 'An update'} is installed. Restart the server to run it. Checks and installs resume after that.`};
+  case 'restart_required':
+    if (latest === null) return {tone: 'warning', label: 'Restart required', text: 'The server executable changed on disk. Check it on the host and restart the server.'};
+    return {tone: 'warning', label: 'Restart required', text: `${latest} is installed. Restart the server to run it. Checks and installs resume after that.`};
   case 'failed': return {tone: 'destructive', label: 'Failed', text: `The last update task failed. ${current} is still running.`};
   default:
+    if (status.error) return {tone: 'warning', label: 'Manual upgrade required', text: 'This release needs a manual upgrade.'};
     if (status.available) return {tone: 'warning', label: 'Update available', text: `${latest} is available.`};
     if (latest === null) return {tone: 'neutral', label: 'Not checked', text: 'No check has finished yet.'};
     if (current !== latest) return {tone: 'info', label: 'Ahead of stable', text: 'No newer stable release is available.'};
@@ -208,5 +211,5 @@ export function actionNotice(action, status) {
 export const MODE_DETAILS = Object.freeze({
   manual: {label: 'Manual', detail: 'Check and install from this page.'},
   automatic: {label: 'Automatic', detail: 'Checks at startup and daily, and installs stable patch releases. Install other releases here.'},
-  disabled: {label: 'Disabled', detail: 'Check only. Default, and used when this installation cannot update itself.'},
+  disabled: {label: 'Disabled', detail: 'Check only. Default mode. Check the server log if you requested another mode.'},
 });

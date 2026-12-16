@@ -22,16 +22,16 @@
   const busy = $derived(updateBusy(status));
 </script>
 
-<Card>
-  <CardHeader title="CCP server" description="The release this instance runs and the newest stable release found.">
+<Card id="update-status" tabindex="-1" aria-label="Server update status" class="outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  <CardHeader title="CCP server" description="Checks prefer stable patches in the running release series.">
     {#snippet action()}<Badge tone={summary.tone}>{summary.label}</Badge>{/snippet}
   </CardHeader>
   <CardContent class="space-y-5">
     <dl class="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-[9rem_1fr]">
       <dt class="text-muted-foreground">Running</dt>
       <dd><code class="font-mono text-[13px]">{status.current}</code></dd>
-      <dt class="text-muted-foreground">Latest stable</dt>
-      <dd>{#if status.latest}<code class="font-mono text-[13px]">{status.latest}</code>{:else}<span class="text-muted-foreground">Not checked</span>{/if}</dd>
+      <dt class="text-muted-foreground">Selected release</dt>
+      <dd>{#if status.latest}<code class="font-mono text-[13px]">{status.latest}</code>{:else}<span class="text-muted-foreground">{status.state === 'restart_required' ? 'Unknown' : 'Not checked'}</span>{/if}</dd>
       <dt class="text-muted-foreground">Mode</dt>
       <dd>{MODE_DETAILS[status.mode].label}</dd>
     </dl>
@@ -39,7 +39,7 @@
     <p class="text-sm" role="status" aria-live="polite">{summary.text}{#if busy} <span class="text-muted-foreground">Status refreshes automatically.</span>{/if}</p>
 
     {#if status.error}
-      <Alert tone="destructive" title="Server report">
+      <Alert tone={status.state === 'failed' ? 'destructive' : 'warning'} title="Server report">
         <p class="font-mono text-xs break-words whitespace-pre-wrap">{status.error}</p>
       </Alert>
     {/if}

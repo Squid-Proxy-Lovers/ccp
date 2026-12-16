@@ -296,7 +296,7 @@ export class App {
     const generation = this.generation, session = this.session;
     let metadataError: unknown;
     try {
-      if (this.view === 'workspaces' && this.#reloads.has(this)) await this.verify();
+      if (this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
       else if (this.view === 'workspaces' || !this.workspace) await this.loadWorkspaces(this.workspacesAfter);
       else await this.inspectWorkspace();
     } catch (error) { metadataError = error; }

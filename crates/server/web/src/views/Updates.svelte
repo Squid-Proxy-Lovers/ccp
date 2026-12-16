@@ -2,7 +2,7 @@
   // Instance-only server updates. Reads status on open, polls only while the
   // server reports checking or installing, and sends a check or install only
   // on an explicit click. Install asks first and is never resent.
-  import {onMount} from 'svelte';
+  import {onMount, tick} from 'svelte';
   import {KeyRound, RefreshCw} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Alert from '../lib/ui/Alert.svelte';
@@ -50,6 +50,14 @@
     return () => clearTimeout(timer);
   });
 
+  async function restoreFocus(action: () => Promise<void>): Promise<void> {
+    await action();
+    await tick();
+    app.effect(() => {
+      if (document.activeElement === document.body) document.getElementById('update-status')?.focus();
+    });
+  }
+
   async function act(action: UpdateAction): Promise<void> {
     const outcome = await runUpdateAction({
       confirm: options => app.confirmAction(options),
@@ -84,7 +92,7 @@
     {#if failed}
       <Alert tone="destructive" title="Update status unavailable" live>
         {#snippet action()}
-          <Button size="sm" variant="outline" busy={app.working('updates-load')} onclick={() => app.run(load, 'updates-load')}><RefreshCw /> Try again</Button>
+          <Button size="sm" variant="outline" busy={app.working('updates-load')} onclick={() => app.run(() => restoreFocus(load), 'updates-load')}><RefreshCw /> Try again</Button>
         {/snippet}
         <p>{failed}</p>
       </Alert>
@@ -92,7 +100,7 @@
     {#if status}
       <div class="grid items-start gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <StatusCard {status} {unconfirmed} oncheck={() => app.run(() => act('check'), 'updates-check')}
-          oninstall={() => app.run(() => act('install'), 'updates-install')} />
+          oninstall={() => app.run(() => restoreFocus(() => act('install')), 'updates-install')} />
         <ModeCard mode={status.mode} />
       </div>
     {:else if !failed}

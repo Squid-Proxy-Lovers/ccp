@@ -377,3 +377,21 @@ test('Updates view: a read finishing after a workspace switch has no effects', a
   assert.equal(view.status.latest, null);
   assert.equal(view.settle(), null);
 });
+
+test('refreshing the instance update view does not inspect a selected workspace', async t => {
+  const {app, requests} = updatesHarness(t, []);
+  app.workspace = {id:'w', name:'W', archived:false};
+  app.view = 'updates';
+  let refreshes = 0;
+  app.registerReload(async () => { refreshes += 1; });
+  await app.refreshView();
+  assert.equal(refreshes, 1);
+  assert.deepEqual(requests, []);
+});
+
+test('upgrade guidance distinguishes incompatible versions and external replacements', () => {
+  const manual = status({latest:'0.3.0', error:'Manual upgrade required.'});
+  assert.equal(updateSummary(manual).label, 'Manual upgrade required');
+  assert.equal(canInstall(manual), false);
+  assert.match(updateSummary(status({state:'restart_required'})).text, /changed on disk/);
+});
