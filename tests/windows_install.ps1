@@ -595,8 +595,9 @@ function Test-CcpUninstall {
         Confirm-TestCondition ((Get-Content -Encoding UTF8 -LiteralPath (Join-Path $f.bin 'ccp-client.exe') -Raw) -eq 'replaced by the user') 'A changed client was removed.'
 
         # A generation is removed only when its recorded identity still matches.
+        # Remove-Item needs -Force for the hidden fixture markers on Unix.
         $scenarios = [ordered]@{
-            'missing marker' = { param($Fixture) Remove-Item -LiteralPath (Join-Path $Fixture.generation '.ccp-generation.json') }
+            'missing marker' = { param($Fixture) Remove-Item -Force -LiteralPath (Join-Path $Fixture.generation '.ccp-generation.json') }
             'changed marker' = { param($Fixture) [IO.File]::WriteAllText((Join-Path $Fixture.generation '.ccp-generation.json'), '{}') }
             'changed creation time' = {
                 param($Fixture)
@@ -632,7 +633,7 @@ function Test-CcpUninstall {
         foreach ($case in @('missing', 'malformed', 'bad hash')) {
             $f = Initialize-TestUninstall $Root ('uninstall-record-' + $case.Replace(' ', '-'))
             $recordPath = Join-Path $f.bin '.ccp-install.json'
-            if ($case -eq 'missing') { Remove-Item -LiteralPath $recordPath }
+            if ($case -eq 'missing') { Remove-Item -Force -LiteralPath $recordPath }
             elseif ($case -eq 'malformed') { [IO.File]::WriteAllText($recordPath, '{not json') }
             else { [IO.File]::WriteAllText($recordPath, '{"format":1,"client_sha256":"zz","alias_sha256":null}') }
             Write-TestMcpHost (Join-Path $f.profile '.claude.json') $f.command $f.client
@@ -795,7 +796,7 @@ function Test-CcpUninstall {
         Set-Item Function:Read-CcpInstallRecord {
             param([string]$BinDirectory)
             $script:RereadCalls++
-            if ($script:RereadCalls -eq 2) { Remove-Item -LiteralPath (Join-Path $script:RereadFixture.bin '.ccp-install.json') }
+            if ($script:RereadCalls -eq 2) { Remove-Item -Force -LiteralPath (Join-Path $script:RereadFixture.bin '.ccp-install.json') }
             & $script:RealRecordReader $BinDirectory
         }
         try {
@@ -816,7 +817,7 @@ function Test-CcpUninstall {
                 & $script:RealStageRemover $Path
                 return
             }
-            Remove-Item -LiteralPath (Join-Path $Path '.ccp-generation.json')
+            Remove-Item -Force -LiteralPath (Join-Path $Path '.ccp-generation.json')
             throw 'Fixture interrupted deletion.'
         }
         try {
@@ -964,7 +965,10 @@ command = "custom"
         $request = @{ requested = $true; previous_command = ''; previous_config = ''; command = 'new'; config = $profileFile }
         Confirm-TestCondition (-not (Set-CcpCodexConfig $codexPath 'new' 'client' '' '' $request)) 'Custom Codex server claimed.'
         Confirm-TestCondition ([IO.File]::ReadAllText($codexPath) -ceq $custom) 'Quoted Codex keys were overwritten.'
-        $notice = Write-CcpCodexNotice $codexPath $request 'client' 3>&1 | Out-String
+        # Out-String in Windows PowerShell wraps long paths at the host width.
+        # Inspect the warning records before console formatting.
+        $warnings = @(Write-CcpCodexNotice $codexPath $request 'client' 3>&1)
+        $notice = ($warnings | ForEach-Object { "$_" }) -join "`n"
         Confirm-TestCondition ($notice.Contains('only if command matches new') -and $notice.Contains($profileFile)) 'Custom Codex entry received an unconditional removal notice.'
         [IO.File]::WriteAllText($codexPath, $original)
         foreach ($badList in @('{}', '[{}]', '[{"name":"ccp"},{"name":"ccp"}]')) {
