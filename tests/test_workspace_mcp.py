@@ -379,7 +379,7 @@ class WorkspaceContentTests(unittest.IsolatedAsyncioTestCase):
                     encoded = json.dumps(schemas[name])
                     self.assertIn('"minimum": 1', encoded, name)
                     self.assertIn(f'"maximum": {maximum}', encoded, name)
-                    for bad in [0, maximum + 1, -1]:
+                    for bad in [0, maximum + 1, -1, True, "PRIVATE_BODY"]:
                         call = {"profile": "office", **arguments}
                         if query is None:
                             call["limit"] = bad
@@ -387,6 +387,11 @@ class WorkspaceContentTests(unittest.IsolatedAsyncioTestCase):
                             call["query"] = {**query, "limit": bad}
                         result = await client.call_tool(name, call, raise_on_error=False)
                         self.assertTrue(result.is_error, (name, bad))
+                        text = "".join(
+                            item.text for item in result.content if hasattr(item, "text")
+                        )
+                        self.assertIn(f"limit must be between 1 and {maximum}", text, name)
+                        self.assertNotIn("PRIVATE_BODY", text)
             runtime.process.run.assert_not_awaited()
             tools = WorkspaceTools(runtime)
             with self.assertRaisesRegex(ToolError, "limit must be between 1 and 500"):

@@ -17,6 +17,7 @@ from .workspace_values import canonical_uuid, object_result
 
 # The server accepts content and status pages of 1 to 32 items.
 PAGE_LIMIT_MAX = 32
+WORKSPACE_PAGE_LIMIT_MAX = 500
 PageLimit = Annotated[
     int, Field(ge=1, le=PAGE_LIMIT_MAX, description="Page size, between 1 and 32.")
 ]
@@ -47,9 +48,13 @@ def revision(value: int) -> None:
         raise ToolError("content revisions must be positive signed 64-bit integers")
 
 
+def validate_limit(limit: object, maximum: int) -> None:
+    if type(limit) is not int or not 1 <= limit <= maximum:
+        raise ToolError(f"limit must be between 1 and {maximum}")
+
+
 def page(after: str | None, limit: int) -> tuple[str, ...]:
-    if type(limit) is not int or not 1 <= limit <= PAGE_LIMIT_MAX:
-        raise ToolError(f"limit must be between 1 and {PAGE_LIMIT_MAX}")
+    validate_limit(limit, PAGE_LIMIT_MAX)
     if after is not None:
         canonical_uuid(after)
     return ("--limit", str(limit), *(("--after", after) if after is not None else ()))
