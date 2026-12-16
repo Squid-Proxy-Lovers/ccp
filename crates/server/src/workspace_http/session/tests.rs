@@ -237,12 +237,13 @@ async fn busy_slots_queue_a_connection_until_one_frees() {
     roots
         .add(CertificateDer::from_pem_slice(fixture.ca.as_bytes()).unwrap())
         .unwrap();
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
     let mut client = TlsConnector::from(Arc::new(config))
         .connect(ServerName::try_from("localhost").unwrap(), b)
         .await
