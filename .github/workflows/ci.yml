@@ -408,9 +408,7 @@ jobs:
     strategy:
       matrix:
         include:
-          # Linux release binaries are fully static musl builds so they run on
-          # any glibc (or musl) distribution, independent of the runner image.
-          # Each architecture builds natively so the binaries can be executed.
+          # Build natively so each runner can test the packaged binaries.
           - target: x86_64-unknown-linux-musl
             os: ubuntu-latest
             platform: linux-x86_64
@@ -458,27 +456,32 @@ jobs:
           mkdir -p dist
           cp target/${{ matrix.target }}/release/server dist/ccp-server-${{ matrix.platform }}
           cp target/${{ matrix.target }}/release/client dist/ccp-client-${{ matrix.platform }}
-      - name: Verify Linux binaries are static and runnable
+      - name: Check Linux binaries for dynamic dependencies
+        if: startsWith(matrix.platform, 'linux-')
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: python3 scripts/check-static-linux.py "dist/ccp-server-$PLATFORM" "dist/ccp-client-$PLATFORM"
+      - name: Test packaged binaries, TLS and persistence on Ubuntu 22.04
         if: startsWith(matrix.platform, 'linux-')
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          status=0
-          for bin in "dist/ccp-server-$PLATFORM" "dist/ccp-client-$PLATFORM"; do
-            # A static binary has no program interpreter, no shared-library
-            # dependencies, and no versioned glibc symbol requirements.
-            if readelf --program-headers --wide "$bin" | grep -q 'INTERP'; then
-              echo "::error::$bin requests a dynamic loader"; status=1
-            fi
-            if readelf --dynamic --wide "$bin" | grep -q '(NEEDED)'; then
-              echo "::error::$bin links shared libraries:"; readelf --dynamic --wide "$bin" | grep '(NEEDED)'; status=1
-            fi
-            if readelf --dyn-syms --version-info --wide "$bin" | grep -q 'GLIBC_'; then
-              echo "::error::$bin requires versioned glibc symbols"; status=1
-            fi
-            "$bin" --help > /dev/null || { echo "::error::$bin failed to run"; status=1; }
-          done
-          exit "$status"
+          # Pin the multi-architecture index so both native runners use Jammy.
+          docker build -t ccp-jammy - <<'EOF'
+          FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+          RUN apt-get update && apt-get install -y --no-install-recommends python3
+          EOF
+          docker run --rm --network none --env PLATFORM \
+            --mount "type=bind,source=$PWD/dist,target=/dist,readonly" \
+            --mount "type=bind,source=$PWD/tests/dependency_compat.py,target=/compat.py,readonly" \
+            ccp-jammy bash -euc '
+              test "linux-$(uname -m)" = "$PLATFORM"
+              server="/dist/ccp-server-$PLATFORM"
+              client="/dist/ccp-client-$PLATFORM"
+              "$server" --help
+              "$client" --help
+              python3 /compat.py --server "$server" --client "$client"
+            '
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ matrix.platform }}

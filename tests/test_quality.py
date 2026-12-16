@@ -225,6 +225,45 @@ expect_success failure bash -c 'exit 7'
         subprocess.run([shutil.which("bash"), "-c", program], check=True, capture_output=True)  # noqa: S603
 
 
+class StaticLinuxTests(unittest.TestCase):
+    header = "Program Headers:\n  LOAD  0x000000 0x400000 0x400000 0x001000 0x001000 R E 0x1000\n"
+
+    def setUp(self):
+        self.checker = load_script("check-static-linux.py")
+
+    def inspect(self, output, status=0, stderr=""):
+        result = subprocess.CompletedProcess(["readelf"], status, output, stderr)
+        with patch.object(subprocess, "run", return_value=result) as run:
+            self.checker.check_binary("dist/ccp-client-linux-x86_64")
+        return run.call_args
+
+    def test_static_binary_passes_full_inspection(self):
+        args, options = self.inspect(self.header + "There is no dynamic section in this file.")
+        self.assertEqual(
+            args[0],
+            ["readelf", "-W", "-l", "-d", "--dyn-syms", "-V", "--", "dist/ccp-client-linux-x86_64"],
+        )
+        self.assertEqual(options["env"]["LC_ALL"], "C")
+
+    def test_dynamic_dependencies_are_rejected_individually(self):
+        for marker in ("INTERP", "(NEEDED)", "GLIBC_2.38"):
+            with self.subTest(marker=marker), self.assertRaisesRegex(SystemExit, "unexpected"):
+                self.inspect(self.header + marker)
+
+    def test_readelf_failures_and_warnings_block_packaging(self):
+        with (
+            patch.object(subprocess, "run", side_effect=FileNotFoundError("readelf")),
+            self.assertRaisesRegex(SystemExit, "cannot run readelf"),
+        ):
+            self.checker.check_binary("dist/ccp-server-linux-aarch64")
+        with self.assertRaisesRegex(SystemExit, "exit status 1"):
+            self.inspect(self.header, status=1)
+        with self.assertRaisesRegex(SystemExit, "Warning: truncated"):
+            self.inspect(self.header, stderr="Warning: truncated")
+        with self.assertRaisesRegex(SystemExit, "no loadable segments"):
+            self.inspect("")
+
+
 class CompatSummaryTests(unittest.TestCase):
     """tests/dependency_compat.py's printed claim, without real binaries."""
 
