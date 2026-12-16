@@ -43,6 +43,11 @@
   prints valid JSON for manual setup. It backs up Claude and Cursor configs,
   checks for concurrent edits before replacing them atomically and reports
   skipped files. Close both apps first to avoid a simultaneous save.
+- Linux release binaries (`ccp-client-linux-*` and `ccp-server-linux-*`) are
+  now fully static musl builds, so they no longer require GLIBC_2.38 and run on
+  Ubuntu 22.04, default WSL, and other older or non-glibc distributions. Asset
+  names are unchanged. CI rejects a Linux release binary that needs a dynamic
+  loader, shared libraries, or versioned glibc symbols.
 
 ## [0.2.0] - 2026-11-12
 

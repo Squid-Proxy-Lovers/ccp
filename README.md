@@ -62,6 +62,14 @@ See the [MCP guide](mcp/README.md) for agent setup and the
 [server deployment guide](docs/server.md#deployment) for Docker, source builds,
 and remote enrollment.
 
+### Linux binaries
+
+The 0.2.0 Linux binaries require glibc 2.38 or newer. On Ubuntu 22.04,
+use a release or nightly built with static musl, or build from source.
+Static musl binaries resolve hostnames through DNS and `/etc/hosts`. If
+your network relies on glibc Name Service Switch (NSS) modules, use
+`--from-source` on a glibc system.
+
 ### Windows client
 
 On x86_64 Windows, use PowerShell 5.1 or newer with Python 3.10+ (`python` on
