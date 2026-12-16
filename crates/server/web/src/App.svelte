@@ -15,6 +15,7 @@
   import Guidance from './views/Guidance.svelte';
   import Settings from './views/Settings.svelte';
   import Workspaces from './views/Workspaces.svelte';
+  import Updates from './views/Updates.svelte';
   import NoWorkspace from './views/NoWorkspace.svelte';
   import DeletionTracker from './views/DeletionTracker.svelte';
   import {app} from './lib/app.svelte';
@@ -80,6 +81,7 @@
         {#key `${app.workspace?.id ?? ''}:${app.view}:${app.refreshTick}`}
           {#if app.view === 'workspaces'}<Workspaces />
           {:else if app.view === 'global-guidance'}<Guidance global />
+          {:else if app.view === 'updates'}<Updates />
           {:else if !app.workspace}<NoWorkspace />
           {:else if app.view === 'overview'}<Overview />
           {:else if app.view === 'context'}<Context />

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `ccp update` and `ccp-server update` verify and install newer stable
+  standalone binaries on Linux and macOS. Use `--check` to check only.
+  Start a native session named `update` with `ccp-server -- update`.
+- Instance admins can check for server updates in the panel. Operators can
+  enable confirmed installs or automatic patch updates with
+  [`CCP_SERVER_UPDATES`](docs/install.md#server-updates-in-the-admin-panel).
+  Restart the server to load the new binary.
+
 ## [0.2.1] - 2026-12-16
 
 ### Added

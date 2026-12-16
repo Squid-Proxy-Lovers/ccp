@@ -59,6 +59,7 @@ async fn one_deadline_covers_outer_tls_upgrade_and_inner_http_without_renewing()
         identity,
         database: directory.join("ccp.sqlite3"),
         browser_sessions: browser::Sessions::new().unwrap(),
+        updates: updates::Updates::new(),
         setup: None,
         mtls_port: 8444,
     });
@@ -182,6 +183,7 @@ fn fixture(name: &str) -> Fixture {
         identity,
         database: directory.join("ccp.sqlite3"),
         browser_sessions: browser::Sessions::new().unwrap(),
+        updates: updates::Updates::new(),
         setup: None,
         mtls_port: 8444,
     });

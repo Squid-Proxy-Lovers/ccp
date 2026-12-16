@@ -12,6 +12,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 
 const SERVER_INPUT_FORMATS: &str = r#"Input formats:
   server <session-name>
+  server -- <session-name>   (a native session named like a command, such as up or update)
+  server update [--check]
   server issue-token <session> <read|read_write|admin> [--ttl <seconds>]
   server health <session>
   server up --data-dir <DIR> [--name <DNS_OR_IP>] [--https-listen <ADDR>] [--mtls-listen <ADDR>]
@@ -53,6 +55,17 @@ enum Command {
     WorkspaceTlsRenew(WorkspaceTlsRenewArgs),
     ResetInstanceKey(ResetInstanceArgs),
     ResetOwnerKey(ResetOwnerArgs),
+    /// Install the latest CCP server release.
+    ///
+    /// To start a native session named update instead, run: server -- update
+    Update(UpdateArgs),
+}
+
+#[derive(Args)]
+struct UpdateArgs {
+    /// Report whether a newer release is available without installing it.
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Args)]
@@ -270,6 +283,9 @@ async fn execute_command(command: Command) -> anyhow::Result<()> {
             server::foundation::LocalKeyTarget::WorkspaceOwner(args.workspace),
             args.ttl_seconds,
         )?),
+        Command::Update(args) => {
+            ccp_update::run_cli(ccp_update::Component::Server, args.check).await
+        }
     }
 }
 
@@ -435,5 +451,49 @@ mod up_cli_tests {
                 .command,
             Some(Command::WorkspaceServe(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod update_cli_tests {
+    use super::*;
+    #[test]
+    fn update_installs_by_default_and_check_only_reports() {
+        let Some(Command::Update(args)) =
+            Cli::try_parse_from(["server", "update"]).unwrap().command
+        else {
+            panic!("expected update")
+        };
+        assert!(!args.check);
+        let Some(Command::Update(args)) = Cli::try_parse_from(["server", "update", "--check"])
+            .unwrap()
+            .command
+        else {
+            panic!("expected update --check")
+        };
+        assert!(args.check);
+    }
+    #[test]
+    fn update_takes_no_session_or_data_directory() {
+        for extra in [&["my-session"][..], &["--data-dir", "test-data"]] {
+            let error = Cli::try_parse_from(["server", "update"].iter().chain(extra))
+                .err()
+                .unwrap();
+            assert_eq!(error.kind(), clap::error::ErrorKind::UnknownArgument);
+        }
+    }
+    #[test]
+    fn explicit_terminator_keeps_native_session_named_update_accessible() {
+        let cli = Cli::try_parse_from(["server", "--", "update"]).unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.session_name.as_deref(), Some("update"));
+        let cli = Cli::try_parse_from(["server", "updates"]).unwrap();
+        assert!(cli.command.is_none());
+        assert_eq!(cli.session_name.as_deref(), Some("updates"));
+    }
+    #[test]
+    fn input_formats_document_update_and_the_session_escape() {
+        assert!(SERVER_INPUT_FORMATS.contains("server update [--check]"));
+        assert!(SERVER_INPUT_FORMATS.contains("server -- <session-name>"));
     }
 }

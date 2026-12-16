@@ -269,3 +269,53 @@ async fn invalid_creation_names_refuse_input_without_invalidating_browser_sessio
     assert_eq!(count, 1);
     assert_eq!(responses, vec![400; 8]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_updates_require_an_instance_session_and_post_proof() {
+    let f = Fixture::new().await;
+    let path = "/api/v1/admin/updates";
+    let public = f.public_client();
+    let (owner, scoped) = login(&f, f.setup.owner_key.secret(), None).await;
+    let (cookie, session) = login(&f, f.setup.instance_key.secret(), None).await;
+    let csrf = session["csrf_token"].as_str().unwrap();
+    let get = || public.get(f.url(path));
+    json_reply(get().send().await.unwrap(), 401).await;
+    json_reply(get().header("cookie", &owner).send().await.unwrap(), 403).await;
+    let result = json_reply(get().header("cookie", &cookie).send().await.unwrap(), 200).await;
+    assert_eq!(result["data"]["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(result["data"]["state"], "idle");
+    assert_eq!(result["data"]["mode"], "disabled");
+    assert!(result["data"]["latest"].is_null());
+    assert_eq!(result["data"]["available"], false);
+    let check = json!({"action":"check"});
+    post(
+        &f,
+        &owner,
+        scoped["csrf_token"].as_str().unwrap(),
+        path,
+        &check,
+        403,
+    )
+    .await;
+    post(&f, &cookie, "wrong", path, &check, 403).await;
+    post(
+        &f,
+        &cookie,
+        csrf,
+        path,
+        &json!({"action":"install","version":"0.2.3"}),
+        403,
+    )
+    .await;
+    post(
+        &f,
+        &cookie,
+        csrf,
+        path,
+        &json!({"action":"check","url":"https://example.invalid"}),
+        400,
+    )
+    .await;
+    post(&f, &cookie, csrf, path, &json!({"action":"install"}), 400).await;
+    f.finish().await;
+}

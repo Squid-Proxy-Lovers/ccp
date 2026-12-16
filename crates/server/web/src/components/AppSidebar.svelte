@@ -1,6 +1,6 @@
 <script lang="ts">
   import {LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
-    ChevronsUpDown, Check, LogOut, ChevronLeft, ChevronRight, Archive, Copy} from '@lucide/svelte';
+    ChevronsUpDown, Check, LogOut, ChevronLeft, ChevronRight, Archive, Copy, CircleArrowUp} from '@lucide/svelte';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
   import Logo from './Logo.svelte';
@@ -105,6 +105,12 @@
         class={navItem}>
         <Globe /> Global guidance
       </button>
+      {#if app.instanceScope}
+        <button type="button" aria-current={app.view === 'updates' ? 'page' : undefined} onclick={() => go('updates')}
+          class={navItem}>
+          <CircleArrowUp /> Server updates
+        </button>
+      {/if}
     </div>
   </nav>
 

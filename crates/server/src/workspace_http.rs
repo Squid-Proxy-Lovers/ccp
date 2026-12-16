@@ -19,6 +19,7 @@ mod retention_worker;
 mod session;
 mod setup;
 mod up;
+mod updates;
 pub use up::UpConfig;
 mod team;
 mod tunnel;
@@ -76,6 +77,7 @@ struct State {
     identity: InstanceTls,
     database: PathBuf,
     browser_sessions: browser::Sessions,
+    updates: updates::Updates,
     setup: Option<crate::setup_code::SetupCode>,
     mtls_port: u16,
 }
@@ -123,6 +125,7 @@ impl WorkspaceServer {
             identity,
             database: lease.directory().join("ccp.sqlite3"),
             browser_sessions,
+            updates: updates::Updates::new(),
             setup: None,
             mtls_port: mtls.local_addr()?.port(),
         });
@@ -168,9 +171,12 @@ impl WorkspaceServer {
             self.cleanup_budget.clone(),
         ));
         let mut report = Report::default();
+        let updater = self.state.updates.run();
+        tokio::pin!(updater);
         let outcome = loop {
             let accepting = session::can_accept(tasks.len(), slots);
             tokio::select! {
+                result = &mut updater => break result,
                 result = &mut shutdown => break result,
                 result = self.https.accept(), if accepting => {
                     let (socket, _) = result.context("HTTPS accept failed")?;

@@ -2804,3 +2804,11 @@ import './workspace_panel_wiring.mjs';
 import './helpers/accessLink.mjs';
 import './helpers/accessSettlement.mjs';
 import './helpers/retainedLink.mjs';
+import './server_updates_panel.mjs';
+
+test('a build ahead of stable does not claim to be the published release', async () => {
+  const {updateSummary} = await import('../crates/server/web/src/lib/serverUpdates.js');
+  const summary = updateSummary({current: '0.2.1', latest: '0.2.0', state: 'idle', available: false});
+  assert.equal(summary.label, 'Ahead of stable');
+  assert.equal(summary.text, 'No newer stable release is available.');
+});

@@ -85,6 +85,21 @@ ambiguous; unrelated host cookies are ignored. Duplicate relevant cookies or
 security headers are rejected. Public enrollment and registered-client mTLS
 contracts stay separate.
 
+## Check server updates
+
+Only a current instance-scoped browser session can use
+`/api/v1/admin/updates`. GET reads in-memory status without contacting GitHub.
+POST with the session proof and `{"action":"check"}` starts a stable release
+check. To install a release shown as available, POST the exact displayed
+version, for example `{"action":"install","version":"0.2.3"}`. The host must
+[enable installation](install.md#server-updates-in-the-admin-panel).
+
+Both methods return `current`, `latest` (nullable), `available`, `mode`, `state`
+and a nullable `error` in the normal API response. Read status while the state
+is `checking` or `installing`. A successful POST acknowledges a queued request.
+The final state is `idle`, `failed` or `restart_required`. A conflicting request
+returns HTTP 409. After an uncertain response, read status before acting again.
+
 ## Expiry, replacement and logout
 
 Browser sessions have an absolute eight-hour engineering default, checked against

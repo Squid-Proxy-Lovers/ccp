@@ -3,12 +3,14 @@
   import Button from '../lib/ui/Button.svelte';
   import Appearance from './Appearance.svelte';
   import {app} from '../lib/app.svelte';
+  import {isInstanceView} from '../lib/instanceViews.js';
   let {onmenu, onrefresh}: {onmenu: () => void; onrefresh: () => void} = $props();
   const labels: Record<string, string> = {
     overview: 'Overview', context: 'Context', access: 'Clients & access', reported: 'Reported work',
     guidance: 'Guidance', settings: 'Settings', 'global-guidance': 'Global guidance', workspaces: 'Workspaces',
+    updates: 'Server updates',
   };
-  const scoped = $derived(app.workspace && app.view !== 'global-guidance' && app.view !== 'workspaces');
+  const scoped = $derived(app.workspace && !isInstanceView(app.view));
 </script>
 <header class="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70">
   <Button variant="ghost" size="icon-sm" class="lg:hidden" aria-label="Open navigation" onclick={onmenu}><PanelLeft /></Button>

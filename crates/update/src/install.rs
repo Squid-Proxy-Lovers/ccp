@@ -1,0 +1,175 @@
+// Cephalopod Coordination Protocol
+// Copyright (C) 2026 Squid Proxy Lovers
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use super::Component;
+#[cfg(unix)]
+use anyhow::Context;
+use anyhow::{Result, ensure};
+use std::{fs, path::PathBuf};
+
+/// Capture the executable identity at startup, before waiting for a scheduled check.
+#[derive(Clone)]
+pub struct Target {
+    component: Component,
+    #[cfg(unix)]
+    path: PathBuf,
+    #[cfg(unix)]
+    identity: Identity,
+}
+
+#[cfg(unix)]
+#[derive(Clone, PartialEq)]
+struct Identity {
+    device: u64,
+    inode: u64,
+    modified: std::time::SystemTime,
+    mode: u32,
+    owner: u32,
+    group: u32,
+}
+
+#[cfg(unix)]
+fn identity(metadata: fs::Metadata) -> Result<Identity> {
+    use std::os::unix::fs::MetadataExt;
+    ensure!(
+        metadata.is_file() && metadata.nlink() == 1 && metadata.mode() & 0o6022 == 0,
+        "expected a regular, single-link executable without special privileges or shared write access"
+    );
+    Ok(Identity {
+        device: metadata.dev(),
+        inode: metadata.ino(),
+        modified: metadata.modified()?,
+        mode: metadata.mode() & 0o777,
+        owner: metadata.uid(),
+        group: metadata.gid(),
+    })
+}
+
+impl Target {
+    pub fn current(component: Component) -> Result<Self> {
+        Self::capture(component, fs::canonicalize(std::env::current_exe()?)?)
+    }
+
+    fn capture(component: Component, path: PathBuf) -> Result<Self> {
+        ensure!(
+            path.file_name().and_then(|n| n.to_str()) == Some(component.name()),
+            "self-update requires a standalone {} install on Linux or macOS; use the original installer or manager",
+            component.name()
+        );
+        ensure!(
+            !path.with_file_name("ccp-nightly.json").try_exists()?,
+            "nightly install detected; use the nightly installer"
+        );
+        #[cfg(unix)]
+        let identity = identity(fs::symlink_metadata(&path)?)?;
+        let target = Self {
+            component,
+            #[cfg(unix)]
+            path,
+            #[cfg(unix)]
+            identity,
+        };
+        target.asset_name()?;
+        Ok(target)
+    }
+
+    pub(super) fn asset_name(&self) -> Result<String> {
+        let os = match std::env::consts::OS {
+            "linux" => "linux",
+            "macos" => "darwin",
+            _ => anyhow::bail!("unsupported update operating system"),
+        };
+        let arch = std::env::consts::ARCH;
+        ensure!(
+            matches!(arch, "aarch64" | "x86_64"),
+            "unsupported update architecture"
+        );
+        Ok(format!("{}-{os}-{arch}", self.component.name()))
+    }
+
+    #[cfg(unix)]
+    pub(super) fn replace(&self, bytes: &[u8]) -> Result<()> {
+        use std::{
+            io::Write,
+            os::unix::fs::{MetadataExt, PermissionsExt},
+        };
+        let dir = self.path.parent().context("missing binary directory")?;
+        let mut staged = tempfile::NamedTempFile::new_in(dir)
+            .context("cannot stage update beside executable; check directory permissions")?;
+        let meta = staged.as_file().metadata()?;
+        ensure!(
+            meta.uid() == self.identity.owner && meta.gid() == self.identity.group,
+            "update would change executable ownership"
+        );
+        staged.write_all(bytes)?;
+        staged
+            .as_file()
+            .set_permissions(fs::Permissions::from_mode(self.identity.mode))?;
+        staged.as_file().sync_all()?;
+        let staged = staged.into_temp_path();
+        let original = fs::File::open(&self.path)?;
+        original
+            .try_lock()
+            .context("another update is in progress")?;
+        ensure!(
+            identity(original.metadata()?)? == self.identity
+                && identity(fs::symlink_metadata(&self.path)?)? == self.identity,
+            "executable changed since launch; restart and check again"
+        );
+        staged
+            .persist(&self.path)
+            .context("could not replace executable")?;
+        Ok(())
+    }
+
+    #[cfg(not(unix))]
+    pub(super) fn replace(&self, _bytes: &[u8]) -> Result<()> {
+        anyhow::bail!("self-update requires Linux or macOS")
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[test]
+    fn preserves_alias_and_permissions_and_refuses_stale_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ccp-client");
+        let alias = dir.path().join("ccp");
+        fs::write(&path, b"original").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o751)).unwrap();
+        symlink("ccp-client", &alias).unwrap();
+        let target = Target::capture(Component::Client, fs::canonicalize(&alias).unwrap()).unwrap();
+        let lock = fs::File::open(&path).unwrap();
+        lock.try_lock().unwrap();
+        assert!(target.replace(b"busy").is_err());
+        drop(lock);
+        assert_eq!(fs::read(&alias).unwrap(), b"original");
+        target.replace(b"new").unwrap();
+        assert!(alias.is_symlink());
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o751
+        );
+        assert!(target.replace(b"stale").is_err());
+        assert_eq!(fs::read(&alias).unwrap(), b"new");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+    }
+
+    #[test]
+    fn rejects_unmanaged_names_multiple_links_and_nightly() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ccp-server");
+        fs::write(&path, b"original").unwrap();
+        assert!(Target::capture(Component::Client, path.clone()).is_err());
+        let other = dir.path().join("server");
+        fs::hard_link(&path, &other).unwrap();
+        assert!(Target::capture(Component::Server, path.clone()).is_err());
+        fs::remove_file(other).unwrap();
+        fs::write(dir.path().join("ccp-nightly.json"), b"{}").unwrap();
+        assert!(Target::capture(Component::Server, path).is_err());
+    }
+}
