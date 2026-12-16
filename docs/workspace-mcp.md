@@ -435,7 +435,11 @@ The bridge runs at most eight Rust children, waits at most two seconds for a
 process slot, and gives each child 60 seconds. Only the fixed entry-snapshot
 command gets 4 MiB of stdout, preserving escaped text and append contributions;
 all other commands retain 1 MiB. There is no tool argument to raise these limits.
-Selection operations using one handle/alias serialize. A content read captures
+Selection operations using one handle/alias serialize. Guidance, content and
+status reads sharing one profile overlap their server requests; writes on it
+still run one at a time (see the
+[workspace client profile storage notes](workspace-client.md#profile-storage-and-recovery-limits)).
+A content read captures
 the default and then reads that explicit target; a subsequent selection change
 does not retarget an in-flight read. Timeout, cancellation or excess output kills and
 reaps the child. CLI stderr and malformed output are not echoed through MCP;

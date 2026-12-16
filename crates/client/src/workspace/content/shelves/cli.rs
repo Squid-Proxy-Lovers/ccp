@@ -25,7 +25,7 @@ pub(crate) enum Command {
 }
 
 pub(crate) async fn run(path: &Path, command: Command) -> anyhow::Result<()> {
-    let mut profile = WorkspaceProfile::open(path)?;
+    let mut profile = ReadOnlyProfile::open(path)?;
     match command {
         Command::ShelfState {
             workspace_id,

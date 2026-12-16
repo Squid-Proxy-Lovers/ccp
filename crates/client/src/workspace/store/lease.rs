@@ -9,8 +9,8 @@ use std::{
 
 /// Overrides how long an opener waits for another holder to release the lease.
 const LEASE_WAIT_ENV: &str = "CCP_WORKSPACE_LEASE_WAIT_MS";
-// A holder keeps the lease across its network round trip, so concurrent calls
-// sharing one profile queue behind each other. Wait long enough for several
+// Writers can hold the lease across their network round trips, so callers
+// sharing one profile queue behind them. Wait long enough for several
 // bounded requests to finish, yet below the MCP bridge's 60s child timeout.
 const DEFAULT_LEASE_WAIT: Duration = Duration::from_secs(30);
 const MAX_LEASE_WAIT_MS: u64 = 600_000;
@@ -48,10 +48,21 @@ fn exclusive_connection_within(
     // Validate without CREATE or an application write transaction. Read-write
     // access lets SQLite recover a crash-left hot journal before the first read.
     // Retire this connection completely before competing for EXCLUSIVE use.
-    {
+    loop {
         let validation = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        validation.busy_timeout(deadline.saturating_duration_since(Instant::now()))?;
-        validate(&validation)?;
+        // SQLite restarts its busy timeout for every statement. Retry the
+        // whole validation against the same deadline as exclusive acquisition.
+        validation.busy_timeout(Duration::ZERO)?;
+        let Err(error) = validate(&validation) else {
+            break;
+        };
+        if Instant::now() >= deadline
+            || !error.downcast_ref::<rusqlite::Error>().is_some_and(is_busy)
+        {
+            return Err(error);
+        }
+        drop(validation);
+        wait_to_retry(deadline);
     }
     let connection = acquire(path, deadline).context(busy_message)?;
     connection.busy_timeout(Duration::from_secs(2))?;
@@ -77,15 +88,24 @@ fn lease_wait(value: Option<&OsStr>) -> anyhow::Result<Duration> {
     Ok(Duration::from_millis(millis))
 }
 
+fn is_busy(error: &rusqlite::Error) -> bool {
+    matches!(
+        error.sqlite_error_code(),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
+fn wait_to_retry(deadline: Instant) {
+    std::thread::sleep(
+        Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
+    );
+}
+
 fn acquire(path: &Path, deadline: Instant) -> rusqlite::Result<Connection> {
     acquire_with_retry(
         path,
         || Instant::now() < deadline,
-        || {
-            std::thread::sleep(
-                Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
-            );
-        },
+        || wait_to_retry(deadline),
     )
 }
 
@@ -108,11 +128,7 @@ fn acquire_with_retry(
         match connection.execute_batch("BEGIN EXCLUSIVE; COMMIT;") {
             Ok(()) => return Ok(connection),
             Err(error) => {
-                let busy = matches!(
-                    error.sqlite_error_code(),
-                    Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-                );
-                if !busy || !may_retry() {
+                if !is_busy(&error) || !may_retry() {
                     return Err(error);
                 }
                 // SQLite's busy wait can keep a contender's reader lock while

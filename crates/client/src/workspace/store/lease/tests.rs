@@ -103,6 +103,25 @@ fn empty_foreign_and_concurrently_changed_formats_are_never_initialized_or_used(
 }
 
 #[test]
+fn validation_restarts_when_writers_intervene_between_reads() {
+    let path = database();
+    let attempts = Cell::new(0);
+    let db = exclusive_connection_within(&path, "busy fixture", Duration::from_secs(1), |db| {
+        valid(db)?;
+        attempts.set(attempts.get() + 1);
+        // A new writer takes the lease between validation statements. It can
+        // only release it once the second read returns BUSY to this callback.
+        let _holder = (attempts.get() <= 2).then(|| acquire(&path, Instant::now()).unwrap());
+        valid(db).context("second validation read")
+    })
+    .unwrap();
+    // Two interrupted attempts, one successful pass and the exclusive recheck.
+    assert_eq!(attempts.get(), 4);
+    drop(db);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn opener_retries_through_busy_while_another_connection_holds_the_lease() {
     let path = database();
     let holder = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();

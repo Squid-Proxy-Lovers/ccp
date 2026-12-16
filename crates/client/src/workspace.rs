@@ -12,12 +12,14 @@ pub mod links;
 mod network;
 mod preflight;
 mod read;
+mod read_only;
 mod recovery;
 mod selection;
 mod store;
 pub mod work_status;
 
 pub use preflight::{UpdatePreflight, update_preflight};
+pub use read_only::ReadOnlyProfile;
 pub use selection::{Selection, SelectionUpdate, Target};
 
 use anyhow::{Context, bail};
@@ -128,9 +130,12 @@ struct Credential {
 }
 
 /// Holds the exclusive profile lease through network requests and commits.
+/// [`ReadOnlyProfile`] releases it before independent reads instead.
 /// No Debug/Clone/Serialize can expose its private key or duplicate the lease.
 pub struct WorkspaceProfile {
     connection: rusqlite::Connection,
+    // Set only by `ReadOnlyProfile` after it closed the leased connection.
+    lease_released: bool,
     trust: WorkspaceTrust,
     pending: Option<Pending>,
     credential: Option<Credential>,
@@ -233,7 +238,8 @@ impl WorkspaceProfile {
             self.renew().await?;
         }
         let page = self.fetch_workspaces(after, limit).await?;
-        if self.pending.is_none()
+        if !self.lease_released
+            && self.pending.is_none()
             && !self.content_state.is_pending()
             && !self.status_state.is_pending()
             && !page.workspaces.is_empty()

@@ -7,8 +7,12 @@
 - Concurrent workspace client calls that share one profile, such as several
   agents behind one MCP bridge, now wait for the profile lease for up to 30
   seconds instead of failing with `database is locked` after 2 seconds. Set
-  `CCP_WORKSPACE_LEASE_WAIT_MS` to change the wait. Calls on one profile still
-  run one at a time.
+  `CCP_WORKSPACE_LEASE_WAIT_MS` to change the wait.
+- Read-only workspace commands (`workspaces`, `guidance`, content reads and
+  `status get`/`list`) no longer hold the profile lease during their network
+  request, so reads that share one profile run concurrently. They keep the
+  lease, as before, while an intent is pending or renewal is due. Writes,
+  renewals and pending-intent recovery still hold the lease throughout.
 
 ## [0.2.0] - 2026-11-12
 

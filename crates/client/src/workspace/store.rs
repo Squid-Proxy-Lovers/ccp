@@ -135,6 +135,7 @@ pub(super) fn open(directory: &Path) -> anyhow::Result<WorkspaceProfile> {
     )?;
     let mut profile = WorkspaceProfile {
         connection,
+        lease_released: false,
         trust,
         pending,
         credential,

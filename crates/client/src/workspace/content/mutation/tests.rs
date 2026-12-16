@@ -339,6 +339,26 @@ fn expected_binding_checks_pending_and_terminal_without_changing_either_record()
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn a_saved_entry_intent_keeps_read_only_opens_on_the_exclusive_lease() {
+    let (dir, mut p) = profile();
+    let request = request();
+    let hash = input::validate(&request).unwrap();
+    p.prepare_content(request, hash).unwrap();
+    let raw = p.content_state.pending_record.clone();
+    drop(p);
+    let reader = crate::workspace::ReadOnlyProfile::open(&dir).unwrap();
+    assert!(reader.holds_lease());
+    store::TEST_LEASE_WAIT.set(Some(std::time::Duration::from_millis(200)));
+    assert!(WorkspaceProfile::open(&dir).is_err());
+    store::TEST_LEASE_WAIT.set(None);
+    drop(reader);
+    let p = WorkspaceProfile::open(&dir).unwrap();
+    assert_eq!(p.content_state.pending_record, raw);
+    drop(p);
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[tokio::test]
 async fn via_profile_rejects_other_instances_pins_and_client_identities_before_network_use() {
     let (dir, mut original) = profile();

@@ -15,7 +15,7 @@ pub(crate) struct Args {
 }
 
 pub(crate) async fn run(path: &std::path::Path, args: Args) -> anyhow::Result<()> {
-    let value = WorkspaceProfile::open(path)?
+    let value = ReadOnlyProfile::open(path)?
         .content_native_history(&HistoryPage {
             workspace_id: args.workspace_id,
             entry_id: args.entry_id,
