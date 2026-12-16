@@ -24,7 +24,9 @@ impl WorkspaceProfile {
         check(self, &value)?;
         // A validated workspace target proves a usable grant even when empty.
         // Global-only guidance proves identity and cannot initiate renewal.
+        // A released lease cannot rotate; the next leased call renews.
         if allow_renewal
+            && !self.lease_released
             && self.pending.is_none()
             && !self.content_state.is_pending()
             && !self.status_state.is_pending()

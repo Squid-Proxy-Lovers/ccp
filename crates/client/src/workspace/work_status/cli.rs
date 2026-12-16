@@ -71,13 +71,12 @@ impl Expected {
     }
 }
 pub(crate) async fn run(args: StatusArgs) -> anyhow::Result<()> {
-    let mut profile = WorkspaceProfile::open(&args.profile)?;
     match args.command {
         Command::Get {
             workspace_id,
             status_id,
         } => output(
-            &profile
+            &ReadOnlyProfile::open(&args.profile)?
                 .status_message(&wire::Get {
                     workspace_id,
                     status_id,
@@ -89,7 +88,7 @@ pub(crate) async fn run(args: StatusArgs) -> anyhow::Result<()> {
             after,
             limit,
         } => output(
-            &profile
+            &ReadOnlyProfile::open(&args.profile)?
                 .status_messages(&wire::List {
                     workspace_id,
                     after,
@@ -97,6 +96,15 @@ pub(crate) async fn run(args: StatusArgs) -> anyhow::Result<()> {
                 })
                 .await?,
         ),
+        command => run_leased(&args.profile, command).await,
+    }
+}
+async fn run_leased(path: &std::path::Path, command: Command) -> anyhow::Result<()> {
+    let mut profile = WorkspaceProfile::open(path)?;
+    match command {
+        Command::Get { .. } | Command::List { .. } => {
+            bail!("status reads do not need the exclusive profile lease")
+        }
         Command::Mutate { request_file } => {
             let text =
                 crate::workspace::cli::read(&request_file, u64::try_from(MAX_REQUEST)?, true)?;

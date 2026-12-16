@@ -12,7 +12,7 @@ mod tests {
     mod selection;
     mod status;
     use anyhow::Context;
-    use client::workspace::{WorkspaceProfile, WorkspaceTrust};
+    use client::workspace::{ReadOnlyProfile, WorkspaceProfile, WorkspaceTrust};
     use rusqlite::Connection;
     use serde_json::{Value, json};
     use server::{
@@ -130,12 +130,17 @@ mod tests {
             path
         }
         async fn cli(&self, args: &[&str]) -> Output {
-            tokio::process::Command::new(env!("CARGO_BIN_EXE_client"))
+            self.cli_with_lease_wait(args, None).await
+        }
+        async fn cli_with_lease_wait(&self, args: &[&str], wait_ms: Option<&str>) -> Output {
+            let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_client"));
+            command
                 .args(args)
-                .env("CCP_CLIENT_HOME", self.root.join("native-home"))
-                .output()
-                .await
-                .unwrap()
+                .env("CCP_CLIENT_HOME", self.root.join("native-home"));
+            if let Some(wait_ms) = wait_ms {
+                command.env("CCP_WORKSPACE_LEASE_WAIT_MS", wait_ms);
+            }
+            command.output().await.unwrap()
         }
         async fn trust_cli(&self) -> Output {
             self.cli(&[
@@ -500,12 +505,15 @@ mod tests {
             .unwrap();
         let guard = WorkspaceProfile::open(&f.profile).unwrap();
         let refused = f
-            .cli(&[
-                "workspace",
-                "info",
-                "--profile",
-                f.profile.to_str().unwrap(),
-            ])
+            .cli_with_lease_wait(
+                &[
+                    "workspace",
+                    "info",
+                    "--profile",
+                    f.profile.to_str().unwrap(),
+                ],
+                Some("200"),
+            )
             .await;
         assert!(!refused.status.success());
         assert_eq!(f.count("ccp_clients"), 0);
@@ -519,6 +527,155 @@ mod tests {
             ])
             .await,
         );
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_reads_on_one_profile_queue_for_the_lease_instead_of_failing_busy() {
+        // Regression for issue #50: several callers share one profile while
+        // another holder keeps the lease longer than the former 2s budget.
+        let f = Fixture::new().await;
+        f.token_file(&f.invitation());
+        value(f.trust_cli().await);
+        value(f.enroll_cli().await);
+        let profile = f.profile.to_str().unwrap();
+        let guard = WorkspaceProfile::open(&f.profile).unwrap();
+        let reads = spawn_reads(&f, profile, 6, None);
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
+            drop(guard);
+        };
+        let (outputs, ()) = tokio::join!(reads, release);
+        for output in outputs {
+            let listed = value(output);
+            assert_eq!(
+                listed["workspaces"][0]["id"],
+                f.setup.workspace_id.to_string()
+            );
+        }
+        assert_eq!(f.count("ccp_clients"), 1);
+        f.finish().await;
+    }
+
+    async fn spawn_reads(
+        f: &Fixture,
+        profile: &str,
+        count: usize,
+        wait_ms: Option<&str>,
+    ) -> Vec<Output> {
+        let mut children = Vec::new();
+        for _ in 0..count {
+            let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_client"));
+            command
+                .args(["workspace", "workspaces", "--profile", profile])
+                .env("CCP_CLIENT_HOME", f.root.join("native-home"));
+            match wait_ms {
+                Some(wait_ms) => command.env("CCP_WORKSPACE_LEASE_WAIT_MS", wait_ms),
+                None => command.env_remove("CCP_WORKSPACE_LEASE_WAIT_MS"),
+            };
+            let child = command
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            children.push(child.wait_with_output());
+        }
+        let mut outputs = Vec::new();
+        for child in children {
+            outputs.push(child.await.unwrap());
+        }
+        outputs
+    }
+
+    async fn enrolled(f: &Fixture) {
+        let token = f.invitation();
+        WorkspaceProfile::trust(&f.profile, f.config())
+            .await
+            .unwrap();
+        WorkspaceProfile::open(&f.profile)
+            .unwrap()
+            .enroll(&token)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn same_profile_reads_run_concurrently_while_a_writer_holds_the_lease() {
+        // Issue #50: reads sharing one profile must not serialize on network I/O.
+        let f = Fixture::new().await;
+        enrolled(&f).await;
+        let mut first = ReadOnlyProfile::open(&f.profile).unwrap();
+        let mut second = ReadOnlyProfile::open(&f.profile).unwrap();
+        assert!(!first.holds_lease());
+        assert!(!second.holds_lease());
+        // A writer holds the exclusive lease across both round trips, so
+        // neither read can be waiting on it.
+        let writer = WorkspaceProfile::open(&f.profile).unwrap();
+        let (a, b) = tokio::join!(first.workspaces(None, 10), second.workspaces(None, 10));
+        for page in [a.unwrap(), b.unwrap()] {
+            assert_eq!(page.workspaces[0].id, f.setup.workspace_id.to_string());
+        }
+        // Writers still exclude each other while released readers exist.
+        let refused = f
+            .cli_with_lease_wait(
+                &[
+                    "workspace",
+                    "renew",
+                    "--profile",
+                    f.profile.to_str().unwrap(),
+                ],
+                Some("200"),
+            )
+            .await;
+        assert!(!refused.status.success());
+        drop(writer);
+        assert_eq!(f.count("ccp_credentials"), 1);
+        let info = WorkspaceProfile::open(&f.profile).unwrap().info().unwrap();
+        assert!(info.pending_request_id.is_none());
+        drop(first);
+        drop(second);
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_released_reader_follows_a_credential_rotated_by_another_caller() {
+        let f = Fixture::new().await;
+        enrolled(&f).await;
+        let mut reader = ReadOnlyProfile::open(&f.profile).unwrap();
+        assert!(!reader.holds_lease());
+        let renewed = WorkspaceProfile::open(&f.profile)
+            .unwrap()
+            .renew()
+            .await
+            .unwrap();
+        assert_eq!(f.count("ccp_credentials"), 2);
+        let page = reader.workspaces(None, 10).await.unwrap();
+        assert_eq!(page.workspaces[0].id, f.setup.workspace_id.to_string());
+        assert!(!reader.holds_lease());
+        // The reader saved nothing; the rotated credential is the only change.
+        assert_eq!(f.count("ccp_credentials"), 2);
+        let info = WorkspaceProfile::open(&f.profile).unwrap().info().unwrap();
+        assert_eq!(info.credential_id, renewed.credential_id);
+        assert!(info.pending_request_id.is_none());
+        drop(reader);
+        f.finish().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn ten_parallel_cli_reads_on_one_profile_succeed_within_the_former_two_second_wait() {
+        // The issue's measurement: 10 parallel reads on one profile lost 5
+        // calls. Each call now holds the lease only while loading local state.
+        let f = Fixture::new().await;
+        enrolled(&f).await;
+        let profile = f.profile.to_str().unwrap();
+        for output in spawn_reads(&f, profile, 10, Some("2000")).await {
+            let listed = value(output);
+            assert_eq!(
+                listed["workspaces"][0]["id"],
+                f.setup.workspace_id.to_string()
+            );
+        }
+        assert_eq!(f.count("ccp_credentials"), 1);
         f.finish().await;
     }
 

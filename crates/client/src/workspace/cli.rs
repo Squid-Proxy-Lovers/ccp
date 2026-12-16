@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::{WorkspaceProfile, WorkspaceTrust, selection, store};
+use super::{ReadOnlyProfile, WorkspaceProfile, WorkspaceTrust, selection, store};
 use anyhow::bail;
 use clap::{Args, Subcommand};
 use std::{
@@ -110,7 +110,7 @@ pub(crate) async fn run(args: WorkspaceArgs) -> anyhow::Result<()> {
             workspace_id,
             delivery_context,
         } => {
-            let mut profile = WorkspaceProfile::open(&profile)?;
+            let mut profile = ReadOnlyProfile::open(&profile)?;
             if delivery_context {
                 output(&profile.guidance_delivery(workspace_id.as_deref()).await?)
             } else {
@@ -168,7 +168,7 @@ pub(crate) async fn run(args: WorkspaceArgs) -> anyhow::Result<()> {
             after,
             limit,
         } => output(
-            &WorkspaceProfile::open(&profile)?
+            &ReadOnlyProfile::open(&profile)?
                 .workspaces(after.as_deref(), limit)
                 .await?,
         ),

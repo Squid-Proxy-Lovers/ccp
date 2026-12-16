@@ -104,7 +104,7 @@ pub(crate) async fn run(args: ContentArgs) -> anyhow::Result<()> {
 }
 
 async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()> {
-    let mut profile = WorkspaceProfile::open(path)?;
+    let mut profile = ReadOnlyProfile::open(path)?;
     match command {
         Command::NativeHistory(_) => bail!("source history requires its dispatcher"),
         Command::ShelfLifecycle(_) => bail!("shelf lifecycle reads require their dispatcher"),

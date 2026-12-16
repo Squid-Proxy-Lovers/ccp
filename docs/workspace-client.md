@@ -309,11 +309,31 @@ local descriptions and HTTP status, without echoing an untrusted server body.
 ## Profile storage and recovery limits
 
 Workspace profile format 5 uses `workspace-profile.sqlite3` with a separate
-application ID, DELETE journaling and FULL synchronization. Open profiles hold
-an exclusive SQLite lease across commits and network calls. Another invocation
-can fail busy after 2s; close the first profile before retrying. This serializes
-profile changes without stale PID lock files. Missing, corrupt, foreign or future
-formats fail closed; they do not regenerate keys or trust.
+application ID, DELETE journaling and FULL synchronization. Every invocation
+validates and loads the profile under an exclusive SQLite lease. Trust,
+enrollment, join, renewal, recovery, selection, entry and status writes, their
+resume, resolve and forget commands, and content creation keep that lease across
+their network calls and commits. Another invocation on the same profile waits
+for the lease and fails busy only after 30s. Set `CCP_WORKSPACE_LEASE_WAIT_MS`
+(whole milliseconds, 0 to 600000) to change that wait; a malformed value fails
+closed. Waiters are not served in strict arrival order. This serializes profile
+changes without stale PID lock files.
+
+Read-only commands release the lease after loading, before any request:
+`workspaces`, `guidance`, the content reads (`shelves`, `books`, `shelf`, `book`,
+`entry`, `entries`, `history`, `native-history`, `shelf-state`,
+`archived-shelves`) and `status get` and `status list`. Reads that share one
+profile, for example several agents behind one MCP bridge, then overlap their
+network round trips with each other and with a writer. A read keeps the lease,
+and behaves as before, when a lifecycle, entry or status intent is pending, when
+renewal is due, or when the credential is not currently usable; the pending
+renewal or routine renewal then runs under the lease. A released read never
+renews and cannot write the profile. If another invocation rotated the
+credential while a released read was in flight and the read failed, the read
+reloads the profile and retries once only if the new credential belongs to
+the same client, instance, trust anchor and endpoints and still qualifies
+for an independent read. Missing, corrupt, foreign or future formats fail
+closed without regenerating keys or trust.
 
 The private key is stored locally in the owner-protected SQLite file. It is not
 encrypted by a separate keychain, and key erasure from free pages/backups is not
