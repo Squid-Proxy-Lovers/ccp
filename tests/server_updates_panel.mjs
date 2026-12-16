@@ -346,3 +346,34 @@ test('[source] client guidance separates the standalone CLI from managed install
   const modes = await read('views/updates/ModeCard.svelte');
   assert.match(modes, /CCP_SERVER_UPDATES/);
 });
+
+test('Updates view: a slow status read cannot undo a queued check', async t => {
+  const {app} = updatesHarness(t, [status(), status({state: 'checking'})]);
+  const view = await mountUpdates(app);
+  await view.load();
+  const pending = Promise.withResolvers();
+  const read = app.read.bind(app);
+  app.read = (path, ...args) => path === UPDATES_PATH ? pending.promise : read(path, ...args);
+  const old = view.load();
+  await view.act('check');
+  pending.resolve(status());
+  await old;
+  assert.equal(view.status.state, 'checking');
+  assert.equal(view.settle().delay, POLL_INTERVAL_MS);
+});
+
+test('Updates view: a read finishing after a workspace switch has no effects', async t => {
+  const {app} = updatesHarness(t, [status()]);
+  const view = await mountUpdates(app);
+  await view.load();
+  const pending = Promise.withResolvers();
+  const read = app.read.bind(app);
+  app.read = (path, ...args) => path === UPDATES_PATH ? pending.promise : read(path, ...args);
+  const old = view.load();
+  await app.openWorkspace({id: 'w', name: 'W', archived: false}, 'overview');
+  pending.resolve(available());
+  await old;
+  assert.equal(app.view, 'overview');
+  assert.equal(view.status.latest, null);
+  assert.equal(view.settle(), null);
+});

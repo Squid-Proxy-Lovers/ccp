@@ -55,7 +55,9 @@
       confirm: options => app.confirmAction(options),
       request: (path, body) => app.request(path, body),
     }, action, status);
-    if (outcome.kind === 'declined' || app.locked) return;
+    if (outcome.kind === 'declined' || app.locked || !app.isCurrent()) return;
+    // A status read started before this acknowledgement may still report idle.
+    reader.invalidate();
     if (outcome.kind === 'done') {
       status = outcome.status; unconfirmed = ''; failed = ''; failures = 0;
       notice(...actionNotice(action, outcome.status));
