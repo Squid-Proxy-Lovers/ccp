@@ -36,24 +36,60 @@ to current readers.
 
 ## Start an instance in one command
 
+**Keep the HTTPS listener private until you finish setup.** Anyone who can
+reach an unclaimed instance can submit the first valid setup request and
+receive both admin keys. Use a trusted host and keep public proxies and
+port forwarding to other users disabled during setup.
+
+On macOS or Linux, run `bash install.sh --local --from-source` from this
+checkout to build, install and start CCP. A release installation with
+`bash install.sh --local` requires an installer with that option and a
+server that supports `up`. The installer checks for support before
+replacing the binaries. The Windows installer is client-only.
+
+The first full installation in a terminal offers local web setup unless
+you request `--workspace-mcp`. Choosing local setup skips MCP configuration
+and starts the server in the foreground.
+Updates and unattended installs do not start the server unless you pass
+`--local`. The local data directory is `~/.ccp-server/workspace`.
+Stop with **Ctrl+C** and use the printed restart command to reopen it.
+Uninstalling keeps this data.
+
+For a separate data directory or an existing installation, start the server
+directly:
+
 ```bash
 ccp-server up --data-dir ./ccp-data
 ```
 
 On an empty directory, this starts HTTPS at `https://localhost:8443` and the
-client mTLS listener on `127.0.0.1:8444`. It prints a setup link and certificate
-fingerprints. Open the link, verify its prefilled setup code, name your first
-workspace and save both one-time admin keys. The workspace owner key manages
-that workspace; the instance admin key creates workspaces and manages the instance.
+client mTLS listener on `127.0.0.1:8444`.
 
-The setup code is a bearer capability. Anyone who can read the startup output or
-container logs can use it before setup finishes. It expires after one hour and
-changes on restart. Its URL fragment is removed immediately by the panel and is
-sent only in protected HTTPS setup requests. Setup creates the first owner once;
-reopening the old link cannot create another owner. If the claim response is
-lost, check its state before retrying. A completed claim never returns its keys
-again: use the existing local key-reset commands with the server stopped. If the
-admin role records themselves are missing, restore a matching backup.
+With a server that supports `--open`, append it to open the panel after
+startup. The installer requests this in a terminal. It only opens a local
+loopback address on macOS or a Linux desktop. In SSH sessions, on headless
+hosts or if the browser helper fails, use the printed address.
+
+1. Open the address printed after `Open:`, normally
+   `https://localhost:8443/admin/setup`. [Check the certificate](#browser-certificate-trust)
+   against the fingerprints printed by the server.
+2. Enter your first workspace's name and your name, then create the workspace.
+   You become its owner and the instance administrator.
+3. Save both keys privately before leaving the page. The **workspace owner key**
+   manages this workspace and its contents. The **instance admin key** manages
+   the instance and creates workspaces. The server shows each secret only once.
+
+If the response is lost, check [setup status](workspace-http-api.md#first-boot-setup)
+before trying again. A completed claim survives restarts. To recover lost keys,
+stop the server and [inspect the identities](local-workspace-administration.md#find-the-existing-identities)
+before [replacing the affected keys](local-workspace-administration.md#replace-lost-keys).
+If the admin role records themselves are missing, restore a matching backup.
+
+**Upgrading from a release that used setup codes?** Existing owners and keys
+carry over. For a pending instance, restrict access before starting the new
+server and open the newly printed URL. Setup no longer requires a code or a URL
+fragment. [Update any setup automation](workspace-http-api.md#first-boot-setup)
+at the same time.
 
 Running the same command again serves the existing instance and prints its panel
 URL. It preserves the instance identity and CA. It refuses native, foreign or
@@ -63,17 +99,31 @@ startup names the file and does not delete or overwrite it automatically.
 
 Use `--name` for each DNS name or IP address clients will use, and
 `--https-listen` / `--mtls-listen` to change listener addresses. Names become part
-of the pinned TLS identity. Choose all names before the first start: later starts
+of the pinned TLS identity. Choose all names before the first start. Later starts
 with different names are refused. Repeated starts without `--name` reuse stored
 names. To change names on an initialized instance, stop it and use the explicit
 [server certificate renewal](server-certificate-renewal.md) command, preserving
 the CA and stored data. Do not delete a populated volume to change its names.
-For example:
+
+### Remote hosts
+
+For a fresh remote server, include its future DNS name and `localhost` while
+keeping the default loopback listeners. Replace `ccp.example.com` with your host.
 
 ```bash
-ccp-server up --data-dir ./ccp-data --name ccp.example.com --name localhost \
-  --https-listen 0.0.0.0:8443 --mtls-listen 0.0.0.0:8444
+ccp-server up --data-dir ./ccp-data --name ccp.example.com --name localhost
 ```
+
+On your own machine, open a private SSH tunnel to that host and leave it
+running during setup.
+
+```bash
+ssh -N -L 127.0.0.1:8443:127.0.0.1:8443 ccp.example.com
+```
+
+Open `https://localhost:8443/admin/setup` locally and follow the steps above.
+After saving both keys, stop the server and restart it with the same data
+directory and the intended `--https-listen` and `--mtls-listen` addresses.
 
 ### Connection slots
 
@@ -100,28 +150,31 @@ slots. Shutdown waits for every slot, so database jobs still drain first.
 
 ### Docker
 
-The image's default command runs the same setup flow and binds both listeners
-inside the container:
+The image's default command binds both listeners on all container interfaces.
+Use a trusted container network and publish only to host loopback during setup.
+Replace `YOUR_CCP_IMAGE` with your reviewed image reference.
 
 ```bash
-docker run -p 8443:8443 -p 8444:8444 -v ccp:/var/lib/ccp/server <image>
+docker run --rm -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
+  -v ccp:/var/lib/ccp/server YOUR_CCP_IMAGE
 ```
 
-Replace `<image>` with your reviewed CCP image reference. Read the setup link in
-the container log. On a remote host, open its configured DNS name instead of the
-printed `localhost`. For a **fresh** remote instance, choose its names explicitly:
+Open the setup URL printed in the container log. For a fresh **remote**
+instance, set its DNS name on the first run and use the
+[SSH tunnel above](#remote-hosts) to complete setup.
 
 ```bash
-docker run -p 8443:8443 -p 8444:8444 -v ccp-remote:/var/lib/ccp/server <image> \
+docker run --rm -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
+  -v ccp-remote:/var/lib/ccp/server YOUR_CCP_IMAGE \
   server up --data-dir /var/lib/ccp/server \
   --name ccp.example.com --name localhost \
   --https-listen 0.0.0.0:8443 --mtls-listen 0.0.0.0:8444
 ```
 
-Replace the example DNS name with one you control before the first start. Keep the
-volume for subsequent starts. Publishing these ports makes them reachable on the
-host's interfaces; use `-p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444` for a local-only
-Docker instance. Existing explicit native-session commands remain supported;
+Once setup is complete, you can stop the container and run it again with
+the intended host port mappings. Reuse the **same named volume** to keep the
+instance identity, keys and contents. For a local-only instance, keep the
+loopback mappings. Existing explicit native-session commands remain supported.
 `server -- up` addresses a native session literally named `up`.
 
 ### Browser certificate trust
@@ -136,8 +189,8 @@ you want repeated visits without a warning. CCP does not install OS trust.
 If you choose your browser's one-time certificate exception instead, inspect the
 certificate first and compare its SHA-256 with **Server leaf SHA-256** from the
 host. A browser normally displays the leaf fingerprint, which differs from
-**CA SHA-256**. Do not send setup or admin secrets when either identity cannot
-be verified. Public CA discovery grants no workspace or administrator access.
+**CA SHA-256**. Verify the server before submitting setup or an admin key.
+Public CA discovery grants no workspace or administrator access.
 
 ## Database upgrade
 
@@ -240,11 +293,12 @@ requirement in addition to the coarse workspace write capability.
 
 ## Local provisioning boundary
 
-`bootstrap_admin` is an initial local-operator primitive, not a web signup API.
+`bootstrap_admin` is an initial local-operator primitive.
 Any existing global-admin record prevents a second bootstrap, even when that
 principal is disabled. An operator-facing command must enforce the correct OS
-and data-directory boundary before calling it. No startup auto-claim by a web
-visitor or automatic owner reset is introduced here.
+and data-directory boundary before calling it. The separate
+[first-boot flow](#start-an-instance-in-one-command) requires an explicit
+submission to create the first owner.
 
 ## Verification scope
 
@@ -396,9 +450,9 @@ history.
 Schema 26 adds local setup-reservation provenance and a durable completion marker.
 A fresh instance can reserve its UUID and workspace mode and provision TLS before
 creating an administrator. No owner, admin key or client grant is created by that
-reservation. The runtime requires a separate host-generated setup capability for
-its first owner transaction. Completion is recorded atomically with the owner and
-keys; losing global role records never reopens first-boot claiming.
+reservation. The first successful setup transaction records completion
+atomically with the owner and keys. Losing global role records never reopens
+first-boot claiming.
 
 Database publication does not replace an existing file. Native sessions, dirty
 native journals, foreign or corrupt data and ambiguous unpublished staging files
@@ -409,8 +463,9 @@ journal. Existing `workspace-tls-init` still requires local administration first
 
 Older schema-aware servers that support at most schema 25 refuse this database.
 Keep a complete matching backup and binary for rollback. The native wire protocol
-and workspace API version are unchanged. Reservation and code guard tests are
-separate from end-to-end acceptance of the setup wizard and enrollment-link flow.
+and workspace API version are unchanged. See the
+[setup request changes](workspace-http-api.md#first-boot-setup) when upgrading a
+pending instance.
 
 The new `up` startup output distinguishes CA and server certificate fingerprints.
 Browser certificate viewers may show only the server leaf, since the served chain
