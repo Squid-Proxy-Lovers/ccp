@@ -5,6 +5,7 @@
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::Stdio;
 use uuid::Uuid;
 
 use anyhow::Context;
@@ -14,7 +15,7 @@ const SERVER_INPUT_FORMATS: &str = r#"Input formats:
   server <session-name>
   server issue-token <session> <read|read_write|admin> [--ttl <seconds>]
   server health <session>
-  server up --data-dir <DIR> [--name <DNS_OR_IP>] [--https-listen <ADDR>] [--mtls-listen <ADDR>]
+  server up --data-dir <DIR> [--name <DNS_OR_IP>] [--https-listen <ADDR>] [--mtls-listen <ADDR>] [--open]
   server workspace-serve --data-dir <DIR> [--activate-workspace] [--https-listen <ADDR>] [--mtls-listen <ADDR>]
   server workspace-init --data-dir <DIR> --operator <NAME> --workspace <NAME>
   server workspace-tls-init --data-dir <DIR> --name <DNS_OR_IP> [--name <DNS_OR_IP>...]
@@ -108,6 +109,9 @@ struct UpArgs {
     https_listen: SocketAddr,
     #[arg(long, default_value = "127.0.0.1:8444")]
     mtls_listen: SocketAddr,
+    /// Open the local admin panel in your browser on a macOS or Linux desktop.
+    #[arg(long)]
+    open: bool,
 }
 
 #[derive(Args)]
@@ -274,7 +278,7 @@ async fn execute_command(command: Command) -> anyhow::Result<()> {
 }
 
 async fn serve_up(args: UpArgs) -> anyhow::Result<()> {
-    let (server, code) =
+    let (server, setup_pending) =
         server::workspace_http::WorkspaceServer::up(server::workspace_http::UpConfig {
             data_dir: args.data.data_dir,
             names: args.names,
@@ -283,10 +287,13 @@ async fn serve_up(args: UpArgs) -> anyhow::Result<()> {
         })
         .await?;
     let origin = server.panel_origin()?;
-    match code {
-        Some(code) => println!("Open: {origin}/admin/setup#code={code}"),
-        None => println!("Open: {origin}/admin"),
-    }
+    let path = if setup_pending {
+        "/admin/setup"
+    } else {
+        "/admin"
+    };
+    let panel = format!("{origin}{path}");
+    println!("Open: {panel}");
     for (label, value) in [
         ("CA SHA-256", server.ca_fingerprint()),
         (
@@ -306,14 +313,83 @@ async fn serve_up(args: UpArgs) -> anyhow::Result<()> {
         "Local CA trust is not installed automatically. Compare the server certificate fingerprint in your browser before setup."
     );
     io::stdout().flush()?;
-    server
-        .run_until(async {
-            tokio::signal::ctrl_c()
-                .await
-                .context("cannot listen for shutdown")
-        })
-        .await?;
+    let opener = if args.open {
+        local_opener(
+            server.startup()?.https_address,
+            &origin,
+            std::env::consts::OS,
+            |key| std::env::var_os(key).is_some_and(|value| !value.is_empty()),
+        )
+    } else {
+        None
+    };
+    let running = server.run_until(async {
+        tokio::signal::ctrl_c()
+            .await
+            .context("cannot listen for shutdown")
+    });
+    if let Some(program) = opener {
+        run_with_browser(running, program, &panel).await?;
+    } else {
+        running.await?;
+    }
     Ok(())
+}
+
+fn local_opener(
+    bound: SocketAddr,
+    origin: &str,
+    os: &str,
+    present: impl Fn(&str) -> bool,
+) -> Option<&'static str> {
+    // panel_origin can use a configured DNS name. Only launch the listener's
+    // own loopback URL or its localhost equivalent, including the bound port.
+    if !bound.ip().is_loopback()
+        || (origin != format!("https://{bound}")
+            && origin != format!("https://localhost:{}", bound.port()))
+        || ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"]
+            .into_iter()
+            .any(&present)
+    {
+        return None;
+    }
+    match os {
+        "macos" => Some("open"),
+        "linux" if present("DISPLAY") || present("WAYLAND_DISPLAY") => Some("xdg-open"),
+        _ => None,
+    }
+}
+
+async fn run_with_browser<T>(running: impl Future<Output = T>, program: &str, panel: &str) -> T {
+    let child = tokio::process::Command::new(program)
+        .arg(panel)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn();
+    let Ok(mut child) = child else {
+        eprintln!("Could not start the browser. Open the printed URL manually.");
+        return running.await;
+    };
+
+    // Some desktop helpers stay attached to the browser. Serve immediately,
+    // and reap the helper even if the server stops before it exits.
+    tokio::pin!(running);
+    tokio::select! {
+        result = &mut running => {
+            if let Err(error) = child.kill().await {
+                eprintln!("Could not stop the browser helper: {error}");
+            }
+            result
+        }
+        status = child.wait() => {
+            if !status.is_ok_and(|status| status.success()) {
+                eprintln!("Could not open the browser. Open the printed URL manually.");
+            }
+            running.await
+        }
+    }
 }
 
 async fn serve_workspace(args: WorkspaceServeArgs) -> anyhow::Result<()> {
@@ -429,11 +505,66 @@ mod up_cli_tests {
         assert_eq!(args.https_listen, "127.0.0.1:8443".parse().unwrap());
         assert_eq!(args.mtls_listen, "127.0.0.1:8444".parse().unwrap());
         assert!(args.names.is_empty());
+        assert!(!args.open);
         assert!(matches!(
             Cli::try_parse_from(["server", "workspace-serve", "--data-dir", "test-data"])
                 .unwrap()
                 .command,
             Some(Command::WorkspaceServe(_))
         ));
+    }
+
+    #[test]
+    fn browser_requires_a_local_listener_and_its_own_local_origin() {
+        let bound = "127.0.0.1:8123".parse().unwrap();
+        let opener = |addr, origin: &str| local_opener(addr, origin, "macos", |_| false);
+        assert_eq!(opener(bound, "https://localhost:8123"), Some("open"));
+        assert_eq!(opener(bound, "https://127.0.0.1:8123"), Some("open"));
+        assert_eq!(
+            opener("[::1]:8443".parse().unwrap(), "https://[::1]:8443"),
+            Some("open")
+        );
+        for address in ["0.0.0.0:8123", "[::]:8123", "192.0.2.1:8123"] {
+            assert_eq!(
+                opener(address.parse().unwrap(), "https://localhost:8123"),
+                None
+            );
+        }
+        for origin in [
+            "https://example.org:8123",
+            "https://localhost.example.org:8123",
+            "https://localhost:8080",
+            "https://localhost:8123#fragment",
+            "http://localhost:8123",
+        ] {
+            assert_eq!(opener(bound, origin), None);
+        }
+    }
+
+    #[test]
+    fn browser_skips_ssh_and_headless_linux() {
+        let bound = "127.0.0.1:8443".parse().unwrap();
+        let opener = |os, vars: &[&str]| {
+            local_opener(bound, "https://localhost:8443", os, |key| {
+                vars.contains(&key)
+            })
+        };
+        assert_eq!(opener("linux", &["WAYLAND_DISPLAY"]), Some("xdg-open"));
+        assert_eq!(opener("linux", &["DISPLAY"]), Some("xdg-open"));
+        assert_eq!(opener("linux", &[]), None);
+        assert_eq!(opener("windows", &["DISPLAY"]), None);
+        for session in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            assert_eq!(opener("linux", &["DISPLAY", session]), None);
+            assert_eq!(opener("macos", &[session]), None);
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_opener_still_runs_the_service() {
+        let service = async { "served" };
+        assert_eq!(
+            run_with_browser(service, "", "https://localhost:8443/admin").await,
+            "served"
+        );
     }
 }

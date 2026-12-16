@@ -9,17 +9,20 @@ use std::{
     process::Command,
 };
 
-const ASSETS: [&str; 10] = [
+const ASSETS: [&str; 13] = [
     "index.html",
     "app.js",
     "app.css",
     "theme.js",
     "favicon.svg",
-    "fonts/FragmentMono-OFL.txt",
-    "fonts/OverusedGrotesk-OFL.txt",
-    "fonts/OverusedGroteskRoman-VF.woff2",
-    "fonts/fragment-mono-latin-400-normal.woff2",
-    "fonts/fragment-mono-latin-ext-400-normal.woff2",
+    "squid-smoke.png",
+    "paper-shaders-license.txt",
+    "fonts/InstrumentSans-OFL.txt",
+    "fonts/JetBrainsMono-OFL.txt",
+    "fonts/instrument-sans-latin-wght-normal.woff2",
+    "fonts/instrument-sans-latin-ext-wght-normal.woff2",
+    "fonts/jetbrains-mono-latin-wght-normal.woff2",
+    "fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
 ];
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-env-changed=CCP_PANEL_DIST");

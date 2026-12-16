@@ -3,9 +3,9 @@
   // reveal and copy beside it. When the clipboard is unavailable the value is
   // revealed and selected for manual copying.
   import {tick} from 'svelte';
-  import {Copy, Check, Eye, EyeOff} from '@lucide/svelte';
-  let {id, label, value, prefix = '', note = '', hint = '', oncopy}: {
-    id: string; label: string; value: string; prefix?: string; note?: string; hint?: string; oncopy?: (copied: boolean) => void;
+  import {Copy, Check, Eye, EyeOff, Link2} from '@lucide/svelte';
+  let {id, label, value, prefix = '', note = '', hint = '', inlineLink = false, oncopy}: {
+    id: string; label: string; value: string; prefix?: string; note?: string; hint?: string; inlineLink?: boolean; oncopy?: (copied: boolean) => void;
   } = $props();
   let shown = $state(false);
   let copied = $state(false);
@@ -27,13 +27,14 @@
   }
   const icon = 'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4';
 </script>
-<div class="grid gap-1.5">
+<div class="grid min-w-0 grid-cols-1 gap-1.5">
   <div class="rounded-lg border bg-muted/40 transition-colors focus-within:border-ring">
-    <div class="flex items-baseline justify-between gap-3 px-3 pt-2.5">
-      <label for={id} class="text-sm font-medium">{label}</label>
-      {#if note}<span class="truncate text-xs text-muted-foreground">{note}</span>{/if}
+    <div class={inlineLink ? 'sr-only' : 'flex items-baseline justify-between gap-3 px-3 pt-2.5'}>
+      <label for={id} class="shrink-0 text-sm font-medium">{label}</label>
+      {#if note}<span class="min-w-0 truncate text-xs text-muted-foreground" title={note}>{note}</span>{/if}
     </div>
     <div class="flex items-center gap-1 py-1.5 pr-1.5 pl-3">
+      {#if inlineLink}<Link2 class="mr-2 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />{/if}
       <input {id} bind:this={field} readonly value={shown ? value : masked} autocomplete="off" spellcheck={false}
         aria-describedby={hint ? `${id}-hint` : undefined} aria-label={shown ? undefined : `${label}, hidden`}
         class={['min-w-0 flex-1 truncate bg-transparent font-mono text-xs outline-none', shown ? 'text-foreground' : 'text-muted-foreground']} />

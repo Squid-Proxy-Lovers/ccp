@@ -1,149 +1,175 @@
 <script lang="ts">
-  // Sign-in. The key is cleared from the field as soon as it is submitted, and a
-  // reusable link is only produced on request because it carries the key itself.
-  import {Eye, EyeOff, Link2, ShieldCheck, CircleAlert, ArrowRight} from '@lucide/svelte';
+  import {tick} from 'svelte';
+  import {ArrowRight, ArrowUpRight, CircleAlert, Eye, EyeOff, KeyRound, Link2, ShieldAlert} from '@lucide/svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
   import Field from '../lib/ui/Field.svelte';
-  import Logo from './Logo.svelte';
-  import Appearance from './Appearance.svelte';
+  import StageFrame from './StageFrame.svelte';
   import {app} from '../lib/app.svelte';
   import {viewLifetime} from '../lib/viewLifecycle.js';
-  const scoped = viewLifetime(app);
-  const copyText = (value: string) => scoped().copyText(value);
-  import {wire} from '../lib/model.js';
 
+  let {inline = false, placeholder = 'ccp_admin_…'}: {
+    inline?: boolean; placeholder?: string;
+  } = $props();
+  const scoped = viewLifetime(app);
+  const busy = $derived(app.working('login') || app.working('boot'));
   let key = $state('');
   let shown = $state(false);
   let error = $state('');
   let link = $state('');
-  let version = $state('');
+  let warning = $state<'hover' | 'focus' | 'pinned' | null>(null);
   let keyInput = $state<HTMLInputElement | null>(null);
   let linkInput = $state<HTMLInputElement | null>(null);
-  let card = $state<HTMLDivElement | null>(null);
-  let backdrop = $state<HTMLDivElement | null>(null);
-  const NAME = [{initial: 'C', rest: 'ephalopod '}, {initial: 'C', rest: 'oordination '}, {initial: 'P', rest: 'rotocol'}];
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let pendingCopy: ReturnType<typeof scoped> | undefined;
 
-  // Spotlight: the pointer position goes to CSS variables through the CSSOM
-  // (allowed by the CSP), at most once per frame. Off for touch and reduced motion.
   $effect(() => {
-    if (!backdrop || reduced.matches) return;
-    const node = backdrop;
-    let frame = 0;
-    const move = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        node.style.setProperty('--x', `${event.clientX}px`);
-        node.style.setProperty('--y', `${event.clientY}px`);
-        node.style.setProperty('--spot', '1');
-      });
-    };
-    const leave = () => node.style.setProperty('--spot', '0');
-    window.addEventListener('pointermove', move);
-    document.documentElement.addEventListener('pointerleave', leave);
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('pointermove', move); document.documentElement.removeEventListener('pointerleave', leave); };
+    if (!inline) { keyInput?.focus(); return; }
+    // After the session handoff, put the cursor in the form on desktop.
+    // Leave touch users in control of when their keyboard opens.
+    if (!matchMedia('(pointer: fine)').matches) return;
+    const focus = requestAnimationFrame(() => {
+      if (document.activeElement?.id === 'page-title') keyInput?.focus({preventScroll: true});
+    });
+    return () => cancelAnimationFrame(focus);
   });
 
-  function shake() {
-    if (reduced.matches) return;
-    card?.animate([{transform: 'translateX(0)'}, {transform: 'translateX(-7px)'}, {transform: 'translateX(6px)'}, {transform: 'translateX(-4px)'}, {transform: 'translateX(2px)'}, {transform: 'translateX(0)'}],
-      {duration: 420, easing: 'cubic-bezier(0.36, 0.07, 0.19, 0.97)'});
+  function clearFeedback() {
+    // A late clipboard response must never reveal a previously entered key.
+    pendingCopy?.dispose();
+    link = '';
+    error = '';
+    warning = null;
   }
-
-  $effect(() => { keyInput?.focus(); });
-  // Public, authority-free metadata: which server this is.
-  $effect(() => {
-    wire('/api/v1/software-info').then((value: {package_version?: unknown}) => {
-      if (typeof value?.package_version === 'string') version = value.package_version;
-    }, () => {});
-  });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (app.busy) return;
     const value = key.trim();
-    if (!value) { error = 'Enter an admin key.'; shake(); keyInput?.focus(); return; }
+    if (!value) {
+      error = 'Enter an admin key.';
+      keyInput?.focus();
+      return;
+    }
+    clearFeedback();
     key = '';
-    link = '';
-    error = '';
+    shown = false;
     void app.run(async () => {
-      try { await app.login(value); }
+      try {
+        if (app.canResumeDrafts) await app.resumeDrafts(value);
+        else if (app.locked) await app.signInAgain(value);
+        else await app.login(value);
+      }
       catch (failure) {
         error = (failure as Error).message;
-        shake();
         keyInput?.focus();
       }
     }, 'login');
   }
 
   async function copyLink() {
-    if (!key.trim()) { error = 'Enter your key first, then copy the link before signing in.'; keyInput?.focus(); return; }
-    error = '';
+    if (busy) return;
+    clearFeedback();
+    if (!key.trim()) {
+      error = 'Enter an admin key to copy a link.';
+      keyInput?.focus();
+      return;
+    }
     const value = `${location.origin}/admin#key=${encodeURIComponent(key.trim())}`;
     const generation = app.generation;
-    if (!await copyText(value) && generation === app.generation && key) {
-      link = value;
-      queueMicrotask(() => { linkInput?.focus(); linkInput?.select(); });
+    const scope = scoped();
+    pendingCopy = scope;
+    if (await scope.copyText(value) || !scope.isCurrent() || generation !== app.generation) return;
+    link = value;
+    await tick();
+    if (scope.isCurrent()) {
+      linkInput?.focus();
+      linkInput?.select();
     }
   }
 </script>
 
-<div class="relative isolate flex min-h-svh flex-col items-center justify-center gap-6 overflow-hidden bg-background p-6">
-  <div bind:this={backdrop} class="pointer-events-none absolute inset-0 -z-10" aria-hidden="true">
-    <div class="login-dots"></div>
-    <div class="login-spot"></div>
-  </div>
-  <div class="absolute top-4 right-4 z-10"><Appearance /></div>
-  <div class="rise flex flex-col items-center gap-5">
-    <div class="relative">
-      <div class="login-halo pointer-events-none absolute -inset-10 -z-10" aria-hidden="true"></div>
-      <Logo class="size-14 drop-shadow-[0_8px_18px_rgb(0_0_0/0.18)]" motion="once" watch />
-    </div>
-    <!-- The name unfolds from its initials once the mark has blinked. -->
-    <p class="text-xl leading-none tracking-[-0.03em] whitespace-nowrap sm:text-2xl">
-      {#each NAME as {initial, rest} (rest)}<span class="font-semibold">{initial}</span><span class="unfold text-muted-foreground"><span>{rest}</span></span>{/each}
-    </p>
-  </div>
-  <div bind:this={card} class="rise rise-2 w-full max-w-sm rounded-xl border bg-card/90 p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-12px_rgb(0_0_0/0.18)] backdrop-blur-sm dark:shadow-[0_0_0_1px_rgb(255_255_255/0.02),0_16px_40px_-16px_rgb(0_0_0/0.9)]">
-    <div class="mb-6 space-y-1.5">
-      <h1 id="page-title" tabindex="-1" class="text-xl font-semibold tracking-tight outline-none">Sign in</h1>
-      <p class="text-sm text-muted-foreground">Use an instance or workspace admin key. The key decides which workspaces and actions you can use.</p>
-    </div>
-    <form class="grid gap-4" onsubmit={submit} novalidate>
-      <div class="grid gap-2">
-        <label for="key" class="text-sm font-medium">Admin key</label>
-        <div class="relative">
-          <Input id="key" type={shown ? 'text' : 'password'} autocomplete="off" spellcheck={false} bind:value={key} bind:ref={keyInput}
-            oninput={() => { link = ''; error = ''; }} placeholder="ccp_admin_…" class="pr-10 font-mono"
-            aria-invalid={error ? true : undefined} aria-describedby={error ? 'key-error' : undefined} />
-          <button type="button" onclick={() => (shown = !shown)} aria-label={shown ? 'Hide key' : 'Show key'} aria-pressed={shown}
-            class="absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center rounded-r-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4">
-            {#if shown}<EyeOff aria-hidden="true" />{:else}<Eye aria-hidden="true" />{/if}
-          </button>
-        </div>
-        {#if error}
-          <p id="key-error" role="alert" class="flex items-start gap-1.5 text-sm text-destructive">
-            <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{error}
-          </p>
-        {/if}
+<svelte:window onkeydown={event => { if (event.key === 'Escape') warning = null; }} />
+
+{#snippet form()}
+  <form id="login-form" class={['grid grid-cols-1', inline ? 'mt-6 gap-3' : 'mt-8 gap-5']} onsubmit={submit} novalidate>
+    <div class="grid gap-2">
+      <label for="key" class="sr-only">{inline ? placeholder : 'Admin key'}</label>
+      <div class="relative">
+        <KeyRound class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Input id="key" type={shown ? 'text' : 'password'} autocomplete="off" spellcheck={false}
+          bind:value={key} bind:ref={keyInput} readonly={busy} oninput={clearFeedback} {placeholder}
+          class={['h-12 pr-12 pl-10 text-base placeholder:text-muted-foreground focus-visible:ring-1!', inline ? 'rounded-lg' : 'font-mono']}
+          aria-invalid={error ? true : undefined} aria-describedby={error ? 'key-error' : 'key-hint'} />
+        <button type="button" disabled={busy} onclick={() => (shown = !shown)}
+          aria-label={shown ? 'Hide key' : 'Show key'} aria-pressed={shown}
+          class="absolute top-1/2 right-1 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4">
+          {#if shown}<EyeOff aria-hidden="true" />{:else}<Eye aria-hidden="true" />{/if}
+        </button>
       </div>
-      <Button type="submit" class="group w-full" busy={app.working('login') || app.working('boot')}>
-        Sign in <ArrowRight class="transition-transform duration-200 group-hover:translate-x-0.5" />
-      </Button>
-      <Button variant="outline" class="w-full" onclick={copyLink}><Link2 /> Copy reusable login link</Button>
-    </form>
-    {#if link}
-      <div class="mt-4">
-        <Field id="login-link" label="Reusable login link (keep private)">
+      {#if error}
+        <p id="key-error" role="alert" class="flex items-start gap-2 text-sm text-destructive">
+          <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{error}
+        </p>
+      {/if}
+    </div>
+    <Button type="submit" class={['h-11 w-full', inline && 'rounded-lg']} {busy} disabled={inline && (app.busy || app.waitingForWorkspaceCreate)}>
+      {busy ? 'Signing in…' : 'Sign in'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
+    </Button>
+  </form>
+{/snippet}
+
+{#if inline}
+  {@render form()}
+{:else}
+  <StageFrame {busy}>
+    <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
+      <h1 id="page-title" tabindex="-1" class="text-4xl leading-[1.08] font-medium tracking-[-0.04em] outline-none sm:text-5xl">Sign in</h1>
+      <p id="key-hint" class="mt-3 text-muted-foreground">
+        Use an instance or workspace admin key.
+      </p>
+      {@render form()}
+
+      <div class="relative mt-3 flex items-center justify-center text-sm text-muted-foreground">
+        <button type="button" onclick={copyLink} disabled={busy} aria-describedby="link-warning"
+          class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <Link2 class="size-4" aria-hidden="true" /> Copy reusable login link
+        </button>
+        <div role="presentation"
+          onpointerenter={event => { if (event.pointerType === 'mouse' && !warning) warning = 'hover'; }}
+          onpointerleave={() => { if (warning === 'hover') warning = null; }}>
+          <button type="button" aria-label="Why keep a login link private?" aria-describedby="link-warning"
+            aria-expanded={Boolean(warning)} aria-controls="link-warning"
+            onfocus={event => { if (event.currentTarget.matches(':focus-visible')) warning = 'focus'; }}
+            onblur={() => { warning = null; }}
+            onclick={event => { event.currentTarget.focus(); warning = warning === 'pinned' ? null : 'pinned'; }}
+            class="grid size-10 cursor-pointer place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground">
+            <ShieldAlert class="size-4" aria-hidden="true" />
+          </button>
+          <p id="link-warning" role="tooltip" hidden={!warning}
+            class="absolute top-full left-1/2 z-10 w-full max-w-xs -translate-x-1/2 rounded-lg border bg-popover px-4 py-3 leading-relaxed text-popover-foreground">
+            Anyone with this link can sign in with your key. Keep it private. Revoke the key to disable the link.
+          </p>
+        </div>
+      </div>
+      {#if link}
+        <Field id="login-link" label="Reusable login link (keep private)" class="mt-4 grid-cols-1">
           <Input id="login-link" readonly value={link} bind:ref={linkInput} class="font-mono text-xs" />
         </Field>
+      {/if}
+    </main>
+
+    <footer class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+      <p>© 2026 Squid Proxy Lovers <span class="whitespace-nowrap">501(c)(3)</span></p>
+      <div class="flex items-center gap-4">
+        <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noreferrer"
+          class="inline-flex min-h-8 items-center gap-1 rounded underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          AGPL-3.0-or-later <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </a>
+        <a href="https://github.com/Squid-Proxy-Lovers/ccp" target="_blank" rel="noreferrer"
+          class="inline-flex min-h-8 items-center gap-1 rounded underline-offset-4 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          Source code <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </a>
       </div>
-    {/if}
-  </div>
-  <p class="rise rise-3 max-w-sm text-center text-xs leading-relaxed text-muted-foreground">
-    <ShieldCheck class="mr-1 inline size-3.5 -translate-y-px align-middle text-destructive" aria-hidden="true" />
-    A reusable link contains your key, so anyone with it has that key's access. Keep it private and revoke the key to invalidate it.
-  </p>
-  {#if version}<p class="rise rise-4 absolute bottom-4 font-mono text-[11px] text-muted-foreground">ccp-server {version}</p>{/if}
-</div>
+    </footer>
+  </StageFrame>
+{/if}

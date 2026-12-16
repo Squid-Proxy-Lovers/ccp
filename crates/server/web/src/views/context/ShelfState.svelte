@@ -59,13 +59,13 @@
 
 <article class="space-y-4" aria-labelledby="context-detail-title">
   <div class="flex flex-wrap items-start justify-between gap-3">
-    <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight outline-none">Shelf archive state</h2>
+    <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight outline-none">Shelf status</h2>
     {#if observed}<Badge tone={observed.archived ? 'warning' : 'success'}>{observed.archived ? 'Archived' : 'Active'}</Badge>{/if}
   </div>
   <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
     <div class="min-w-0"><dt class="text-muted-foreground">Shelf ID</dt><dd class="font-mono text-xs break-all">{shelfId}</dd></div>
     <div class="min-w-0"><dt class="text-muted-foreground">Workspace ID</dt><dd class="font-mono text-xs break-all">{workspace?.id}</dd></div>
-    {#if observed}<div><dt class="text-muted-foreground">Last read lifecycle revision</dt><dd class="tabular">{observed.revision}</dd></div>{/if}
+    {#if observed}<div><dt class="text-muted-foreground">Revision</dt><dd class="tabular">{observed.revision}</dd></div>{/if}
   </dl>
   <div aria-live="polite">
     {#if error}
@@ -75,11 +75,9 @@
       </div>
     {:else if !observed}
       <span class="sr-only">Loading shelf state</span><Delayed><div class="space-y-3" aria-hidden="true"><Skeleton class="h-5 w-48" /><Skeleton class="h-3.5 w-72 max-w-full opacity-70" /><Skeleton class="h-9 w-36" /></div></Delayed>
-    {:else}
-      <p class="text-sm text-muted-foreground">This is an observation, not future authority.</p>
     {/if}
   </div>
-  <p class="text-sm text-muted-foreground">Archiving hides all descendants together while keeping their IDs, ownership and history. Restoring keeps individually archived entries archived. A same-name collision is refused without renaming or overwriting. Archiving a shelf does not purge payloads or start entry cleanup.</p>
+  <p class="text-sm text-muted-foreground">Archiving hides this shelf and its contents. Restoring it keeps the original names and history. Separately archived entries stay archived.</p>
 
   {#if !scoped || workspace?.archived}
     <Alert>{workspace?.archived ? 'Shelf transitions require workspace reactivation. Read-only metadata remains available.' : 'Read-only. Use this workspace’s owner or admin key to manage shelves.'}</Alert>

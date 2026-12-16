@@ -150,6 +150,18 @@ test('[source] App.svelte computes the focus key with focusHandoffKey, including
   assert.match(call, /app\.session,\s*app\.locked,\s*app\.activating,/);
 });
 
+test('[source] navigation closes the mobile dialog on desktop and offers the same routes in compact mode', async () => {
+  const header = await read('components/SiteHeader.svelte');
+  assert.match(appSvelte, /if \(desktop\.current\) drawer = false;/);
+  assert.match(appSvelte, /!drawer && drawerDialog\.open\) drawerDialog\.close\(\)/);
+  assert.match(appSidebar, /aria-label="Close navigation"/);
+  assert.match(appSidebar, /aria-current=\{app\.view === view \? 'page' : undefined\}/);
+  assert.match(appSidebar, /compact \? 'sr-only' : ''\}>\{label\}/);
+  assert.match(appSidebar, /\{#if app\.instanceScope\}\{@render destination\('workspaces'/);
+  assert.match(header, /app\.openWorkspace\(workspace\)/);
+  assert.match(header, /await app\.loadWorkspaces\(cursor\);\s*await tick\(\);\s*picker\?\.focusFirst\(\)/);
+});
+
 test('[source] App.svelte\'s focus-handoff effect skips ShellSkeleton and closes a leftover mobile drawer', () => {
   // Exact text, not just presence: a mutation can wrap `drawer = false;` in
   // a dead `if (0)` guard, add an extra early return after the activating
@@ -170,6 +182,20 @@ test('[source] PageHeader and LockedView give the programmatically-focused title
   assert.match(lockedView, /id="page-title"[^>]*focus-visible:ring-2 focus-visible:ring-ring/);
 });
 
+test('[source] draft and deletion recovery share a status, sign-in action and disclosure in that order', async () => {
+  const recovery = await read('components/SessionRecovery.svelte');
+  const tracker = await read('views/DeletionTracker.svelte');
+  assert.match(lockedView, /<SessionRecovery [^>]*label="Review draft">\s*\{#snippet action\(\)\}/);
+  assert.match(lockedView, /\{:else if deletionOnly\}\s*<DeletionTracker action=\{leave\}/);
+  assert.match(tracker, /<SessionRecovery [^>]*\{action\} label="Tracking details">/);
+  assert.match(recovery, /role="status"[\s\S]*\{@render action\(\)\}\s*<details[\s\S]*<summary[\s\S]*\{@render children\(\)\}/);
+  assert.match(lockedView, /<WorkspaceAvatar id=\{workspaceId\}/);
+  assert.match(lockedView, /\{#snippet action\(\)\}\s*<LoginView inline placeholder="Your original admin key"/);
+  assert.match(lockedView, /\{#snippet leave\(\)\}\s*<LoginView inline placeholder="Instance admin key"/);
+  assert.match(loginView, /if \(app\.canResumeDrafts\) await app\.resumeDrafts\(value\);\s*else if \(app\.locked\) await app\.signInAgain\(value\);/);
+  assert.match(loginView, /\{#if inline\}\s*\{@render form\(\)\}\s*\{:else\}\s*<StageFrame/);
+});
+
 // ---- LockedView: the owner key gets the same Secret display as everywhere else ----
 
 test('[source] LockedView shows an undismissed owner key with the Secret component (reveal/copy, no storage)', () => {
@@ -188,6 +214,85 @@ test('[source] sign-out and login still run under the busy keys identitySwitchIn
   assert.match(appSidebar, /app\.signOut\(\), 'signout'\)/);
   assert.match(loginView, /await app\.login\(value\)/);
   assert.match(loginView, /\}, 'login'\);/);
+});
+
+test('[source] guidance help emphasizes scope, required key and destination', async () => {
+  const board = await read('views/guidance/Board.svelte');
+  const help = slice(board, '{#snippet boardDetails()}', '{#snippet readerActions');
+  for (const phrase of ['every workspace', 'instance admin key', 'Global guidance']) {
+    assert.ok(help.includes(`<strong>${phrase}</strong>`));
+  }
+});
+
+test('[source] reports stay literal and clearing is scoped to an authorized expanded report', async () => {
+  const page = await read('views/Reported.svelte');
+  const list = await read('views/reported/ReportList.svelte');
+  assert.match(page, /onclear=\{canClear \? select : undefined\}/);
+  assert.match(page, /canManageInvitations\(app.session, app.workspace\) && !app.workspace\?\.archived/);
+  assert.match(page, /new StatusClearIntent\(app.session, workspace, report\)/);
+  assert.match(list, /whitespace-pre-wrap[^>]*>\{report.message\}<\/span>/);
+  assert.doesNotMatch(list, /\{@html|<Markdown/);
+  assert.match(list, /<\/summary>[\s\S]*\{#if onclear\}[\s\S]*Clear status message[\s\S]*<\/details>/);
+});
+
+test('[source] guidance renders a local preview without executing markup or fetching images', async () => {
+  const view = await read('views/guidance/Markdown.svelte');
+  assert.doesNotMatch(view, /\{@html|innerHTML|<img\b/);
+  assert.match(view, /webLink\(token\.href\)/);
+  assert.match(view, /bytes\(text\) <= MAX_BYTES \? markdownTokens\(text\) : null/);
+  const board = await read('views/guidance/Board.svelte');
+  assert.match(board, /<Markdown \{text\} \/>/);
+  assert.match(board, /copyText\(reference\.text\)/);
+  assert.match(board, /new GuidanceIntent\(app\.session as Session, board\.scope, board\.revision, text\)/);
+});
+
+test('[source] read-only guidance shows the rendered board without editing or source controls', async () => {
+  const page = await read('views/Guidance.svelte');
+  const board = await read('views/guidance/Board.svelte');
+  assert.match(page, /\[bundle\.workspace, bundle\.global\]/);
+  assert.match(page, /\{#each boards as board \(board\.scope\.kind\)\}\s*<Board \{board\}/);
+  assert.match(page, /board\.scope\.kind === 'global' && workspaceId/);
+  assert.match(board, /let mode = \$state<Mode>\(untrack\(\(\) => editable \? 'source' : 'preview'\)\)/);
+  const header = slice(board, '<h2 id={`${id}-title`}', '{#if standalone}');
+  const controls = slice(header, '{#if editable}', '{:else}');
+  assert.match(controls, /<Tabs [^>]+bind:value=\{mode\}/);
+  assert.match(controls, /label: 'Write'[\s\S]*label: 'Preview'/);
+  assert.doesNotMatch(board, /label: 'Source'|<pre\b/);
+  assert.match(board, /\{#if editable\}\s*<div [^>]*>\s*<textarea \{id\}/);
+  assert.match(header, /\{:else\}\s*\{@render readerActions\(board\)\}/);
+  assert.match(header, /\{@render boardDetails\(\)\}/);
+  assert.match(board, /\{#if global && workspaceId && app\.instanceScope\}[\s\S]*?app\.navigate\('global-guidance'\)/);
+});
+
+test('[source] save actions appear in the page header for an edited board only', async () => {
+  const page = await read('views/Guidance.svelte');
+  const board = await read('views/guidance/Board.svelte');
+  assert.match(slice(page, '<PageHeader', '</PageHeader>'), /\{@render editorActions\?\.\(\)\}/);
+  assert.match(board, /if \(editable\) return registerActions\(draftActions\)/);
+  const actions = slice(board, '{#snippet draftActions()}', '{/snippet}');
+  assert.match(actions, /\{#if edited && !intent && !needsRefresh\}/);
+  assert.match(actions, /onsubmit=\{save\}/);
+  assert.match(actions, /onclick=\{reload\}/);
+});
+
+test('[source] guidance locks editing through verification, exact retry and replacement reads', async () => {
+  const board = await read('views/guidance/Board.svelte');
+  const frozen = slice(board, 'const frozen = $derived(', ');');
+  for (const guard of ['!editable', 'needsRefresh', 'app.pending', ':save', ':retry', ':reload']) {
+    assert.ok(frozen.includes(guard), guard);
+  }
+  assert.match(board, /<textarea [^>]*readonly=\{frozen\}/);
+  assert.match(board, /if \(frozen \|\| !edited \|\| over\) return;/);
+  assert.match(board, /confirmedRevision > board\.revision/);
+});
+
+test('[source] the entry reader labels the text and keeps the copy target separate from its controls', async () => {
+  const editor = await read('views/context/EntryEditor.svelte');
+  const reader = slice(editor, 'aria-labelledby="entry-text-title"', '</section>');
+  assert.match(reader, /<h3 id="entry-text-title"[^>]*>[\s\S]*?Entry text\s*<\/h3>/);
+  assert.match(reader, /\{#if original\.text\}\s*<Button [^>]*onclick=\{copyBody\}>[\s\S]*?Copy text\s*<\/Button>/);
+  assert.match(reader, /<p id="entry-body"[^>]*whitespace-pre-wrap[^>]*dir="auto">\{original\.text\}<\/p>/);
+  assert.doesNotMatch(reader, /original\.(?:description|labels)/);
 });
 
 // ---- Context.svelte: create() delegates its failure message to reportCreateFailure ----
@@ -377,6 +482,37 @@ test('[source] Retention and list paging focus run through the mounted view guar
   assert.match(turn, /await app\.run\(action, key\);\s*await tick\(\);\s*app\.effect\(\(\) => \{/);
 });
 
+
+test('[source] Clients & access keeps the role in Account and only flags archived workspaces by the title', async () => {
+  const access = await read('views/Access.svelte');
+  const header = slice(access, '<h1 id="page-title"', '<Popover');
+  assert.doesNotMatch(header, /Workspace owner|Workspace admin|Workspace key|Instance key/);
+  assert.match(header, /workspace\.archived[\s\S]*>Archived<\/Badge>/);
+  assert.match(appSidebar, /<Menu label="Account"[\s\S]*\{role\}/);
+});
+
+test('[source] the client shortcut only offers individual invitations in the right scope and phase', async () => {
+  const access = await read('views/Access.svelte');
+  const clients = await read('views/access/ClientsTab.svelte');
+  const invites = await read('views/access/InvitationsTab.svelte');
+  assert.match(access, /oninvite=\{manager && !workspace\.archived && enrollment && enrollment\.phase !== 'open' \? invite : undefined\}/);
+  assert.match(access, /composing = true;\s*chosen = 'invitations';/);
+  assert.match(invites, /composing && canInvite \? 'individual'/);
+  assert.match(clients, /grant\.revoked_at === null && scopeKind === 'workspace'/);
+  assert.match(clients, /!grant\.client_disabled && scopeKind === 'instance'/);
+});
+
+test('[source] settings keep deletion preparation separate from confirmation and only retry retention', async () => {
+  const danger = await read('views/settings/DangerZone.svelte');
+  const pending = await read('views/settings/PendingRequest.svelte');
+  assert.match(danger, /deletable && !ctl\.preview/);
+  assert.match(danger, /\{#if ctl\.preview\}[\s\S]*id="deletion-confirm-id"[\s\S]*bind:value=\{ctl\.deletion\.typed\}/);
+  assert.match(danger, /type="checkbox" required[^>]*bind:checked=\{ctl\.deletion\.confirmed\}/);
+  assert.match(danger, /if \(deletable\) void app\.run\(\(\) => ctl\.submitDeletion\(\)/);
+  const retry = slice(pending, "{#if uncertain.attempt.kind === 'retention'}", '{/if}');
+  assert.match(retry, /onclick=\{retry\}/);
+  assert.equal(pending.match(/onclick=\{retry\}/g)?.length, 1);
+});
 
 test('[source] persistent access draft models keep the submitted instance across awaits', async () => {
   const actions = await read('views/access/actions.ts');

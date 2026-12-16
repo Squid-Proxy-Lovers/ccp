@@ -1,11 +1,10 @@
 <script lang="ts">
   // The workspace's one initial group phase: last read state and permanent closure.
+  import {ChevronDown, LockKeyhole, RefreshCw, UsersRound} from '@lucide/svelte';
+  import PixelArt from '../../components/PixelArt.svelte';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
   import Skeleton from '../../lib/ui/Skeleton.svelte';
   import Delayed from '../../lib/ui/Delayed.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
@@ -34,64 +33,80 @@
   }
 </script>
 
-<Card>
-  <CardHeader title="Initial group enrollment"
-    description="This workspace has one initial group phase. Closing it is terminal; existing client grants and individual invitations are preserved. Current observations are not an opening permission lease."
-    action={readAction} />
-  <CardContent class="space-y-4">
-    {#if error}
-      <Alert tone="destructive" title="Initial enrollment state unavailable">
-        <p>{error}</p>
-        <p>No unused, open or closed state was assumed. Read the current state again before an initial-group action.</p>
-      </Alert>
-    {:else if !enrollment}
-      <Delayed>
-        <div class="grid gap-3 sm:grid-cols-[10rem_1fr]" role="status" aria-busy="true">
-          <span class="sr-only">Loading enrollment state</span>
-          {#each ['w-24', 'w-48', 'w-36'] as width, index (index)}<Skeleton class="h-3.5 w-20 opacity-70" /><Skeleton class={['h-3.5', width]} />{/each}
-        </div>
-      </Delayed>
-    {:else}
-      {@const current = enrollment}
-      <div class="flex flex-wrap items-center gap-2 text-sm">
-        <span class="text-muted-foreground">Last read window</span>
-        <Badge tone={phaseTone[current.phase]}>{current.phase === 'unused' ? 'Unused' : current.phase === 'open' ? 'Open' : 'Closed'}</Badge>
-        {#if current.closed_at !== null}<span class="text-muted-foreground">Closed {stamp(current.closed_at)}</span>{/if}
+<section class="@container/enrollment max-w-3xl space-y-5 [overflow-wrap:anywhere]" aria-labelledby="enrollment-title">
+  <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <h2 id="enrollment-title" class="text-base font-semibold tracking-tight">Initial group enrollment</h2>
+      {#if enrollment && !error}
+        <Badge tone={phaseTone[enrollment.phase]}>{enrollment.phase === 'unused' ? 'Unused' : enrollment.phase === 'open' ? 'Open' : 'Closed'}</Badge>
+      {/if}
+    </div>
+    <Button variant="ghost" size="icon-sm" aria-label="Read current state" title="Read current state"
+      busy={app.working('enrollment-read')} onclick={() => app.run(onread, 'enrollment-read')}><RefreshCw aria-hidden="true" /></Button>
+  </div>
+  {#if error}
+    <Alert tone="destructive" title="Couldn’t load enrollment" live>
+      <p>{error}</p>
+      <Button class="mt-2" size="sm" variant="outline" busy={app.working('enrollment-read')} onclick={() => app.run(onread, 'enrollment-read')}>Try again</Button>
+    </Alert>
+  {:else if !enrollment}
+    <Delayed>
+      <div class="grid gap-3" role="status" aria-busy="true">
+        <span class="sr-only">Loading enrollment state</span>
+        <Skeleton class="h-4 w-2/3" /><Skeleton class="h-4 w-1/2" /><Skeleton class="mt-2 h-9 w-40" />
       </div>
-      {#if current.invitation}
-        <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
-          <dt class="text-muted-foreground">Group invitation</dt><dd class="font-mono text-xs">{current.invitation.invitation_id}</dd>
-          <dt class="text-muted-foreground">Admissions</dt>
-          <dd class="tabular">{current.invitation.uses}{current.invitation.max_uses === null ? ' · No count limit' : ' / ' + current.invitation.max_uses}</dd>
-          <dt class="text-muted-foreground">Deadline</dt>
-          <dd>{current.invitation.expires_at === null ? 'No deadline' : stamp(current.invitation.expires_at)}</dd>
-        </dl>
-      {:else if current.phase === 'closed'}
-        <p class="text-sm text-muted-foreground">The initial window was closed without a group invitation.</p>
-      {/if}
-      {#if current.phase === 'unused'}
-        <Alert tone="warning" title="Individual invitations close this phase">
-          <p>Issuing an individual invitation permanently closes this unused initial group phase, even before any client redeems it. Choose group enrollment first if you need this phase.</p>
-        </Alert>
-      {/if}
-      {#if current.phase === 'unused' && current.has_admission_history}
-        <p class="text-sm text-muted-foreground">Client admission history exists, including revoked grants. A new initial group phase cannot be opened.</p>
-      {/if}
-      {#if current.workspace_archived}
-        <p class="text-sm text-muted-foreground">Archived: new group issuance is paused. Authorized security closure remains available.</p>
-      {/if}
-      {#if current.can_open || current.phase !== 'closed'}
-        <div class="flex flex-wrap gap-2 border-t pt-4">
-          {#if current.can_open}<Button variant="outline" onclick={onconfigure}>Configure initial group</Button>{/if}
-          {#if current.phase !== 'closed'}
-            <Button variant="destructive" busy={app.working('enrollment-close')} onclick={() => close(current)}>Close initial enrollment permanently</Button>
+    </Delayed>
+  {:else}
+    {@const current = enrollment}
+    <div class="flex items-start gap-4">
+      <div class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/[0.08] text-primary">
+        <PixelArt icon="letter" class="size-5" />
+      </div>
+      <div class="min-w-0 max-w-prose space-y-2 text-sm leading-relaxed text-muted-foreground [&_strong]:font-semibold [&_strong]:text-foreground">
+        {#if current.phase === 'unused'}
+          {#if current.has_admission_history}
+            <p>Past admissions, including revoked grants, prevent opening an initial group. Use <strong>individual invitations</strong> instead.</p>
+          {:else}
+            <p>Share one link with your first clients. Each workspace gets <strong>one initial group</strong>.</p>
           {/if}
-        </div>
-      {/if}
+          <p>Creating an individual invitation <strong>permanently closes</strong> group enrollment, even before anyone joins.</p>
+        {:else if current.phase === 'open'}
+          <p>While the group is open, individual invitations and readmissions are paused. Closing the group is <strong>permanent</strong>.</p>
+          <p>Lost the link? You can’t retrieve it. Revoke it in <strong>Invitations</strong> or close the group.</p>
+        {:else}
+          <p>This group <strong>can’t reopen</strong>. {current.invitation ? 'Existing client access is unchanged.' : 'No group invitation was issued.'}</p>
+          {#if !current.workspace_archived}<p>Use <strong>Invitations</strong> to invite individual clients.</p>{/if}
+        {/if}
+        {#if current.workspace_archived}
+          <p>New admissions are paused while <strong>archived</strong>. {current.phase !== 'closed' ? 'You can still close enrollment.' : ''}</p>
+        {/if}
+      </div>
+    </div>
+    {#if current.invitation || current.closed_at !== null}
+      <dl class="grid grid-cols-1 gap-4 text-sm @min-[30rem]/enrollment:grid-cols-2 [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:text-muted-foreground">
+        {#if current.invitation}
+          <div><dt>Admissions</dt><dd class="tabular">{current.invitation.uses}{current.invitation.max_uses === null ? ' (no count limit)' : ' of ' + current.invitation.max_uses}</dd></div>
+          <div><dt>Deadline</dt><dd>{current.invitation.expires_at === null ? 'No expiry' : stamp(current.invitation.expires_at)}</dd></div>
+          <div><dt>Group invitation ID</dt><dd class="font-mono text-[11px] break-all">{current.invitation.invitation_id}</dd></div>
+        {/if}
+        {#if current.closed_at !== null}<div><dt>Closed</dt><dd>{stamp(current.closed_at)}</dd></div>{/if}
+      </dl>
     {/if}
-  </CardContent>
-</Card>
-
-{#snippet readAction()}
-  <Button variant="outline" size="sm" busy={app.working('enrollment-read')} onclick={() => app.run(onread, 'enrollment-read')}>Read current state</Button>
-{/snippet}
+    {#if current.can_open}
+      <Button onclick={onconfigure}><UsersRound aria-hidden="true" /> Configure initial group</Button>
+    {/if}
+    {#if current.phase !== 'closed'}
+      <details class="group">
+        <summary class="flex min-h-9 w-fit cursor-pointer list-none items-center gap-2 rounded text-sm font-medium text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          <LockKeyhole class="size-4 shrink-0" aria-hidden="true" /> Close enrollment <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div class="max-w-prose space-y-3 pt-2">
+          <p class="text-sm leading-relaxed">This closes the initial group <strong class="font-semibold">permanently</strong>. Existing client grants and individual invitations stay in place.</p>
+          <Button variant="destructive" size="sm" busy={app.working('enrollment-close')} onclick={() => close(current)}>
+            Close initial enrollment permanently
+          </Button>
+        </div>
+      </details>
+    {/if}
+  {/if}
+</section>
