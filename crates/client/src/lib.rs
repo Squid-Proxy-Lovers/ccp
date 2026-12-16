@@ -2,6 +2,13 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! Client APIs for native sessions and workspace profiles.
+//!
+//! Start with [`CcpClient`] and [`SessionClient`] for native commands. The
+//! [`workspace`] module owns the other client lifecycle, including persisted
+//! selection, credential renewal and pending writes. A command that resumes a
+//! write needs the original profile state even when its response was lost.
+
 mod commands;
 mod enrollment;
 mod enrollment_structs;

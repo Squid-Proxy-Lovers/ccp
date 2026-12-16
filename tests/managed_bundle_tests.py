@@ -544,8 +544,8 @@ class ManagedBundleTests(unittest.TestCase):
         first, a, b = self.stage(), self.stage(), self.stage()
         self.store.activate(first.generation_id, 0)
         script = "import sys;sys.path.insert(0,sys.argv[1]);from pathlib import Path;from ccp_mcp_server.managed_store import Store;Store(Path(sys.argv[2])).activate(sys.argv[3],1)"
-        # These children call only the owned fixture store with fixed Python/argv.
         children = [
+            # These children call only the owned fixture store with fixed Python/argv.
             subprocess.Popen(  # noqa: S603
                 [
                     sys.executable,

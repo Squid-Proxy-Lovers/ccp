@@ -656,5 +656,5 @@ Returned by `export_bundle` when `output_path` is omitted.
 
 Resources are read-only data the agent can pull on demand.
 
-- `ccp://help`: full guide on how to use CCP. Covers the data model, workflow, available tools, and tips for organizing data. The MCP instructions ask agents to read it before working with CCP.
+- `ccp://help`: workflow and organization tips for a shared session.
 - `ccp://sessions`: JSON list of enrolled sessions for this client.

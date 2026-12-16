@@ -153,14 +153,14 @@ whole captured batch. Workspace archival and restoration serialize against clean
 cleanup cannot consume a paused workspace's remaining window.
 
 The worker runs serially on a one-second cadence with missed ticks skipped.
-Each cycle inspects at most16 active timed-policy workspaces in UUID order and
-purges at most8 entries per workspace. Its cursor wraps, so a large instance can
+Each cycle inspects at most 16 active timed-policy workspaces in UUID order and
+purges at most 8 entries per workspace. Its cursor wraps, so a large instance can
 need multiple cycles; expiry is eligibility, not an exact deletion-time promise.
 A failed workspace does not prevent another workspace in that page from running.
 Failures retry later with a static warning and count, without entry text, secrets
 or raw SQL errors. Native mode does not start this worker.
 
-There is one blocking cleanup job at a time, separate from the64 session slots.
+There is one blocking cleanup job at a time, separate from the [connection slots](workspace-foundation.md#connection-slots).
 It retains its directory lease and permit even if its async waiter is cancelled.
 Shutdown stops new scheduling and waits for existing database work; a drain timeout
 returns an error while any remaining job continues to hold its lease. There is no

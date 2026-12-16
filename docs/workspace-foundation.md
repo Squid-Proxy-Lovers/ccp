@@ -1,38 +1,10 @@
 # Workspace access foundation
 
-This unreleased foundation adds persistent identity and authorization records
-for the workspace redesign. Phase 1 introduced schema 5; the scoped-key batch
-adds schema 6; invitation policy records add schema 7, atomic certificate
-redemption adds schema 8, credential renewal adds schema 9, targeted recovery
-adds schema 10, explicit targeted readmission adds schema 11 and data-directory
-mode isolation adds schema 12; the public instance-TLS pin adds schema 13;
-immutable TLS renewal generations add schema 14. Schema 15 adds the separate
-[workspace shelf/book storage foundation](workspace-content.md); schema 16 adds
-client-owned entries, immutable versions and recoverable entry archives there.
-Schema 17 adds [body-free operation resolution](workspace-operation-resolution.md)
-for the original client after renewal or recovery. Schema 18 adds internal
-[shelf archive/restore](workspace-content.md#recover-a-whole-shelf) lifecycle
-revisions and exact admin retry receipts. Schema 19 makes entry-operation
-receipts a retained body-free ledger independent of version rows. It prepares
-future purge safety without deleting content. Schema 20 adds the internal
-[guidance publication foundation](#guidance-publication-foundation). Verified
-legacy content conversion remains subsequent work. Schema 21 adds
-[explicit archived-entry purge](workspace-content.md#permanently-purge-an-archived-entry)
-with retained proof; migration itself deletes no content.
-See [instance TLS setup](instance-tls-identity.md) for its separate private
-bundle. The existing native mTLS client protocol and CLI remain in service in
-native mode. The separate [workspace HTTPS API](workspace-http-api.md)
-now exposes TLS-only invitation/enrollment/discovery and scoped admin surfaces.
-The [browser-session API](workspace-browser-session.md) provides the authentication
-boundary and a [desktop login/access/context panel](workspace-browser-session.md#use-the-desktop-panel).
-The panel also covers settings, key/admin management, ownership transfer,
-invitations, initial-group enrollment, recovery/readmission, shelf
-archive/restore and purging individual archived entries, as documented there.
-[Content endpoints](workspace-content-http.md) expose hierarchy and entry actions;
-[Shelf archive/restore](workspace-content-http.md#archive-or-restore-a-shelf) is
-also exposed through scoped admin HTTPS, with state/archive summaries available
-to current readers.
-
+For a new workspace instance, start below. Before upgrading, read the
+[backup and migration requirements](#database-upgrade). The
+[server initializer](../crates/server/src/init.rs) defines the schema and
+upgrade sequence. Converting a native database requires an
+[explicit offline conversion](native-conversion.md).
 
 ## Start an instance in one command
 
@@ -104,15 +76,15 @@ The image's default command runs the same setup flow and binds both listeners
 inside the container:
 
 ```bash
-docker run -p 8443:8443 -p 8444:8444 -v ccp:/var/lib/ccp/server <image>
+docker run -p 8443:8443 -p 8444:8444 -v ccp:/var/lib/ccp/server YOUR_CCP_IMAGE
 ```
 
-Replace `<image>` with your reviewed CCP image reference. Read the setup link in
+Replace `YOUR_CCP_IMAGE` with your reviewed CCP image reference. Read the setup link in
 the container log. On a remote host, open its configured DNS name instead of the
 printed `localhost`. For a **fresh** remote instance, choose its names explicitly:
 
 ```bash
-docker run -p 8443:8443 -p 8444:8444 -v ccp-remote:/var/lib/ccp/server <image> \
+docker run -p 8443:8443 -p 8444:8444 -v ccp-remote:/var/lib/ccp/server YOUR_CCP_IMAGE \
   server up --data-dir /var/lib/ccp/server \
   --name ccp.example.com --name localhost \
   --https-listen 0.0.0.0:8443 --mtls-listen 0.0.0.0:8444
@@ -246,16 +218,6 @@ principal is disabled. An operator-facing command must enforce the correct OS
 and data-directory boundary before calling it. No startup auto-claim by a web
 visitor or automatic owner reset is introduced here.
 
-## Verification scope
-
-The new tests exercise role/scope matrices, cross-workspace denial, credential
-bindings, expiry and revocation, global disable, archived read/write boundaries,
-owner-only administration, audit rollback, persistent reopening, legacy-data
-preservation, migration rollback and refusal of a future schema. Native CLI/MCP
-and compatibility checks still apply. Separate actual localhost TLS suites
-exercise the implemented management/enrollment adapters. Normal client/MCP,
-content, browser and production-deployment flows remain incomplete.
-
 ## Runtime mode isolation
 
 [Directory mode leases](workspace-runtime-mode.md) exclude native runtime and
@@ -320,76 +282,12 @@ It changes no authorization or persistent records. The
 and opt-in client output support the MCP adapter's caller-specific emission stamps.
 
 
-## Timed entry-retention core
+## Data lifecycle
 
-Schema 22 adds explicit scoped retention-policy history, live heads, durable
-per-entry clocks and body-free timed-purge audit/proofs. Manual retention remains
-the default. Enabling a chosen timed policy gives existing individual archives a
-fresh full window; workspace archive pauses remaining duration across restart.
-Restore removes the clock; rearchive starts a new full window. Current scoped
-owners/admins configure policies; a trusted bounded cleanup method rechecks exact
-due archive/policy state in its deletion transaction. Original write receipts and
-cancellation fences survive; purge proofs prevent entry UUID reuse.
-
-No policy is seeded or cleanup activated by migration. The workspace HTTPS
-server now exposes scoped configuration and schedules current due cleanup with
-bounded jobs, retained leases and shutdown draining. See the
-[retention contract](workspace-retention.md) for confirmation, policy changes,
-clock limits, audit and backup/rollback requirements.
-
-
-## Ephemeral browser sessions
-
-The HTTPS browser-session adapter exchanges the same existing admin key for an
-opaque bounded in-memory session. Trusted key-ID metadata lookup rechecks current
-live key scope/roles; the protected operation still checks its actor inside its
-transaction. Cookie authority never comes from request IDs or display labels.
-Session scope stays separate from registered clients and entry ownership. No
-schema or underlying key lifetime changes. See the
-[browser-session API](workspace-browser-session.md) for Origin/CSRF, expiry,
-resource bounds, logout and current backend/frontend limits.
-
-
-## Explicit work-status storage core
-
-Schema 23 adds empty current-message and body-free operation-proof tables.
-Client-owned slots retain their last message and timestamp when stale; explicit
-clear removes text while retaining ownership/revision fences. Current read/write
-permissions, CAS, credential-bound exact replay and audit commit together.
-No automatic contact collection, task management, message-history archive or
-cleanup starts on migration. The status HTTP adapter, client/MCP commands and
-Reported work panel are available. Scoped owners/admins can explicitly clear a
-client message while preserving ownership and historical proof; archived
-workspaces remain read-only.
-See the [status contract](workspace-status.md).
-
-## Whole-workspace permanent deletion
-
-Schema24 adds [confirmed archived-workspace deletion](workspace-deletion.md),
-using a lifecycle revision, terminal UUID fence and bounded resumable cleanup.
-Only the workspace owner or an instance admin can start it. Shared identities and
-other workspace grants survive. Existing entry-purge retry protections remain
-until a separately confirmed whole-workspace job retires that namespace.
-
-## Native conversion inventory
-
-The local [native inventory command](native-conversion-inventory.md) observes a
-stopped source through a private copy, returning aggregate counts and a source
-fingerprint without initialization or conversion. It grants no ownership or
-access and does not remove the legacy-content gate. Conversion is a separate
-explicit operation, described below.
-
-## Native provenance storage
-
-Schema25 adds empty [native provenance tables](native-provenance.md) and a scoped
-internal history reader. Typed source rows retain original values without claiming
-historical creators or granting access. Entry provenance follows entry purges;
-workspace provenance follows confirmed whole-workspace cleanup. Migration starts
-no import and leaves the legacy-content gate in place. The explicit
-[native converter](native-conversion.md) builds an independent new instance from
-supported native2 sources.
-[HTTPS, client, MCP and desktop readers](native-provenance.md) expose this
-history.
+- [Timed retention](workspace-retention.md) covers clock behavior and recovery.
+- [Status messages](workspace-status.md) explains what survives a clear.
+- [Workspace deletion](workspace-deletion.md) covers irreversible cleanup.
+- [Native provenance](native-provenance.md) describes imported history.
 
 ## First-boot reservation (schema 26, unreleased)
 

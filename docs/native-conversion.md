@@ -1,6 +1,6 @@
 # Convert an offline native instance
 
-Server schema25, first released in 0.2.0. `server legacy-convert` converts a complete native
+`server legacy-convert` converts a complete native
 schema-2 database into a **fresh workspace instance at a new destination**. The
 source directory stays intact for rollback. It does not upgrade an existing
 workspace instance, merge databases or carry native authentication into the new
@@ -20,7 +20,7 @@ server legacy-inspect --data-dir /absolute/native-source
 server legacy-convert \
   --data-dir /absolute/native-source \
   --destination /absolute/new-workspace-instance \
-  --expect-source-sha256 <SHA256_FROM_INVENTORY> \
+  --expect-source-sha256 SHA256_FROM_INVENTORY \
   --operator 'Your name' \
   --confirm-offline > /absolute/private/bootstrap-keys.json
 ```

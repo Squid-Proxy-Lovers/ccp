@@ -1513,6 +1513,7 @@ elif name == 'cat':
             NIGHTLY_TEST_FAILURE="",
         )
         argv = [bash, str(self.installer), "--install-dir", str(self.install_dir), "--client"]
+        # Run the checkout installer with a fixed argv and an isolated command path.
         result = subprocess.run(  # noqa: S603
             argv, cwd=self.root, env=env, capture_output=True, text=True, start_new_session=True
         )

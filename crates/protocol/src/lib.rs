@@ -2,6 +2,24 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//! Shared contracts for the two CCP interfaces.
+//!
+//! Native sessions exchange [`ClientRequest`] and [`ServerResponse`] via the
+//! binary codec. [`workspace`] defines the separate JSON API. Each has its own
+//! version because a workspace endpoint can evolve without changing native bytes.
+//!
+//! A local round trip checks the choice of codec. Compatibility across releases
+//! also requires exercising independently built peers.
+//!
+//! ```
+//! use protocol::{ClientRequest, decode, encode};
+//!
+//! let request = ClientRequest::List { session_id: 42 };
+//! let bytes = encode(&request)?;
+//! assert_eq!(decode::<ClientRequest>(&bytes)?, request);
+//! # Ok::<(), bincode::Error>(())
+//! ```
+
 pub mod enrollment_link;
 pub mod workspace;
 

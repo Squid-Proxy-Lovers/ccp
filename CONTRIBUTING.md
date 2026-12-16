@@ -4,7 +4,11 @@ Submit changes as GitHub pull requests, including maintainer changes. For an
 existing issue, coordinate with its owner before starting. Discuss new protocol
 features before implementing them.
 
-[Documentation index](docs/README.md) · [Writing guide](docs/writing.md)
+[Documentation index](docs/README.md)
+
+For a code change, use the [development guide](docs/development.md) to find
+the caller, storage boundary and related tests. Run `make guide` for a local
+change summary or `make help` to list all available checks.
 
 ## Setup
 
@@ -53,7 +57,7 @@ Cargo-built binaries are named `server` and `client`; the installer names them
 
 ```bash
 make check            # lint, types, dead code, coverage, CLI, test integrity, protocol API
-make installer-tests  # needs Docker
+make installer-tests  # uses Docker and Git doubles
 make nightly-tests
 make mcp-smoke
 make compat
@@ -61,7 +65,7 @@ make security         # needs network
 npm --prefix crates/server/web audit  # includes the build dependency graph
 ```
 
-Run `make hooks` once to check formatting, Python, and secrets before each commit.
+Run `make hooks` to enable the source and commit message checks locally.
 `make check` compares against `origin/main`; fetch first, or pass `BASE=<ref>`.
 Coverage needs the `llvm-tools` component: `rustup component add llvm-tools`.
 
@@ -81,25 +85,9 @@ producing release artifacts.
 
 ## Quality policy
 
-| Area | Required checks |
-| --- | --- |
-| Rust | rustfmt; Clippy for every workspace target with warnings as errors; rustdoc warnings; no unused dependencies (cargo-machete) |
-| Rust safety | No `unwrap`, `expect`, `panic!`, `unreachable!`, or panicking index/slice outside tests; no discarded `Result`; no lossy casts; no `unsafe` without a reason |
-| Size | Functions at most 100 lines and cognitive complexity 25 (Rust); complexity 10, five arguments, and statement/branch limits (Python) |
-| Python | Ruff correctness, imports, bugbear, modernization, simplification, security, unused arguments, commented-out code, blind `except`, and formatting |
-| Python types and dead code | `mypy --strict` for the MCP package and scripts; vulture for unused code |
-| Tests | Rust line coverage may not fall below `tools/coverage-baseline.json`; no removed tests or assertions and no new skips without review |
-| Protocol API | cargo-semver-checks on the `protocol` crate against `main` |
-| Shell | ShellCheck for Git-visible Bash and POSIX scripts, including extensionless scripts |
-| Actions | actionlint and zizmor's regular policy; pinned actions and read-only default permissions |
-| Secrets | Gitleaks CLI on working source and Git history, with redacted output |
-| Tracked text | No em dashes or trailing whitespace; final LF and LF-only endings; explained Svelte suppressions; frozen published 0.1.1 changelog |
-| Attribution | Commit trailers, author/committer identities, and PR titles/bodies; checked again on main after squash merges |
-| Dependencies | cargo-deny advisories, licenses, bans, and sources; pip-audit; npm audit |
-
-The Rust policy lives in the workspace manifest and `clippy.toml`, and every
-crate inherits it. Tests may unwrap, expect, panic, and index. Python targets
-3.10-compatible syntax; test assertions are allowed.
+Run `make help` to list checks. The [workspace manifest](Cargo.toml),
+[Clippy settings](clippy.toml) and [Ruff settings](ruff.toml) define the
+source rules. See the [check targets](Makefile) for scope and commands.
 
 Fix findings before submission. When an intentional invariant or API shape needs
 an exception, keep it local and explain the reason. An exception without a reason
@@ -111,27 +99,6 @@ Do not enable entire opinionated rule groups just to increase the rule count.
 Functions marked as legacy for size or complexity predate the limits. Split them
 before adding to them; the expectation then fails and must be removed. Raise the
 coverage baseline when coverage improves; never lower it.
-
-### Definition of done
-
-A change is ready for review when:
-
-- `make check` and the CI checks for the PR pass.
-- New behaviour has tests, and fixed bugs have a regression test.
-- No check was weakened to pass: no removed or skipped tests or assertions, no
-  lowered thresholds, and no relaxed lint configuration. A reviewed reduction
-  needs the `allow-test-reduction` label from a maintainer.
-- Every exception states its reason next to the code.
-- The PR description states what was verified, including what was not run.
-
-Every pull request needs approval from the code owner in `.github/CODEOWNERS`
-and passing required checks before it merges into `main`.
-
-`make lint-text` checks tracked working files, including staged additions. It
-preserves intentional Unicode fixtures; it does not ban emoji, en dashes or
-curly quotes. Generated panel output, lockfiles and the two upstream font
-licences have narrow, documented exclusions in `scripts/check-repo-hygiene.py`.
-The published 0.1.1 changelog section is matched against its exact original bytes.
 
 The frontend pins `@oss-cve-patches/deepmerge@4.3.2` for the Svelte Vite plugin's
 `deepmerge` dependency until an official fixed dependency is available. This is
@@ -150,28 +117,20 @@ duplicate versions receive separate dependency review. The license allowlist rec
 accepted dependencies; new licenses or sources need explicit review. Bincode 1.3 is retained for wire-format
 compatibility, with its maintenance status tracked separately.
 
-## Repository layout
-
-```text
-crates/protocol/   shared wire types and Bincode codec
-crates/server/     mTLS server, enrollment, SQLite, and journal
-crates/client/     Rust library and CLI
-mcp/              Python FastMCP bridge
-tests/            unit/integration support, smoke tests, and benchmarks
-scripts/          development quality helpers
-docs/             architecture and format contracts
-```
-
 ## Pull requests
 
 - Branch from current `main`; keep one coherent purpose and reviewable commits.
-- Write commits and PR titles as [Conventional Commits](https://www.conventionalcommits.org), such as `fix(server): ...`; see [AGENTS.md](AGENTS.md#commits) for types and scopes.
+- Write commits and PR titles as [Conventional Commits](https://www.conventionalcommits.org), such as `fix(server): ...`. See the [commit checker](scripts/commit_message.py).
 - Describe the problem, resulting behavior, and checks actually run.
-- Include a regression test for a behavioral fix. Documentation-only edits need relevant link/command checks.
+- Test new behavior and reproduce fixed bugs in regression tests. Only a maintainer can approve a reviewed reduction with `allow-test-reduction`.
 - Preserve public CLI, response, wire, and persisted-data contracts in maintenance changes.
 - Keep generated credentials, databases, local environments, and build outputs out of Git.
 - Keep PRs as drafts while required checks or design decisions are outstanding.
-- Never add AI, agent or tool attribution to commits, PRs, comments, release notes, code or docs. That includes `Co-Authored-By` trailers, "Generated with ..." lines and commits under a tool identity. When squash-merging, delete the `Co-authored-by` lines GitHub pre-fills. See [AGENTS.md](AGENTS.md#no-ai-attribution).
+- Never add AI, agent or tool attribution to commits, PRs, comments, release notes, code or docs. That includes `Co-Authored-By` trailers, "Generated with ..." lines and commits under a tool identity. When squash-merging, delete the `Co-authored-by` lines GitHub pre-fills.
+
+Before squashing, check the final subject including any appended PR number.
+Keep it within 72 characters. For a breaking change, keep the `!` marker and
+end the commit message with a `BREAKING CHANGE:` footer explaining migration.
 
 Run `make lint-attribution RANGE=origin/main..HEAD` to check commit metadata.
 Human co-authors are allowed. Only the exact Dependabot identity and GitHub's
@@ -208,11 +167,10 @@ the installer fixture checks this relationship and rejects moving `main` URLs.
 
 ## Documentation changes
 
-Follow the [writing guide](docs/writing.md): task-first structure, clear headings,
-plain language, concrete examples, and links to canonical references. Check links,
-anchors, example syntax, command flags, and tool signatures. Keep every public
-Markdown document reachable from the [index](docs/README.md), and account for useful
-material when shortening or moving it. Label archived behavior with its revision.
+Put prerequisites before commands. Keep one canonical explanation per contract.
+Describe permissions, data loss and recovery next to the relevant operation.
+Label historical behavior with its revision. Verify examples against the actual
+CLI and explain which values the reader must replace.
 
 ## Security reports
 

@@ -23,7 +23,7 @@ describes a different transport and feature set from current main.
 | CTF, code review, research, and feature coordination | [Collaboration examples](use-cases.md) |
 | Tests and performance table | [Tests](../tests/README.md) and [recorded benchmarks](benchmarks.md) |
 | Architecture and wire contracts | [Server](server.md), [client](client.md), and [protocol crate](../crates/protocol/README.md) |
-| Contributions, disclosure, contacts, and license | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), and [README footer](../README.md#contributing-and-security) |
+| Contributions, disclosure, contacts, and license | [Contributing](../CONTRIBUTING.md), [security](../SECURITY.md), and [README footer](../README.md#documentation) |
 
 ## Branch-specific features
 
@@ -40,8 +40,8 @@ or hosted-script endpoints listed below.
 | Shared-key management | The archived service and management scripts use their own HTTP/key rules. The README contains conflicting descriptions of key requirements; consult the pinned [server source](https://github.com/Squid-Proxy-Lovers/ccp/blob/6aa65df2dd5e8250594ac3b4797abaa6af09a99a/crates/server/src/lib.rs) for that revision. |
 
 The archive's LAN address is an example from that deployment. Use the endpoint
-provided by your server operator. Current installers support Linux and macOS;
-the archived PowerShell workflow has its own branch-specific setup.
+provided by your server operator. For current platforms, follow the
+[installation guide](../README.md#install).
 
 ## Reading older claims
 
