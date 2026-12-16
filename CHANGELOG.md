@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] - 2026-12-16
 
 ### Added
 
@@ -18,9 +18,11 @@
 
 ### Changed
 
+- The README now focuses on installation and first use. The
+  [installation guide](docs/install.md) covers upgrades, release verification
+  and uninstalling.
 - The client and server explicitly select TLS providers. Native connections
   use AWS-LC by default and respect an existing process provider.
-
 - When all workspace slots are busy, accepted HTTPS and mTLS connections wait
   up to five seconds for a slot. The listeners pause at twice the slot count
   in active and waiting connections combined. Set `CCP_MAX_CONNECTIONS` to

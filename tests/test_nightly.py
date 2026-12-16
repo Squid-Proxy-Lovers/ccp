@@ -266,6 +266,11 @@ class ReleaseContractTests(unittest.TestCase):
         (self.dist / self.contract.PROVENANCE).write_bytes(b"fixture verifier boundary")
         self.raw = (self.dist / self.contract.MANIFEST).read_bytes()
         self.manifest = self.contract.decode(self.raw)
+        self.version = tomllib.loads((ROOT / "crates/client/Cargo.toml").read_text())["package"][
+            "version"
+        ]
+        self.tag = f"v{self.version}"
+        self.channel = "rc" if "-rc." in self.version else "stable"
 
     def future_manifest(self):
         data = json.loads(self.raw)
@@ -368,9 +373,9 @@ class ReleaseContractTests(unittest.TestCase):
             target = source / name
             target.parent.mkdir(parents=True, exist_ok=True)
             raw = (ROOT / name).read_text()
-            raw = raw.replace(
-                'version = "' + self.contract.source_version(ROOT) + '"', 'version = "0.3.0"'
-            )
+            if name.endswith("Cargo.toml") or name == "mcp/pyproject.toml":
+                # Rust and Python spell release candidates differently.
+                raw = re.sub(r'^version = "[^"]+"$', 'version = "0.3.0"', raw, flags=re.M)
             raw = re.sub(
                 r"(const (?:PROTOCOL_VERSION|API_VERSION|PROFILE_MIN_FORMAT|PROFILE_FORMAT|SCHEMA_VERSION): u32 = )([0-9]+)",
                 lambda match: match[1] + str(int(match[2]) + 1),
@@ -393,7 +398,7 @@ class ReleaseContractTests(unittest.TestCase):
         self.assertIn(name, (self.dist / "SHA256SUMS").read_text())
         nightly.verify(self.dist, SHA)
         with patch.object(self.contract.subprocess, "run"):
-            result = self.contract.verify(self.dist, "stable", "v0.2.0", "windows-x86_64")
+            result = self.contract.verify(self.dist, self.channel, self.tag, "windows-x86_64")
         self.assertEqual(result.client_assets("windows-x86_64")[0], name)
         platforms = tuple(p for p in self.contract.PLATFORMS if p != "windows-x86_64")
         assets = tuple(a for a in self.contract.ASSETS if a != name)
@@ -404,7 +409,7 @@ class ReleaseContractTests(unittest.TestCase):
             patch.object(sys.modules[self.contract.decode.__module__], "ASSETS", assets),
             patch.object(self.contract.subprocess, "run"),
         ):
-            older = self.contract.verify(self.dist, "stable", "v0.2.0", "linux-x86_64")
+            older = self.contract.verify(self.dist, self.channel, self.tag, "linux-x86_64")
             self.assertEqual(older.value(), self.manifest.value())
             self.assertNotIn(name, older.artifacts)
             self.assertIn(name, older.unknown_artifacts)
@@ -469,7 +474,7 @@ class ReleaseContractTests(unittest.TestCase):
         ):
             self.contract.verify(self.dist, "nightly", TAG, "linux-x86_64")
         for channel, tag, reason in (
-            ("stable", "v0.3.0", "Tag and package version differ"),
+            ("stable", "v0.2.0", "Tag and package version differ"),
             ("nightly", TAG.replace("a" * 12, "b" * 12), "Nightly tag and source differ"),
             ("custom", TAG, "Unsupported release channel"),
         ):
@@ -693,11 +698,28 @@ class ReleaseContractTests(unittest.TestCase):
             self.contract.verify_provenance(self.dist, manifest, "refs/heads/main")
         proof.assert_not_called()
 
+    def test_workspace_versions_and_local_requirements_match_the_release(self):
+        members = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["members"]
+        packages = tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
+        locked = {p["name"]: p["version"] for p in packages if "source" not in p}
+        for member in members:
+            with self.subTest(member=member):
+                manifest = tomllib.loads((ROOT / member / "Cargo.toml").read_text())
+                package = manifest["package"]
+                self.assertEqual(package["version"], self.version)
+                self.assertEqual(locked[package["name"]], self.version)
+                for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+                    for name, dep in manifest.get(section, {}).items():
+                        if isinstance(dep, dict) and "path" in dep:
+                            self.assertEqual(dep["version"], self.version, name)
+        mcp = tomllib.loads((ROOT / "mcp/pyproject.toml").read_text())
+        self.assertEqual(mcp["project"]["version"], self.version.replace("-rc.", "rc"))
+
     def test_producer_binds_all_bytes_and_actual_source_versions_contracts(self):
         value = self.manifest.value()
         self.assertEqual(value["repository"], "Squid-Proxy-Lovers/ccp")
         self.assertEqual(value["source_sha"], SHA)
-        self.assertEqual(value["package_version"], "0.2.0")
+        self.assertEqual(value["package_version"], self.version)
         self.assertEqual(
             value["contracts"],
             {
@@ -760,12 +782,12 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_release_selection_pins_stable_version_or_main_nightly_source(self):
         self.assertEqual(
-            self.contract.source_ref("stable", "v0.2.0", self.manifest), "refs/tags/v0.2.0"
+            self.contract.source_ref(self.channel, self.tag, self.manifest), f"refs/tags/{self.tag}"
         )
         self.assertEqual(self.contract.source_ref("nightly", TAG, self.manifest), "refs/heads/main")
         for channel, tag in [
             ("stable", "latest"),
-            ("stable", "v0.3.0"),
+            ("stable", "v0.2.0"),
             ("nightly", "nightly"),
             ("nightly", TAG.replace("a" * 12, "b" * 12)),
             ("custom", TAG),
@@ -825,13 +847,13 @@ class ReleaseContractTests(unittest.TestCase):
                 patch.object(self.contract.subprocess, "run", side_effect=error),
                 self.assertRaises(ValueError) as caught,
             ):
-                self.contract.verify(self.dist, "stable", "v0.2.0", "linux-x86_64")
+                self.contract.verify(self.dist, self.channel, self.tag, "linux-x86_64")
             self.assertNotIn("PRIVATE_VERIFIER", str(caught.exception))
             self.assertIn("no checksum fallback", str(caught.exception))
         self.assertEqual({p.name: p.read_bytes() for p in self.dist.iterdir()}, before)
         (self.dist / self.contract.PROVENANCE).unlink()
         with patch.object(self.contract.subprocess, "run") as verifier, self.assertRaises(OSError):
-            self.contract.verify(self.dist, "stable", "v0.2.0", "linux-x86_64")
+            self.contract.verify(self.dist, self.channel, self.tag, "linux-x86_64")
         verifier.assert_not_called()
 
     def test_corrupt_pair_or_symlink_is_refused_even_after_publisher_verification(self):

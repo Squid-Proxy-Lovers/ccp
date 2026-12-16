@@ -26,8 +26,11 @@ The installer selects the first real Python application on PATH and checks its
 minimum version. Microsoft Store aliases under `%LOCALAPPDATA%\Microsoft\WindowsApps`
 are ignored; install Python 3.10 or newer if no real interpreter is available.
 
+Use the following command once v0.2.1 is published. Until then, run
+`.\install.ps1` from the checkout to install the current stable assets.
+
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1 | iex
 ```
 
 The versioned URL pins the bootstrap bytes to a release tag, signed and immutable
@@ -35,16 +38,16 @@ by project policy. Fetching and running that script trusts GitHub transport and
 the repository content at that tag; the bootstrap itself is not
 attestation-verified before it runs. The script then authenticates every installed
 release component as described below.
-Review a replacement release before changing this URL. The v0.2.0 bootstrap
-registers the native `ccp` entry. The `-WorkspaceMcp` and `-Uninstall` examples
-below use the script in this checkout, even when installing stable assets.
+Review a replacement release before changing this URL. The v0.2.1 installer
+registers the native `ccp` entry by default and supports `-WorkspaceMcp`
+and `-Uninstall`.
 
 This selects the latest stable release from the official GitHub repository.
 To select the latest published nightly, or pin a dated nightly, invoke the same
 script with parameters:
 
 ```powershell
-$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.0/install.ps1
+$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1
 & ([scriptblock]::Create($installer)) -Channel nightly
 # Pinning also requires -Channel nightly:
 # & ([scriptblock]::Create($installer)) -Channel nightly -Version nightly-YYYY-MM-DD-<12-character-SHA>
@@ -86,9 +89,9 @@ The installer adds CCP to detected Claude, Codex and Cursor configurations, and
 refreshes entries it previously configured to use the new matched generation.
 Customized entries are retained with a reminder to check their paths. Missing
 hosts are reported. Codex configuration requires `codex` on PATH with
-`codex mcp add` and `codex mcp get --json`. The checkout installer also uses
-`codex mcp list --json`. Unrelated JSON settings remain intact. Before
-modifying an existing JSON or Codex config, the installer saves a timestamped
+`codex mcp add`, `codex mcp get --json` and `codex mcp list --json`.
+Unrelated JSON settings remain intact. Before modifying an existing JSON
+or Codex config, the installer saves a timestamped
 `.backup.*` copy beside it and retains the three most recent installer-recorded
 backups per config. Modified or unregistered backups are left alone. Codex edits
 use a private staged `CODEX_HOME`.
@@ -121,12 +124,12 @@ Windows console through `rpassword`.
 
 ### Register the workspace bridge on Windows
 
-From the root of the current checkout, run the following command to add
-`ccp-workspace` alongside `ccp` for detected Claude, Cursor and Codex hosts.
-The v0.2.0 script assigned to `$installer` above predates this switch.
+Use the v0.2.1 script assigned to `$installer` above to add `ccp-workspace`
+alongside `ccp` for detected Claude, Cursor and Codex hosts. From a checkout,
+you can also run `.\install.ps1 -WorkspaceMcp`.
 
 ```powershell
-.\install.ps1 -WorkspaceMcp
+& ([scriptblock]::Create($installer)) -WorkspaceMcp
 ```
 
 The installer validates the [workspace bridge](workspace-mcp.md) before
@@ -155,11 +158,11 @@ workspace ownership record.
 
 ### Uninstall on Windows
 
-The v0.2.0 bootstrap predates uninstall support. Run this command from the
-current checkout. If you chose a custom directory, pass the same `-InstallDir`.
+Use the same v0.2.1 installer or run `.\install.ps1 -Uninstall` from the
+checkout. If you chose a custom directory, pass the same `-InstallDir`.
 
 ```powershell
-.\install.ps1 -Uninstall
+& ([scriptblock]::Create($installer)) -Uninstall
 ```
 
 `-Uninstall` accepts only `-InstallDir`. `-Channel`, `-Version` and `-WorkspaceMcp` are

@@ -56,31 +56,32 @@ nightly pins, see [nightly builds](nightly-builds.md).
 
 ### Linux binaries
 
-The v0.2.0 Linux binaries require glibc 2.38 or newer. On Ubuntu 22.04,
-including WSL installations using that distribution, build from source or
-choose a release or nightly built with static musl. This checkout's release
-workflow builds static Linux binaries for x86_64 and ARM64 under the same
-asset names. Static musl uses DNS and `/etc/hosts` for name resolution. If
+The v0.2.0 Linux binaries require glibc 2.38 or newer. For Ubuntu 22.04
+and WSL, use a static musl build from v0.2.1 or a matching nightly, or
+build from source. The x86_64 and ARM64 asset names stay the same.
+Static musl uses DNS and `/etc/hosts` for name resolution. If
 your network relies on glibc Name Service Switch (NSS) modules, use
 `--from-source` on a glibc system.
 
 ## Windows client
 
 On x86_64 Windows, use PowerShell 5.1+, Python 3.10+ (`python` on PATH), and a
-recent GitHub CLI with attestation verification:
+recent GitHub CLI with attestation verification. Once v0.2.1 is published,
+install it with the following command. Until then, run `.\install.ps1` from
+this checkout to install the latest stable assets.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.0/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1 | iex
 ```
 
-The bootstrap is pinned to the v0.2.0 tag, signed and immutable by project policy.
+The bootstrap is pinned to the v0.2.1 tag, signed and immutable by project policy.
 It selects the latest stable release, verifies its assets against an authenticated
 manifest, installs under `%LOCALAPPDATA%\ccp\bin`, updates the user PATH and
 configures MCP with backups. The server is not supported on Windows. See the
 [Windows guide](client.md#windows-installation) for options and trust details.
 
-The v0.2.0 script registers the native bridge. To add the workspace bridge too,
-run `.\install.ps1 -WorkspaceMcp` from the current checkout in PowerShell.
+By default the installer registers the native bridge. To add the workspace
+bridge too, pass `-WorkspaceMcp` as described in the Windows guide.
 Re-run the same installer to update. See
 [workspace registration on Windows](client.md#register-the-workspace-bridge-on-windows)
 for profile permissions and how to keep managed entries current on upgrades.
@@ -92,7 +93,7 @@ docker run --name ccp -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   -v ccp-data:/var/lib/ccp/server ghcr.io/squid-proxy-lovers/ccp:latest
 ```
 
-For an exact v0.2.0 pin, use `ghcr.io/squid-proxy-lovers/ccp:2dd14e4f7966f93791485681269b4b8c386c5475`.
+Once published, pin v0.2.1 with `ghcr.io/squid-proxy-lovers/ccp:v0.2.1`.
 
 The default command starts browser setup. Keep the volume and read the setup
 link in the container log. Stable builds publish `:latest` and the full commit
@@ -102,11 +103,11 @@ leave `:latest` unchanged. See [Docker and remote names](workspace-foundation.md
 
 ## Build from source
 
-The following example builds the v0.2.0 release. It requires Rust 1.89+,
+The following example builds the v0.2.1 tag once published. It requires Rust 1.89+,
 Node.js 24 and npm for the embedded panel.
 
 ```bash
-git clone --branch v0.2.0 https://github.com/squid-proxy-lovers/ccp.git
+git clone --branch v0.2.1 https://github.com/squid-proxy-lovers/ccp.git
 cd ccp
 npm ci --prefix crates/server/web --ignore-scripts
 cargo build --workspace --release --locked
@@ -120,7 +121,7 @@ Installed servers embed the panel and do not need Node.js. See
 
 ## Verify release assets
 
-[Release assets](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.0)
+[Release assets](https://github.com/Squid-Proxy-Lovers/ccp/releases)
 include `SHA256SUMS`. Check downloaded bytes against it; checksums alone do not
 authenticate the publisher. With the downloaded manifest and provenance bundle,
 GitHub CLI can verify the manifest's attestation:

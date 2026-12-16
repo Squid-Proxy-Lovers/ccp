@@ -75,13 +75,34 @@ class ManagedBundleTests(unittest.TestCase):
 
     def prepare(self, sha="a" * 40):
         contract.prepare(ROOT, self.inputs, sha)
+        # The managed install and update fixtures simulate the v0.2.0 release.
+        path = self.inputs / contract.MANIFEST
+        data = json.loads(path.read_bytes())
+        data["package_version"] = "0.2.0"
+        path.write_text(json.dumps(data))
 
-    def stage(self):
+    def stage(self, tag="v0.2.0", channel="stable"):
         with (
             patch.object(contract, "verify_provenance"),
             patch.object(build_module, "build", side_effect=fake_build),
         ):
-            return self.store.stage(self.inputs, "stable", "v0.2.0")
+            return self.store.stage(self.inputs, channel, tag)
+
+    def test_staging_checkout_release_preserves_active_fixture_version(self):
+        active = self.stage()
+        self.store.activate(active.generation_id, 0)
+        contract.prepare(ROOT, self.inputs, "b" * 40)
+        version = contract.source_version(ROOT)
+        # Managed installs accept only stable and nightly channels. An RC
+        # checkout can still produce a nightly identified by its source SHA.
+        if "-rc." in version:
+            candidate = self.stage("nightly-2026-01-02-bbbbbbbbbbbb", "nightly")
+        else:
+            candidate = self.stage("v" + version)
+        self.assertEqual(candidate.manifest.package_version, version)
+        self.assertEqual(self.store.pointer().current, active.generation_id)
+        installed = self.store.generation(active.generation_id)
+        self.assertEqual(installed.manifest.package_version, "0.2.0")
 
     def future_manifest(self):
         path = self.inputs / contract.MANIFEST
@@ -167,7 +188,7 @@ class ManagedBundleTests(unittest.TestCase):
                 patch.object(build_module, "build") as builder,
                 self.assertRaisesRegex(ValueError, "^" + reason + "$"),
             ):
-                self.store.stage(self.inputs, "stable", "v" + contract.source_version(ROOT))
+                self.store.stage(self.inputs, "stable", "v0.2.0")
             builder.assert_not_called()
             self.assertEqual((self.store.root / "current.json").read_bytes(), pointer)
             self.assertEqual(
@@ -182,7 +203,7 @@ class ManagedBundleTests(unittest.TestCase):
             patch.object(build_module, "build") as builder,
             self.assertRaisesRegex(ValueError, "^Unsupported managed client platform$"),
         ):
-            self.store.stage(self.inputs, "stable", "v" + contract.source_version(ROOT))
+            self.store.stage(self.inputs, "stable", "v0.2.0")
         builder.assert_not_called()
 
     def test_reopened_store_checks_host_and_manifest_platform_before_client_lookup(self):

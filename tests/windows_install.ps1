@@ -63,7 +63,6 @@ $script:CodexFailureReached = $false
 $script:WorkspaceChecks = 0
 $script:BridgeBytes = 'fixture'
 $script:DownloadUrls = [Collections.Generic.List[string]]::new()
-$script:LatestStableTag = 'v0.2.0'
 $savedEnvironment = @{}
 foreach ($name in @('OS', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'Path')) {
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -1170,7 +1169,7 @@ function Get-CcpReleaseResponse {
         return @{ tag_name = $script:LatestStableTag; draft = $false; prerelease = $false }
     }
     return @(
-        @{ tag_name = 'v0.2.0'; draft = $false; prerelease = $false; published_at = '2026-01-04' },
+        @{ tag_name = $script:LatestStableTag; draft = $false; prerelease = $false; published_at = '2026-01-04' },
         @{ tag_name = 'nightly-2026-01-02-aaaaaaaaaaaa'; draft = $false; prerelease = $true; published_at = '2026-01-02' },
         @{ tag_name = 'nightly-2026-01-03-aaaaaaaaaaaa'; draft = $true; prerelease = $true; published_at = '2026-01-03' }
     )
@@ -1232,7 +1231,7 @@ try {
     Confirm-TestCondition (-not (Test-CcpBootstrapRef 'v0.3.0' '0.2.0-rc.2')) 'RC source accepted a different stable version.'
     Confirm-TestCondition (-not (Test-CcpBootstrapRef 'v0.2.0' '0.2.1-rc.2')) 'RC source accepted a different patch version.'
     Confirm-TestCondition (-not (Test-CcpBootstrapRef 'v0.2.0' '0.2.0-beta.1')) 'An unrelated prerelease suffix was stripped.'
-    foreach ($document in @('README.md', 'docs/client.md')) {
+    foreach ($document in @('README.md', 'docs/client.md', 'docs/install.md')) {
         $instructions = Get-Content -Encoding UTF8 -LiteralPath (Join-Path $root $document) -Raw
         $urls = [regex]::Matches($instructions, 'https://raw\.githubusercontent\.com/squid-proxy-lovers/ccp/([^/\s]+)/install\.ps1')
         Confirm-TestCondition ($urls.Count -gt 0) 'Bootstrap instructions are missing a pinned URL.'
@@ -1244,36 +1243,38 @@ try {
     # The bootstrap checkout may be an RC; the mocked selected release is stable.
     # Keep $packaged.package_version above unchanged for source-version pin checks.
     $manifest.package_version = $packaged.package_version -creplace '-rc\.[0-9]+$', ''
+    $stableTag = "v$($manifest.package_version)"
+    $script:LatestStableTag = $stableTag
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
     [IO.File]::WriteAllText((Join-Path $fixture 'ccp-provenance.json'), 'fixture attestation')
-    Confirm-TestCondition ((Get-CcpReleaseTag stable '') -eq 'v0.2.0') 'Stable selection failed.'
+    Confirm-TestCondition ((Get-CcpReleaseTag stable '') -eq $stableTag) 'Stable selection failed.'
     try {
         foreach ($invalid in @('v0.2.0-rc.1', 'v0.2.0-beta.1', 'v0.2.0+build', 'v00.2.0', 'v0.02.0', 'v0.2.00')) {
             $script:LatestStableTag = $invalid
             Confirm-TestFailure { Get-CcpReleaseTag stable '' } 'A malformed or prerelease latest tag was accepted as stable.'
         }
-    } finally { $script:LatestStableTag = 'v0.2.0' }
+    } finally { $script:LatestStableTag = $stableTag }
     Confirm-TestCondition ((Get-CcpReleaseTag nightly '') -eq 'nightly-2026-01-02-aaaaaaaaaaaa') 'Nightly selection included a draft.'
     Confirm-TestFailure { Get-CcpReleaseTag stable 'nightly-2026-01-02-aaaaaaaaaaaa' } 'Stable accepted a nightly pin.'
     Confirm-TestFailure { Get-CcpReleaseTag nightly '../bad' } 'Invalid tag accepted.'
-    Confirm-CcpRelease $fixture stable 'v0.2.0'
+    Confirm-CcpRelease $fixture stable $stableTag
     $arguments = $script:NativeCalls[-1].Arguments
     foreach ($flag in @('--bundle', '--hostname', '--repo', '--cert-identity', '--cert-oidc-issuer',
             '--source-ref', '--source-digest', '--signer-digest', '--deny-self-hosted-runners')) {
         Confirm-TestCondition ($arguments -contains $flag) "Missing publisher policy: $flag"
     }
-    Confirm-TestCondition ($arguments -contains 'refs/tags/v0.2.0') 'Wrong stable provenance ref.'
+    Confirm-TestCondition ($arguments -contains "refs/tags/$stableTag") 'Wrong stable provenance ref.'
     Confirm-CcpRelease $fixture nightly 'nightly-2026-01-02-aaaaaaaaaaaa'
     Confirm-TestCondition ($script:NativeCalls[-1].Arguments -contains 'refs/heads/main') 'Wrong nightly provenance ref.'
-    Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.3.0' } 'Stable mismatch accepted.'
+    Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.1.1' } 'Stable mismatch accepted.'
     Confirm-TestFailure { Confirm-CcpRelease $fixture nightly 'nightly-2026-01-02-bbbbbbbbbbbb' } 'Nightly mismatch accepted.'
     $manifest.repository = 'untrusted/ccp'
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
-    Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.2.0' } 'Foreign publisher accepted.'
+    Confirm-TestFailure { Confirm-CcpRelease $fixture stable $stableTag } 'Foreign publisher accepted.'
     $manifest.repository = $CcpRepository
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
     $script:RejectAttestation = $true
-    Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.2.0' } 'Attestation failure accepted.'
+    Confirm-TestFailure { Confirm-CcpRelease $fixture stable $stableTag } 'Attestation failure accepted.'
     $script:RejectAttestation = $false
     foreach ($name in @($CcpClientAsset, 'ccp-mcp.tar.gz', 'build-info.json')) {
         $path = Join-Path $fixture $name
@@ -1281,12 +1282,12 @@ try {
         $tampered = $original.Clone()
         $tampered[0] = $tampered[0] -bxor 1
         [IO.File]::WriteAllBytes($path, $tampered)
-        Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.2.0' } "Tampered $name accepted."
+        Confirm-TestFailure { Confirm-CcpRelease $fixture stable $stableTag } "Tampered $name accepted."
         [IO.File]::WriteAllBytes($path, $original)
     }
     $manifest.artifacts.Remove($CcpClientAsset)
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath
-    Confirm-TestFailure { Confirm-CcpRelease $fixture stable 'v0.2.0' } 'Missing client manifest entry accepted.'
+    Confirm-TestFailure { Confirm-CcpRelease $fixture stable $stableTag } 'Missing client manifest entry accepted.'
     $manifest.artifacts[$CcpClientAsset] = @{
         size = (Get-Item (Join-Path $fixture $CcpClientAsset)).Length
         sha256 = (Get-FileHash (Join-Path $fixture $CcpClientAsset)).Hash.ToLowerInvariant()
@@ -1306,13 +1307,13 @@ try {
     New-Item -ItemType Directory -Force -Path $legacyScripts | Out-Null
     [IO.File]::WriteAllText((Join-Path $legacyScripts 'python.exe'), 'legacy interpreter')
     [IO.File]::WriteAllText((Join-Path $legacyScripts 'ccp-mcp-server.exe'), 'legacy bridge')
-    $script:LatestStableTag = 'v0.2.0-rc.1'
+    $script:LatestStableTag = "$stableTag-rc.1"
     $downloadsBefore = $script:DownloadUrls.Count
     try {
         Confirm-TestFailure { Install-CcpWindows stable '' $InstallDir } 'A mislabeled release candidate was installed as stable.'
         Confirm-TestCondition ($script:LastFailureMessage.Contains('No valid stable release')) 'The mislabeled release was not rejected by stable discovery.'
         Confirm-TestCondition ($script:DownloadUrls.Count -eq $downloadsBefore -and -not (Test-Path -LiteralPath $InstallDir)) 'Rejected stable discovery downloaded or installed files.'
-    } finally { $script:LatestStableTag = 'v0.2.0' }
+    } finally { $script:LatestStableTag = $stableTag }
     $script:RejectAttestation = $true
     Confirm-TestFailure { Install-CcpWindows stable '' $InstallDir } 'Full flow ignored attestation failure.'
     Confirm-TestCondition (-not (Test-Path -LiteralPath $InstallDir)) 'Failed verification created the install directory.'
@@ -1417,7 +1418,7 @@ try {
     Confirm-TestFailure { Publish-CcpFile (Join-Path $fixture $CcpClientAsset) $directoryTarget } 'Directory destination accepted.'
     Confirm-TestCondition (@(Get-ChildItem -LiteralPath $InstallDir -Force -Filter '.ccp-stage-*').Count -eq 0) 'Staging files leaked.'
     foreach ($url in $script:DownloadUrls) {
-        Confirm-TestCondition ($url.StartsWith("https://github.com/$CcpRepository/releases/download/v0.2.0/")) 'Download used an unofficial or moving release URL.'
+        Confirm-TestCondition ($url.StartsWith("https://github.com/$CcpRepository/releases/download/$stableTag/")) 'Download used an unofficial or moving release URL.'
     }
     if ($savedEnvironment['OS'] -eq 'Windows_NT') {
         $savedPath = [Environment]::GetEnvironmentVariable('Path', 'User')
