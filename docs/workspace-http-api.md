@@ -143,6 +143,7 @@ inner TLS peer.
 | HTTPS | `POST /api/v1/admin/content/entries/purge` | Current scoped owner/admin key; explicitly confirmed, revision-bound purge of an individually archived entry, including in archived workspaces |
 | HTTPS | `POST /api/v1/admin/session/login` | Existing admin key in strict JSON, matching Origin and initial CSRF marker; ephemeral cookie issued |
 | HTTPS | `GET /api/v1/admin/session` | Current cookie session and live admin key; metadata and per-session CSRF token |
+| HTTPS | `GET` or `POST /api/v1/admin/updates` | [Instance browser session only](workspace-browser-session.md#check-server-updates). GET reads server update status. POST requires matching Origin and CSRF to queue a check or confirmed install |
 | HTTPS | `POST /api/v1/admin/session/logout` | Session cookie, matching Origin and CSRF; removes only this session |
 | HTTPS | `POST /api/v1/admin/content/retention/get` | Current administrative workspace read access; current policy metadata |
 | HTTPS | `POST /api/v1/admin/content/retention/change` | Current scoped workspace owner/admin; explicit confirmed timed enable or manual disable with nonce/revision |

@@ -6,7 +6,6 @@
 
 - `ccp update` and `ccp-server update` verify and install newer stable
   standalone binaries on Linux and macOS. Use `--check` to check only.
-  Start a native session named `update` with `ccp-server -- update`.
 - Instance admins can check for server updates in the panel. Operators can
   enable confirmed installs or automatic patch updates with
   [`CCP_SERVER_UPDATES`](docs/install.md#server-updates-in-the-admin-panel).
@@ -14,6 +13,9 @@
 
 ### Changed
 
+- **Breaking change.** `ccp-server update` now runs the updater. Use
+  `ccp-server -- update` in scripts and services that start a native
+  session named `update`.
 - `make guide` suggests source files, guides and checks for a change. The
   same suggestions appear in pull request summaries.
 - The admin panel builds with Vite 8.3.8.
