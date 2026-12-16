@@ -41,7 +41,7 @@ pub(super) fn dispatch(
             if !matches!(metadata.scope, crate::foundation::AdminKeyScope::Instance) {
                 return Err(Error::Forbidden);
             }
-            state.updates.request(input)
+            state.updates.request(input, session.key_id)
         }
         (&Method::POST, LOGIN) => handlers::login(state, store, input, now),
         (&Method::GET, STATUS) => handlers::status(state, store, input, now),

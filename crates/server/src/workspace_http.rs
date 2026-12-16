@@ -171,12 +171,17 @@ impl WorkspaceServer {
             self.cleanup_budget.clone(),
         ));
         let mut report = Report::default();
-        let updater = self.state.updates.run();
-        tokio::pin!(updater);
+        // Update work has its own lifetime and consumes no HTTP admission slots.
+        let mut updater = JoinSet::new();
+        let state = self.state.clone();
+        updater.spawn(async move { state.updates.run().await });
         let outcome = loop {
             let accepting = session::can_accept(tasks.len(), slots);
             tokio::select! {
-                result = &mut updater => break result,
+                Some(result) = updater.join_next() => {
+                    result.context("server update worker failed")?;
+                    bail!("server update worker stopped unexpectedly");
+                }
                 result = &mut shutdown => break result,
                 result = self.https.accept(), if accepting => {
                     let (socket, _) = result.context("HTTPS accept failed")?;
@@ -189,6 +194,7 @@ impl WorkspaceServer {
                 result = tasks.join_next(), if !tasks.is_empty() => collect_task(result, &mut report)?,
             }
         };
+        updater.shutdown().await;
         stop.send(true)
             .context("workspace shutdown channel failed")?;
         let drain = async {

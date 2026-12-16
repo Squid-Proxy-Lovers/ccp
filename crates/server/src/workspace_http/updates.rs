@@ -10,6 +10,9 @@ use super::{
 };
 use ccp_update::{CURRENT, Component, Release, Target};
 use hyper::Method;
+use uuid::Uuid;
+
+mod worker;
 use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, time::Duration};
 use tokio::{
@@ -44,6 +47,8 @@ enum Action {
 
 #[derive(Serialize)]
 struct Status {
+    #[serde(skip)]
+    requester: Option<Uuid>,
     current: &'static str,
     mode: Mode,
     latest: Option<String>,
@@ -55,6 +60,7 @@ struct Status {
 impl Status {
     fn new(mode: Mode) -> Self {
         Self {
+            requester: None,
             current: CURRENT,
             mode,
             latest: None,
@@ -84,6 +90,7 @@ impl Status {
                 Phase::Installing
             }
         };
+        self.requester = None;
         self.error = None;
         Ok(())
     }
@@ -119,13 +126,28 @@ pub(super) struct Updates {
     target: Option<Target>,
 }
 
+impl Mode {
+    fn configured(value: Option<&std::ffi::OsStr>) -> Self {
+        let Some(value) = value else {
+            return Self::Disabled;
+        };
+        match value.to_str() {
+            Some("automatic") => Self::Automatic,
+            Some("manual") => Self::Manual,
+            Some("disabled") => Self::Disabled,
+            _ => {
+                eprintln!(
+                    "Invalid CCP_SERVER_UPDATES. Expected disabled, manual or automatic. Installation disabled."
+                );
+                Self::Disabled
+            }
+        }
+    }
+}
+
 impl Updates {
     pub(super) fn new() -> Self {
-        let requested = match std::env::var("CCP_SERVER_UPDATES").as_deref() {
-            Ok("automatic") => Mode::Automatic,
-            Ok("manual") => Mode::Manual,
-            _ => Mode::Disabled,
-        };
+        let requested = Mode::configured(std::env::var_os("CCP_SERVER_UPDATES").as_deref());
         let target = if requested == Mode::Disabled {
             None
         } else {
@@ -152,68 +174,14 @@ impl Updates {
         self.status.lock().map_err(|_poisoned| Error::Unavailable)
     }
 
-    pub(super) fn request(&self, input: &Input) -> Result<Reply, Error> {
+    pub(super) fn request(&self, input: &Input, requester: Uuid) -> Result<Reply, Error> {
         let mut status = self.lock()?;
         if input.method == Method::POST {
             status.start(dispatch::decode(&input.body)?)?;
+            status.requester = Some(requester);
             self.wake.notify_one();
         }
         response::success(&*status)
-    }
-
-    pub(super) async fn run(&self) -> anyhow::Result<()> {
-        let mut daily = interval(Duration::from_secs(86400));
-        daily.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        loop {
-            let automatic = tokio::select! {
-                _ = self.wake.notified() => false,
-                _ = daily.tick() => true,
-            };
-            if automatic {
-                let Ok(mut status) = self.lock() else {
-                    continue;
-                };
-                if status.mode != Mode::Automatic || status.start(Action::Check {}).is_err() {
-                    continue;
-                }
-            }
-            if let Err(error) = self.execute(automatic).await {
-                eprintln!("Server update failed: {error}");
-                if let Ok(mut status) = self.lock() {
-                    let reason = if status.state == Phase::Installing {
-                        "Installation failed. Check GitHub CLI, release compatibility and file permissions on the server."
-                    } else {
-                        "Could not check GitHub for a stable release. Try again later."
-                    };
-                    status.fail(reason);
-                }
-            }
-        }
-    }
-
-    async fn execute(&self, automatic: bool) -> anyhow::Result<()> {
-        let release = Release::latest().await?;
-        let install = self
-            .status
-            .lock()
-            .map_err(|_poisoned| anyhow::anyhow!("update state unavailable"))?
-            .found(
-                release.version(),
-                release.available()?,
-                automatic && release.is_patch()?,
-            );
-        if install {
-            let target = self
-                .target
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("installation disabled"))?;
-            release.install(target).await?;
-            if let Ok(mut status) = self.lock() {
-                status.available = false;
-                status.state = Phase::RestartRequired;
-            }
-        }
-        Ok(())
     }
 }
 

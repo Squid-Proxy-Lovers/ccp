@@ -72,10 +72,13 @@ async fn check_request_queues_one_job_and_exposes_busy_state() {
         cookie: None,
         csrf: None,
     };
-    let reply = updates.request(&input).unwrap();
+    let reply = updates.request(&input, Uuid::new_v4()).unwrap();
     assert!(reply.status().is_success());
     assert_eq!(updates.lock().unwrap().state, Phase::Checking);
-    assert!(matches!(updates.request(&input), Err(Error::Conflict)));
+    assert!(matches!(
+        updates.request(&input, Uuid::new_v4()),
+        Err(Error::Conflict)
+    ));
     tokio::time::timeout(Duration::from_secs(1), updates.wake.notified())
         .await
         .unwrap();
