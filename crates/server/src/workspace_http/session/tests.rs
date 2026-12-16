@@ -150,6 +150,19 @@ fn admission_slots_default_and_clamp() {
     assert_eq!(parse_admission_slots(Some("100000")), 4096);
     assert_eq!(parse_admission_slots(Some("99999999999999999999999")), 64);
 }
+
+#[test]
+fn admission_pauses_after_one_queued_batch_and_resumes_when_a_task_leaves() {
+    for slots in [16_u16, 64, 256, 4096] {
+        let active = usize::from(slots);
+        let retention_worker = 1;
+        let full = retention_worker + active + active;
+        assert!(can_accept(retention_worker + active, slots));
+        assert!(!can_accept(full, slots));
+        assert!(can_accept(full - 1, slots));
+    }
+}
+
 struct Fixture {
     directory: std::path::PathBuf,
     lease: DirectoryLease,
@@ -215,6 +228,7 @@ async fn busy_slots_queue_a_connection_until_one_frees() {
         receiver,
         budget.clone(),
     ));
+    tokio::task::yield_now().await;
     advance(Duration::from_secs(4)).await;
     assert!(!task.is_finished());
     drop(held);
@@ -257,8 +271,14 @@ async fn queued_connection_closes_after_the_admission_wait() {
         receiver,
         budget.clone(),
     ));
-    advance(ADMISSION_WAIT + Duration::from_secs(1)).await;
-    task.await.unwrap().unwrap();
+    tokio::task::yield_now().await;
+    advance(ADMISSION_WAIT - Duration::from_secs(1)).await;
+    assert!(!task.is_finished());
+    timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     assert_eq!(b.read(&mut [0; 1]).await.unwrap(), 0);
     assert_eq!(budget.available_permits(), 0);
     drop(held);
@@ -279,9 +299,14 @@ async fn shutdown_releases_a_queued_connection() {
         receiver,
         budget.clone(),
     ));
+    tokio::task::yield_now().await;
     advance(Duration::from_secs(1)).await;
     stop.send(true).unwrap();
-    task.await.unwrap().unwrap();
+    timeout(Duration::from_secs(1), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     drop(held);
     assert_eq!(budget.available_permits(), 1);
     drop(b);

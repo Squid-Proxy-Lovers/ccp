@@ -87,9 +87,13 @@ to 16 through 4096, and a missing or non-numeric value keeps 64:
 CCP_MAX_CONNECTIONS=256 ccp-server up --data-dir ./ccp-data
 ```
 
-When every slot is busy, a new connection waits up to five seconds for a free
-slot. A waiting connection holds no slot, and its 120-second connection deadline
-starts when it is admitted. If no slot frees in time, or the server shuts down,
+The server accepts up to twice the slot count in active and waiting connections
+combined. At that limit, both listeners pause until a connection task finishes.
+Further connections remain subject to the operating system's listen backlog.
+
+When every slot is busy, an accepted connection waits up to five seconds for a
+free slot. A waiting connection holds no slot. Its 120-second deadline starts
+at admission. If no slot frees in time, or the server shuts down,
 the server closes the connection without a response. Clients with long round
 trips hold slots longer, so a server with many distant clients may need more
 slots. Shutdown waits for every slot, so database jobs still drain first.

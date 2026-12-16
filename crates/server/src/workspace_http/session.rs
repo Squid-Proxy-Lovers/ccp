@@ -42,6 +42,14 @@ pub(super) struct Endpoint {
 /// How long an accepted connection waits for a free slot before it is closed.
 const ADMISSION_WAIT: Duration = Duration::from_secs(5);
 const CONNECTION_DEADLINE: Duration = Duration::from_secs(120);
+
+/// Allow one extra batch of sockets while all slots are busy. The JoinSet
+/// also tracks the retention worker. Once full, both listeners leave new
+/// sockets in the OS backlog until a task is reaped.
+pub(super) fn can_accept(task_count: usize, slots: u16) -> bool {
+    task_count < 1 + 2 * usize::from(slots)
+}
+
 pub(super) fn spawn(
     tasks: &mut JoinSet<anyhow::Result<()>>,
     socket: TcpStream,

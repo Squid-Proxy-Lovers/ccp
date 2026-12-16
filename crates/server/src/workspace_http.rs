@@ -169,13 +169,14 @@ impl WorkspaceServer {
         ));
         let mut report = Report::default();
         let outcome = loop {
+            let accepting = session::can_accept(tasks.len(), slots);
             tokio::select! {
                 result = &mut shutdown => break result,
-                result = self.https.accept() => {
+                result = self.https.accept(), if accepting => {
                     let (socket, _) = result.context("HTTPS accept failed")?;
                     session::spawn(&mut tasks, socket, session::Endpoint { acceptor: self.https_tls.clone(), surface: Surface::Https, tunnels: self.websocket_tunnels }, self.state.clone(), receiver.clone(), budget.clone());
                 }
-                result = self.mtls.accept() => {
+                result = self.mtls.accept(), if accepting => {
                     let (socket, _) = result.context("mTLS accept failed")?;
                     session::spawn(&mut tasks, socket, session::Endpoint { acceptor: self.mtls_tls.clone(), surface: Surface::Client, tunnels: false }, self.state.clone(), receiver.clone(), budget.clone());
                 }
