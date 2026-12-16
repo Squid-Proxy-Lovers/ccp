@@ -604,7 +604,7 @@ jobs:
         with:
           name: release-provenance
           path: dist
-      # v3.0.3; retain the existing asset-update behavior on tag reruns.
+      # Retain the existing asset-update behavior on tag reruns.
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # zizmor: ignore[superfluous-actions]
         with:
           files: dist/*

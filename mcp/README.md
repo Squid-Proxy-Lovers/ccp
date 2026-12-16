@@ -3,8 +3,8 @@
 Use CCP from Claude, Cursor, Codex, or another MCP-compatible host. The Python
 FastMCP bridge invokes the Rust client for data operations.
 
-This guide covers the supported native `ccp-mcp-server` entry point. The separate,
-unreleased [workspace MCP bridge](../docs/workspace-mcp.md) exposes workspace
+This guide covers the supported native `ccp-mcp-server` entry point. The separate
+[workspace MCP bridge](../docs/workspace-mcp.md) exposes workspace
 discovery, explicit caller selections, content reads (including shelf lifecycle
 state and archived summaries), shelf/book creation and
 durable entry mutations with guarded outcome recovery and
@@ -22,9 +22,11 @@ bash install.sh --client
 ```
 
 The installer adds the client binary, creates a Python environment, and configures
-supported agent hosts with the native `ccp` entry. Add `--workspace-mcp` to also
-register `ccp-workspace-mcp` as `ccp-workspace`; see the
-[workspace MCP guide](../docs/workspace-mcp.md#let-the-linux-and-macos-installer-register-it). For installation without a checkout or for nightlies, see
+supported hosts with the native `ccp` entry. The current checkout can also
+register `ccp-workspace-mcp` as `ccp-workspace`. Use
+[`--workspace-mcp` on Linux and macOS](../docs/workspace-mcp.md#let-the-linux-and-macos-installer-register-it)
+or [`-WorkspaceMcp` on Windows](../docs/client.md#register-the-workspace-bridge-on-windows).
+For installation without a checkout or for nightlies, see
 [the README](../README.md#install) and [nightly guide](../docs/nightly-builds.md).
 Enroll with the server using the [client instructions](../docs/client.md#enroll-and-select-a-session).
 

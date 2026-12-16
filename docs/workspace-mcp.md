@@ -68,8 +68,8 @@ CA/name/instance and actual mTLS credential; it never falls back to native acces
 
 ### Let the Linux and macOS installer register it
 
-The [pinned Unix installer](../README.md#macos-and-linux) predates
-`--workspace-mcp`. To use the switch, run this command in the current checkout.
+Use the [pinned Unix installer](../README.md#macos-and-linux) with
+`--workspace-mcp`, or run this command from the current checkout.
 
 ```bash
 bash ./install.sh --client --workspace-mcp
