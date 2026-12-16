@@ -2351,6 +2351,7 @@ else:
             "not UTF-8": (b'{"a": "\xff"}', parse),
             "byte order mark": (b"\xef\xbb\xbf{}", parse),
             "deeply nested": (b"[" * 100000 + b"]" * 100000, parse),
+            "nested setting": (b'{"custom":' + b"[" * 256 + b"]" * 256 + b"}", parse),
             "array": (b"[]", unsafe),
             "servers array": (b'{"mcpServers": []}', unsafe),
             "servers null": (b'{"mcpServers": null}', unsafe),

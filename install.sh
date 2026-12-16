@@ -907,12 +907,28 @@ def exact_float(text):
     return value
 
 
+def check_depth(value, depth=0):
+    # Python 3.15 can decode nesting that older decoders reject. Bound the
+    # depth before reformatting, which also grows indentation at each level.
+    if isinstance(value, dict):
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return
+    if depth >= 256:
+        raise Outcome("invalid")
+    for child in children:
+        check_depth(child, depth + 1)
+
+
 def parse(raw):
     try:
         config = json.loads(
             raw.decode("utf-8"), object_pairs_hook=unique_keys,
             parse_float=exact_float, parse_constant=reject_constant,
         )
+        check_depth(config)
     except (ValueError, RecursionError, MemoryError, decimal.InvalidOperation):
         raise Outcome("invalid")
     if not isinstance(config, dict):
