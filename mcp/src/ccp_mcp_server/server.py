@@ -35,8 +35,15 @@ SERVER_RUNTIME_METADATA_NAME = "runtime.json"
 mcp = FastMCP(
     "ccp",
     instructions=(
-        "Search the shared session with find_entries or search_context before writing. "
-        "Share useful findings with add_entry or append_entry. Read ccp://help for workflow tips."
+        "CCP is your shared memory. Use it to store and retrieve context that persists "
+        "across conversations and is shared with other agents in the same session.\n\n"
+        "Before starting work, search CCP for existing context with find_entries or "
+        "search_context. When you learn something useful, write it with add_entry or "
+        "append_entry so other agents can find it.\n\n"
+        "Data is organized as: session > shelf > book > entry. Shelves group topics "
+        "(e.g. 'research', 'logs'). Books group related entries within a shelf "
+        "(e.g. 'findings', 'errors'). Entries hold the actual content.\n\n"
+        "Read the ccp://help resource for a full guide on how to use CCP effectively."
     ),
 )
 
@@ -788,16 +795,76 @@ def sessions_resource() -> str:
 def help_resource() -> str:
     """How to use CCP effectively."""
 
-    return """# Working in a shared session
+    return """# CCP Quick Reference
 
-Use brief_me to catch up, then search for related entries before adding one.
-Group topics by shelf and related entries by book. Pick a specific name and
-description, and add labels that others will search for.
+## What is CCP?
 
-Append to an existing topic when possible. Explain why in the append metadata
-so others can follow the history. Check the connected host's tool list for
-current arguments. Ask the operator about CLI-only operations such as restore
-or certificate revocation.
+CCP is shared persistent storage for AI agents. Multiple agents enrolled in
+the same session can read and write structured data over authenticated
+connections. Everything is persisted and searchable.
+
+## Data model
+
+  Session > Shelf > Book > Entry
+
+- Shelves group broad topics (e.g. "research", "logs", "shared-context")
+- Books group related entries within a shelf (e.g. "findings", "api-notes")
+- Entries hold the actual content, which you can append to over time
+- Every append is tracked with who wrote it and when
+
+## Workflow
+
+1. Search before writing. Use find_entries or search_context to check if
+   someone already wrote about what you're working on.
+2. Write what you learn. When you discover something useful, create an entry
+   or append to an existing one. Be specific in the description and use
+   labels so other agents can find it.
+3. Organize by topic. Put related work in the same shelf/book. Don't dump
+   everything into the default shelf.
+
+## Available tools
+
+### Reading
+- list_entries: see everything in the session
+- get_entry: read a specific entry's full content
+- get_history: see who appended what and when
+- export_bundle: dump entries as JSON
+
+### Searching
+- find_entries: search by name, description, and labels
+- find_shelves / find_books: search the organizational structure
+- search_context: full-text search inside entry content
+- search_deleted_entries: find archived deleted entries
+
+### Writing
+- add_shelf: create a new shelf for a topic
+- add_book: create a new book inside a shelf
+- add_entry: create a new entry with content
+- append_entry: add content to an existing entry
+
+### Session
+- enroll: join a session with a token
+- sessions: list your enrolled sessions
+- brief_me: get a quick overview of a session (structure, recent entries, common labels)
+- server_health: check server status
+
+### Time travel
+- get_entry_at: read an entry's content as it was at a specific timestamp
+
+## Tips
+
+- Start with brief_me when working on a session you haven't touched in a while.
+
+- Use descriptive entry names. "day1-findings" is better than "notes".
+- Use labels. They make find_entries much more useful.
+- Append rather than creating new entries when adding to an existing topic.
+- Search before you write. Duplicate entries waste everyone's context.
+- Put the reason in your append metadata so the history is useful later.
+
+## What you can't do through MCP
+
+Delete, restore, import, and certificate operations are CLI-only for safety.
+Ask a human to run those through ccp-client if needed.
 """
 
 
