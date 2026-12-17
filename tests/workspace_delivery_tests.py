@@ -25,8 +25,9 @@ from workspace_guidance_tests import bundle
 
 class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        profile = Path("/configured/profile")
         self.runtime = WorkspaceRuntime(
-            WorkspaceConfig(Path(sys.executable), {"office": Path("/configured/profile")})
+            WorkspaceConfig(Path(sys.executable), {"office": profile, "recovered": profile})
         )
         self.addCleanup(self.runtime.__exit__, None, None, None)
         self.middleware = WorkspaceDeliveryMiddleware(self.runtime)
@@ -233,7 +234,7 @@ class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
         warning = await self.invoke()
         self.assertEqual(warning["status"], "unavailable")
         self.assertEqual(self.middleware._stamps, {})
-        lock = self.middleware._locks[Path("/configured/profile")]
+        lock = self.runtime.binding("office").delivery_lock
         async with lock:
             self.assertEqual((await self.invoke())["status"], "unavailable")
         self.assertFalse(lock.locked())
@@ -279,7 +280,10 @@ class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(warning["workspace_ids"], [self.workspace, self.other])
         self.assertEqual(warning["boards"], [])
         self.assertEqual(self.middleware._stamps, {})
-        self.runtime._profiles["recovered"] = Path("/configured/profile")
+        self.assertIs(
+            self.runtime.binding("recovered").delivery_lock,
+            self.runtime.binding("office").delivery_lock,
+        )
         self.runtime.run.side_effect = self.read
         result = await self.invoke(
             name="workspace_entry_resolve",
