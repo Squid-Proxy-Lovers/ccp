@@ -11,6 +11,9 @@ use rustls::{ClientConfig, RootCertStore};
 use serde::de::DeserializeOwned;
 use std::{sync::Arc, time::Duration};
 
+mod pool;
+pub(super) use pool::{read_client, with_read_pool};
+
 pub(super) fn origin(value: &str) -> anyhow::Result<String> {
     if value.len() > 2048
         || value.trim() != value

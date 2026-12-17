@@ -46,6 +46,16 @@ enum Command {
     },
 }
 
+impl SelectionArgs {
+    pub(crate) fn is_read_for(&self, path: &std::path::Path) -> bool {
+        self.profile == path
+            && matches!(
+                self.command,
+                Command::Resolve { .. } | Command::Target { .. }
+            )
+    }
+}
+
 pub(crate) async fn run(args: SelectionArgs) -> anyhow::Result<()> {
     let mut profile = WorkspaceProfile::open(&args.profile)?;
     match args.command {

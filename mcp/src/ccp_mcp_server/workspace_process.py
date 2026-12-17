@@ -15,6 +15,7 @@ from typing import Any
 
 from fastmcp.exceptions import ToolError
 
+from .workspace_reader import MAX_CHILDREN, ReadPool, launch, query, read_profile, stop_child
 from .workspace_request import private_request
 
 
@@ -22,19 +23,28 @@ class OutputLimitError(RuntimeError):
     """A child exceeded its public JSON output budget."""
 
 
-async def stop_child(process: asyncio.subprocess.Process) -> None:
-    if process.returncode is None:
-        with contextlib.suppress(ProcessLookupError):
-            process.kill()
-    await process.wait()
-
-
 class WorkspaceProcess:
     def __init__(self, binary: Path, *, timeout: float = 60, output_limit: int = 1024 * 1024):
         self.binary = binary
         self.timeout = timeout
         self.output_limit = output_limit
-        self.slots = asyncio.Semaphore(8)
+        self.slots = asyncio.Semaphore(MAX_CHILDREN)
+        self._pool: ReadPool | None = None
+        self._sessions = 0
+
+    @contextlib.asynccontextmanager
+    async def lifespan(self, _server: object) -> AsyncIterator[None]:
+        if self._pool is None:
+            self._pool = ReadPool(self.binary)
+        pool = self._pool
+        self._sessions += 1
+        try:
+            yield
+        finally:
+            self._sessions -= 1
+            if not self._sessions:
+                self._pool = None
+                await pool.close()
 
     async def run(self, *arguments: str) -> Any:
         async with self._slot():
@@ -63,19 +73,27 @@ class WorkspaceProcess:
 
     async def _spawn(self, arguments: tuple[str, ...]) -> Any:
         try:
-            process = await self._launch(arguments)
-        except (OSError, ValueError):
-            raise ToolError("unable to start the configured workspace client") from None
+            return await asyncio.wait_for(self._execute(arguments), timeout=self.timeout)
+        except (asyncio.TimeoutError, OutputLimitError, OSError):
+            raise ToolError("workspace client timed out or exceeded its output budget") from None
+        except (ValueError, RecursionError):
+            raise ToolError("workspace client returned invalid JSON") from None
+
+    async def _execute(self, arguments: tuple[str, ...]) -> Any:
+        if self._pool is None:
+            return await self._once(arguments)
+        async with self._pool.slot(read_profile(arguments)) as reader:
+            if reader is None:
+                return await self._once(arguments)
+            return await query(reader, arguments, self._budget(arguments))
+
+    async def _once(self, arguments: tuple[str, ...]) -> Any:
+        process = await launch(self.binary, arguments)
         try:
-            output = await asyncio.wait_for(
-                self._read(process, self._budget(arguments)), timeout=self.timeout
-            )
-        except asyncio.CancelledError:
+            output = await self._read(process, self._budget(arguments))
+        except (asyncio.CancelledError, OutputLimitError, OSError):
             await stop_child(process)
             raise
-        except (asyncio.TimeoutError, OutputLimitError, OSError):
-            await stop_child(process)
-            raise ToolError("workspace client timed out or exceeded its output budget") from None
         if process.returncode != 0:
             raise ToolError(
                 "workspace request refused; inspect selection or use the CLI for details"
@@ -84,30 +102,6 @@ class WorkspaceProcess:
             return json.loads(output)
         except (ValueError, UnicodeError):
             raise ToolError("workspace client returned invalid JSON") from None
-
-    async def _launch(self, arguments: tuple[str, ...]) -> asyncio.subprocess.Process:
-        # Only the host config selects the executable; validated values stay in
-        # separate argv entries, with no shell or inherited stdin. Shield launch
-        # so cancellation cannot lose a child created before its handle arrives.
-        launch = asyncio.create_task(
-            asyncio.create_subprocess_exec(
-                str(self.binary),
-                "workspace",
-                *arguments,
-                stdin=asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-        )
-        try:
-            return await asyncio.shield(launch)
-        except asyncio.CancelledError:
-            try:
-                process = await launch
-            except (OSError, ValueError):
-                raise asyncio.CancelledError from None
-            await stop_child(process)
-            raise
 
     def _budget(self, arguments: tuple[str, ...]) -> int:
         if (
