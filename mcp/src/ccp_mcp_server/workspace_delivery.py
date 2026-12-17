@@ -40,12 +40,15 @@ class WorkspaceDeliveryMiddleware(Middleware):
         self.runtime = runtime
         self.timeout = timeout
         self.budget = budget
-        self._locks = {runtime.profile(alias): asyncio.Lock() for alias in runtime.aliases()}
         self._stamps: OrderedDict[tuple[str, ...], str] = OrderedDict()
 
     async def on_call_tool(
         self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]
     ) -> Any:
+        async with self.runtime.request(context.message.name):
+            return await self._call(context, call_next)
+
+    async def _call(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
         # Primary errors/cancellation propagate. Guidance must never retry or
         # turn a successfully committed primary operation into a tool error.
         result = await call_next(context)
@@ -70,8 +73,7 @@ class WorkspaceDeliveryMiddleware(Middleware):
         return result
 
     async def _deliver(self, target: DeliveryTarget, result: Any) -> Any:
-        path = self.runtime.profile(target.profile)
-        async with self._locks[path]:
+        async with self.runtime.binding(target.profile).delivery_lock:
             text, updates = await self._prepare(target)
             result.content = [*result.content, text]
             self._remember(updates)
@@ -122,7 +124,7 @@ class WorkspaceDeliveryMiddleware(Middleware):
             context, board = row["context"], row["board"]
             key = (
                 target.handle or "",
-                target.profile,
+                self.runtime.binding(target.profile).generation,
                 context["instance_id"],
                 context["client_id"],
                 context["credential_id"],

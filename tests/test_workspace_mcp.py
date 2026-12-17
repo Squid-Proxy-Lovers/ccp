@@ -37,6 +37,7 @@ from workspace_delivery_tests import WorkspaceDeliveryTests as WorkspaceDelivery
 from workspace_entry_tests import WorkspaceEntryTests as WorkspaceEntryTests
 from workspace_guidance_tests import WorkspaceGuidanceTests as WorkspaceGuidanceTests
 from workspace_native_tests import WorkspaceNativeTests as WorkspaceNativeTests
+from workspace_reload_tests import WorkspaceReloadTests as WorkspaceReloadTests
 from workspace_status_tests import WorkspaceStatusTests as WorkspaceStatusTests
 
 
