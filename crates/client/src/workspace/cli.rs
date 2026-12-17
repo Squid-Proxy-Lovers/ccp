@@ -4,19 +4,27 @@
 
 use super::{ReadOnlyProfile, WorkspaceProfile, WorkspaceTrust, selection, store};
 use anyhow::bail;
-use clap::{Args, Subcommand};
+use clap::{Parser, Subcommand};
 use std::{
     io::Read,
     path::{Path, PathBuf},
 };
 
-#[derive(Args)]
+mod reader;
+
+#[derive(Parser)]
 pub(crate) struct WorkspaceArgs {
     #[command(subcommand)]
     command: Command,
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Internal, profile-bound reader for the workspace bridge.
+    #[command(hide = true)]
+    McpRead {
+        #[arg(long)]
+        profile: PathBuf,
+    },
     /// Read software compatibility metadata without opening any profile.
     SoftwareInfo,
     /// Inspect profile/server compatibility without migration, renewal or writes.
@@ -97,6 +105,14 @@ enum Command {
 }
 pub(crate) async fn run(args: WorkspaceArgs) -> anyhow::Result<()> {
     match args.command {
+        Command::McpRead { profile } => reader::serve(&profile).await,
+        command => dispatch(command).await,
+    }
+}
+
+async fn dispatch(command: Command) -> anyhow::Result<()> {
+    match command {
+        Command::McpRead { .. } => bail!("nested workspace reader"),
         Command::SoftwareInfo => output(&serde_json::json!({
             "format":1,"package_version":env!("CARGO_PKG_VERSION"),
             "native_wire":protocol::PROTOCOL_VERSION,
