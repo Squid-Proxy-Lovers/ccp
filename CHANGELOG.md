@@ -7,6 +7,9 @@
 - `make guide` suggests source files, guides and checks for a change. The
   same suggestions appear in pull request summaries.
 - The admin panel builds with Vite 8.3.8.
+- Repeated workspace MCP reads reuse short-lived connections to reduce
+  remote latency. Each read reloads the profile and checks current access.
+  Standalone CLI calls and writes keep their existing behavior.
 
 ### Fixed
 

@@ -261,7 +261,7 @@ impl WorkspaceProfile {
             .as_ref()
             .context("profile is not enrolled")?;
         crypto::credential(&self.trust, material, crypto::now()?)?;
-        let http = network::client(&self.trust, Some(material))?;
+        let http = network::read_client(&self.trust, material)?;
         network::health(&http, &self.trust.mtls_origin, &self.trust.instance_id).await?;
         let mut params = vec![("limit", limit.to_string())];
         if let Some(after) = after {

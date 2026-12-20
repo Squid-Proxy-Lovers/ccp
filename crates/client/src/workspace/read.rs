@@ -50,7 +50,7 @@ impl WorkspaceProfile {
             .as_ref()
             .context("workspace access requires an enrolled profile")?;
         crypto::credential(&self.trust, material, crypto::now()?)?;
-        let http = network::client(&self.trust, Some(material))?;
+        let http = network::read_client(&self.trust, material)?;
         network::health(&http, &self.trust.mtls_origin, &self.trust.instance_id).await?;
         let request = http
             .post(format!("{}{path}", self.trust.mtls_origin))
