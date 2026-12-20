@@ -292,9 +292,11 @@ unavailability or response loss. Primary operation errors and cancellation remai
 errors/cancellation. Guidance failures never turn a committed mutation into a
 failed tool result.
 
-Collection has an extra 10-second deadline, including waiting for its profile's
-collection lock, and a separate 256 KiB JSON budget. Up to 100 relevant workspaces
-are checked serially. If any read fails, metadata is malformed, identity/global
+Collection has an extra 10-second deadline and a separate 256 KiB JSON budget.
+Calls with a selection handle serialize guidance delivery per profile, and the
+deadline includes time spent waiting for that lock. Calls without a handle
+can fetch guidance concurrently. Within a call, the bridge checks up to 100
+relevant workspaces serially. If any read fails, metadata is malformed, identity/global
 snapshots disagree, the deadline expires or whole boards exceed the budget, the
 entire guidance collection is unavailable and no emission stamps advance. Board
 text is never truncated. Workspace reads are individually authorized snapshots;

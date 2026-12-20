@@ -77,22 +77,17 @@ def caller_handle(arguments: dict[str, Any]) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def source_rows(reads: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    first = reads[0]
-    context = first["context"]
-    global_board = first["guidance"]["global"]
-    global_stamp = stamp(global_board)
-    rows = [{"context": {**context, "workspace_grant_id": None}, "board": global_board}]
-    for read in reads:
-        current = read["context"]
-        check(
-            all(
-                current[key] == context[key]
-                for key in ("instance_id", "client_id", "credential_id")
-            )
-        )
-        check(stamp(read["guidance"]["global"]) == global_stamp)
-        local = read["guidance"]["workspace"]
-        if local is not None:
-            rows.append({"context": current, "board": local})
-    return rows
+def append_source_rows(rows: list[dict[str, Any]], read: dict[str, Any]) -> None:
+    """Require the same validated global board and identity before reading another scope."""
+    context = read["context"]
+    global_row = {
+        "context": {**context, "workspace_grant_id": None},
+        "board": read["guidance"]["global"],
+    }
+    if rows:
+        check(rows[0] == global_row)
+    else:
+        rows.append(global_row)
+    local = read["guidance"]["workspace"]
+    if local is not None:
+        rows.append({"context": context, "board": local})
