@@ -93,6 +93,24 @@ enum Command {
     },
 }
 
+impl ContentArgs {
+    pub(crate) fn is_read_for(&self, path: &std::path::Path) -> bool {
+        self.profile == path
+            && matches!(
+                self.command,
+                Command::NativeHistory(_)
+                    | Command::ShelfLifecycle(_)
+                    | Command::Shelves { .. }
+                    | Command::Books { .. }
+                    | Command::Shelf { .. }
+                    | Command::Book { .. }
+                    | Command::Entry { .. }
+                    | Command::Entries { .. }
+                    | Command::History { .. }
+            )
+    }
+}
+
 pub(crate) async fn run(args: ContentArgs) -> anyhow::Result<()> {
     match args.command {
         Command::NativeHistory(command) => super::native::run(&args.profile, command).await,

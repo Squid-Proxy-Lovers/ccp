@@ -519,6 +519,22 @@ never automatically resumed. Clearing a file does not promise secure erasure of
 disk pages or backups. The Rust profile and its durable entry intent are separate
 and are never removed with these temporary files.
 
+### Repeated reads
+
+With a matching client, the bridge reuses a private Rust child and its mTLS
+connection for successive discovery, guidance, selection resolution, content
+and status reads on the same profile. The child reopens the profile on every
+call. The server checks current access for each request. A change to the
+credential, key, trusted CA, endpoint or instance requires a new transport.
+
+At most two readers remain idle, with one per profile. They exit after four
+seconds of inactivity or when the bridge stops. Busy connections rotate after
+one minute. Concurrent calls can still use separate children. Write commands,
+pending-operation controls and standalone CLI invocations run separately.
+Older clients that lack the reader use the one-shot path. The bridge never
+replays a request after sending it to a reader. A read can still trigger
+credential renewal under the profile lease.
+
 The [process runner](../mcp/src/ccp_mcp_server/workspace_process.py) sets
 concurrency, time and output limits. Callers cannot raise those limits.
 Selection operations using one handle/alias serialize. Guidance, content and
