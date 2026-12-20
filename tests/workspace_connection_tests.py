@@ -8,19 +8,20 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from anyio import CancelScope
 from ccp_mcp_server.workspace_process import WorkspaceProcess
 from ccp_mcp_server.workspace_reader import read_profile
 from fastmcp.exceptions import ToolError
 
 _READ = ("workspaces", "--profile", "/profile A")
-_GREETING = "import json,sys,time; print('CCP-READ/1',flush=True)\n"
+_GREETING = "import json,sys,time; print('CCP-READ/2',flush=True)\n"
 _SERVE = (
     _GREETING
     + """
 for raw in sys.stdin:
-    args = json.loads(raw)
+    request_id, args = json.loads(raw)
     response = [] if args[0] == "selection" else {"command":args[0],"profile":sys.argv[-1]}
-    print(json.dumps(response), flush=True)
+    print(request_id, json.dumps(response), flush=True)
 """
 )
 
@@ -97,12 +98,30 @@ class WorkspaceReaderTests(unittest.IsolatedAsyncioTestCase):
             "sys.exit(2)",
         ]:
             with self.subTest(reply=reply):
-                async with self.bridge(_GREETING + "input()\n" + reply, output_limit=256) as runner:
+                prefix = "print(json.loads(input())[0], end=' ')\n"
+                async with self.bridge(_GREETING + prefix + reply, output_limit=256) as runner:
                     with self.assertRaises(ToolError) as error:
                         await asyncio.wait_for(runner.run(*_READ), 3)
                     self.assertNotIn("PRIVATE_VALUE", str(error.exception))
                     self.assertEqual(len(self.calls), 1)
                     self.assertIsNotNone(self.children[0].returncode)
+
+    async def test_delayed_duplicate_cannot_be_used_for_the_next_read(self):
+        code = (
+            _GREETING
+            + """
+request_id, args = json.loads(input())
+print(request_id, '{"first":true}', flush=True)
+input()
+print(request_id, '{"first":true}', flush=True)
+"""
+        )
+        async with self.bridge(code) as runner:
+            self.assertEqual(await runner.run(*_READ), {"first": True})
+            with self.assertRaises(ToolError):
+                await runner.run("guidance", *_READ[1:])
+            self.assertEqual(len(self.calls), 1)
+            self.assertIsNotNone(self.children[0].returncode)
 
     async def test_cancellation_and_timeouts_reap_children(self):
         async with self.bridge(_GREETING + "input(); time.sleep(30)", timeout=0.3) as runner:
@@ -128,6 +147,38 @@ class WorkspaceReaderTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(all(r["profile"] == _READ[-1] for r in values))
             self.assertEqual(sum(c.returncode is None for c in self.children), 1)
             self.assertLessEqual(len(self.calls), 9)
+
+    async def test_cancelled_lifespan_reaps_an_idle_reader(self):
+        with CancelScope() as scope:
+            async with self.bridge() as runner:
+                await runner.run(*_READ)
+                scope.cancel()
+                await asyncio.sleep(0)
+        self.assertIsNone(runner._pool)
+        self.assertIsNotNone(self.children[0].returncode)
+
+    async def test_cancelled_launch_waits_for_the_process_handle_and_reaps_it(self):
+        async with self.bridge() as runner:
+            original = asyncio.create_subprocess_exec
+            with CancelScope() as scope:
+
+                async def delayed(*args, **kwargs):
+                    child = await original(*args, **kwargs)
+                    scope.cancel()
+                    await asyncio.sleep(0.05)
+                    return child
+
+                with patch("asyncio.create_subprocess_exec", side_effect=delayed):
+                    await runner.run(*_READ)
+            self.assertTrue(scope.cancel_called)
+            self.assertIsNotNone(self.children[0].returncode)
+            self.assertEqual(runner.slots._value, 8)
+
+    async def test_recently_used_third_profile_keeps_its_reader(self):
+        async with self.bridge() as runner:
+            for alias in ("A", "B", "C", "C", "B"):
+                await runner.run("workspaces", "--profile", "/" + alias)
+            self.assertEqual(len(self.calls), 3)
 
     async def test_replaced_binary_invalidates_a_warm_reader(self):
         with patch(

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from anyio import CancelScope
 from fastmcp.exceptions import ToolError
 
 MAX_CHILDREN = 8
@@ -20,6 +22,7 @@ MAX_CHILDREN = 8
 # ten-second header timeout, and keep at most one per profile, two in total.
 IDLE_SECONDS = 4
 MAX_IDLE = 2
+_REQUEST_IDS = itertools.count(1)
 _READS = {
     "content": {
         "shelves",
@@ -55,7 +58,8 @@ async def stop_child(process: asyncio.subprocess.Process) -> None:
             process.kill()
     # Drain a full stdout pipe after killing the child. Otherwise wait() can
     # block forever while the asyncio stream is paused at its buffer limit.
-    await process.communicate()
+    with CancelScope(shield=True):
+        await process.communicate()
 
 
 async def launch(
@@ -77,11 +81,14 @@ async def launch(
     except (OSError, ValueError):
         raise ToolError("unable to start the configured workspace client") from None
     except asyncio.CancelledError:
-        try:
-            process = await task
-        except (OSError, ValueError):
-            raise asyncio.CancelledError from None
-        await stop_child(process)
+        # An MCP cancellation scope can keep cancelling every await. Finish
+        # taking ownership and reaping the child before releasing its slot.
+        with CancelScope(shield=True):
+            try:
+                process = await task
+            except (OSError, ValueError):
+                raise asyncio.CancelledError from None
+            await stop_child(process)
         raise
 
 
@@ -137,7 +144,8 @@ class ReadPool:
         for profile in list(self._idle):
             self._expire(profile)
         if self._closing:
-            await asyncio.gather(*self._closing)
+            with CancelScope(shield=True):
+                await asyncio.shield(asyncio.gather(*self._closing))
 
     async def _prepare(
         self, profile: str | None, version: tuple[int, ...]
@@ -156,7 +164,7 @@ class ReadPool:
         # Older clients exit before the greeting. No request has been sent yet.
         ready = False
         try:
-            ready = child.stdout is not None and await child.stdout.readline() == b"CCP-READ/1\n"
+            ready = child.stdout is not None and await child.stdout.readline() == b"CCP-READ/2\n"
             if ready:
                 return child
             if self._version == version:
@@ -167,8 +175,11 @@ class ReadPool:
                 await stop_child(child)
 
     def _store(self, profile: str, process: asyncio.subprocess.Process) -> bool:
-        if self._closed or profile in self._idle or len(self._idle) >= MAX_IDLE:
+        if self._closed or profile in self._idle:
             return False
+        if len(self._idle) >= MAX_IDLE:
+            # Borrow removes an entry, so insertion order is last use order.
+            self._expire(next(iter(self._idle)))
         timer = asyncio.get_running_loop().call_later(IDLE_SECONDS, self._expire, profile)
         self._idle[profile] = process, timer
         return True
@@ -202,12 +213,17 @@ class ReadPool:
 async def query(process: asyncio.subprocess.Process, args: tuple[str, ...], limit: int) -> Any:
     # Only the initial greeting may fall back to a legacy invocation. Even a
     # read can cause renewal, so never replay a request after writing to stdin.
-    request = json.dumps(args).encode("ascii") + b"\n"
+    request_id = next(_REQUEST_IDS)
+    request = json.dumps([request_id, args]).encode("ascii") + b"\n"
     if process.stdin is None or len(request) > 65536:
         raise ValueError
     process.stdin.write(request)
     await process.stdin.drain()
-    result = json.loads(await frame(process, limit))
+    prefix = f"{request_id} ".encode("ascii")
+    reply = await frame(process, limit + len(prefix))
+    if not reply.startswith(prefix):
+        raise ValueError
+    result = json.loads(reply[len(prefix) :])
     if result is None:
         raise ToolError("workspace request refused; inspect selection or use the CLI for details")
     expected = list if args[0] == "selection" and args[3] == "resolve" else dict

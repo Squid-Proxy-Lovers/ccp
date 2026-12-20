@@ -13,6 +13,7 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+from anyio import fail_after
 from fastmcp.exceptions import ToolError
 
 from .workspace_reader import MAX_CHILDREN, ReadPool, launch, query, read_profile, stop_child
@@ -63,8 +64,9 @@ class WorkspaceProcess:
     @contextlib.asynccontextmanager
     async def _slot(self) -> AsyncIterator[None]:
         try:
-            await asyncio.wait_for(self.slots.acquire(), timeout=2)
-        except asyncio.TimeoutError:
+            with fail_after(2):
+                await self.slots.acquire()
+        except TimeoutError:
             raise ToolError("workspace client is busy; retry the request") from None
         try:
             yield
@@ -73,8 +75,11 @@ class WorkspaceProcess:
 
     async def _spawn(self, arguments: tuple[str, ...]) -> Any:
         try:
-            return await asyncio.wait_for(self._execute(arguments), timeout=self.timeout)
-        except (asyncio.TimeoutError, OutputLimitError, OSError):
+            # Keep the deadline and the child in the same task. On Python 3.10
+            # wait_for can return on cancellation before child cleanup finishes.
+            with fail_after(self.timeout):
+                return await self._execute(arguments)
+        except (OutputLimitError, OSError):
             raise ToolError("workspace client timed out or exceeded its output budget") from None
         except (ValueError, RecursionError):
             raise ToolError("workspace client returned invalid JSON") from None

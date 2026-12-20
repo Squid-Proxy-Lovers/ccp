@@ -21,11 +21,12 @@ pub(super) async fn serve(profile: &Path) -> anyhow::Result<()> {
         let stdin = std::io::stdin();
         let mut input = std::io::BufReader::new(stdin);
         let mut stdout = std::io::stdout();
-        writeln!(stdout, "CCP-READ/1")?;
+        writeln!(stdout, "CCP-READ/2")?;
         stdout.flush()?;
-        while let Some(command) = receive(&mut input, profile)? {
-            // The normal read handlers produce one compact JSON line. Never
-            // include diagnostic text, paths or arguments on the data pipe.
+        while let Some((id, command)) = receive(&mut input, profile)? {
+            // Prefix the handler's compact JSON line with the request number
+            // so a late or duplicate response cannot satisfy a different read.
+            write!(stdout, "{id} ")?;
             if dispatch(command).await.is_err() {
                 writeln!(stdout, "null")?;
             }
@@ -36,7 +37,7 @@ pub(super) async fn serve(profile: &Path) -> anyhow::Result<()> {
     .await
 }
 
-fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<Command>> {
+fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<(u64, Command)>> {
     let mut frame = Vec::new();
     if input.take(FRAME_LIMIT).read_until(b'\n', &mut frame)? == 0 {
         return Ok(None);
@@ -44,7 +45,7 @@ fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<Co
     if frame.last() != Some(&b'\n') {
         bail!("incomplete or oversized reader request");
     }
-    let arguments: Vec<String> =
+    let (id, arguments): (u64, Vec<String>) =
         serde_json::from_slice(&frame).context("invalid reader request")?;
     let args =
         WorkspaceArgs::try_parse_from(std::iter::once("workspace".to_owned()).chain(arguments))
@@ -64,7 +65,7 @@ fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<Co
     if !allowed {
         bail!("expected a read for the configured profile");
     }
-    Ok(Some(args.command))
+    Ok(Some((id, args.command)))
 }
 
 #[cfg(test)]
@@ -72,9 +73,12 @@ mod tests {
     use super::*;
 
     fn parse(arguments: &[&str]) -> bool {
-        let mut input = serde_json::to_vec(arguments).unwrap();
+        let mut input = serde_json::to_vec(&(37_u64, arguments)).unwrap();
         input.push(b'\n');
-        receive(&mut input.as_slice(), Path::new("office")).is_ok_and(|v| v.is_some())
+        matches!(
+            receive(&mut input.as_slice(), Path::new("office")),
+            Ok(Some((37, _)))
+        )
     }
 
     #[test]
@@ -162,7 +166,7 @@ mod tests {
         let path = Path::new("office");
         assert!(receive(&mut std::io::empty(), path).unwrap().is_none());
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(br#"["workspaces","--profile","office"]"#);
+        bytes.extend_from_slice(br#"[37,["workspaces","--profile","office"]]"#);
         assert!(receive(&mut bytes.as_slice(), path).is_err());
         bytes.resize(usize::try_from(FRAME_LIMIT).unwrap(), b' ');
         bytes.push(b'\n');
