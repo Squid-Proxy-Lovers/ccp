@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- The workspace MCP bridge reloads profile aliases between tool calls.
+  Invalid edits leave the last valid mapping in use. Call
+  `workspace_profiles` to check for configuration errors.
+
 ### Changed
 
 - `make guide` suggests source files, guides and checks for a change. The

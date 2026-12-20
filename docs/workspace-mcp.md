@@ -36,9 +36,8 @@ containing letters, numbers, underscores or hyphens:
 
 On Unix, set the configuration file to mode `0600`. It must be a regular file,
 not a symlink, at most 64 KiB, with one to 32 aliases. Duplicate or unknown JSON
-fields and unsupported formats are refused. Configuration is fixed for the bridge
-process; restart to change it. The profile paths remain local and are not returned
-by the tools.
+fields and unsupported formats are refused. The profile paths remain local and
+are never returned by tools.
 
 Configure only profiles this MCP host may use. Every participant using this local
 bridge can invoke its configured aliases; selection handles do not create
@@ -83,6 +82,27 @@ discovery, source build, enrollment or administrative tools. Tool arguments cann
 choose local paths or executables. The Rust client uses the profile's pinned
 CA/name/instance and actual mTLS credential; it never falls back to native access.
 
+### Change aliases without restarting
+
+To add, remove or redirect an alias, update the file named by
+`CCP_WORKSPACE_CONFIG`. Write a complete private file beside the original,
+then rename it into place. Call `workspace_profiles` to confirm the aliases.
+The bridge validates the file before each tool call. Changing the config
+location or `CCP_CLIENT_BIN` still requires a restart.
+
+Each call uses one mapping through completion, including automatic guidance.
+Unchanged aliases retain their selections. When the bridge observes an
+alias removal or redirection, it resets that alias's selections and guidance
+stamps. If you plan to reuse a name, confirm its removal with
+`workspace_profiles` before adding it back. Edits between calls can go
+unobserved. Select a target again before using a default. Complete pending
+writes on the original profile before redirecting an alias.
+
+If a replacement is missing, unreadable or invalid, `workspace_profiles`
+reports a reload error. **Other tools continue using the last valid mappings.**
+Repair the file and call `workspace_profiles` again. To revoke access, use
+the server's grant controls. Removing a config file does not revoke access.
+
 ### Let the Linux and macOS installer register it
 
 Use the [pinned Unix installer](install.md#macos-and-linux) with
@@ -104,7 +124,8 @@ only the native `ccp` entry.
 
 The installer never creates, edits or replaces `workspace-mcp.json`. After
 `ccp enroll` prints `Profile: <path>`, add that path to the private JSON file
-shown above and restart the MCP host. The bridge requires at least one alias
+shown above. Restart the host if the bridge failed to start, or
+[check the live aliases](#change-aliases-without-restarting). The bridge requires at least one alias
 to start. With the flag, the installer checks an existing file and warns
 if it is not a regular file or has group or other permission bits.
 
@@ -147,7 +168,7 @@ Calling `workspace_list` discovers access without changing any choices.
 
 | Tool | Arguments and result |
 | --- | --- |
-| `workspace_profiles` | No arguments; returns configured aliases without paths |
+| `workspace_profiles` | No arguments. Lists aliases without paths or [reports a reload error](#change-aliases-without-restarting) |
 | `workspace_profile` | `profile`; returns public local trust/identity/expiry metadata, not current authority |
 | `workspace_list` | `profile`, optional `limit` (1–500) and `after`; returns current accessible metadata and cursor |
 | `workspace_selection_open` | No arguments; returns a new `selection_id` |

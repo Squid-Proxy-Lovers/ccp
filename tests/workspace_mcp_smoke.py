@@ -98,6 +98,21 @@ async def stdio_protocol(fixture):
             "client_id"
         ] == fixture.client_id
         await check_guidance(fixture, client)
+
+        # Keep this stdio session and selection handle through host edits.
+        config.write_text('{"format":1,"profiles":{}}')
+        assert "last valid" in await refused(client, "workspace_profiles")
+        assert (await call(client, "workspace_selection", profile="office"))["revision"] == 1
+        profiles = {"office": str(fixture.profile), "second": str(fixture.profile)}
+        config.write_text(json.dumps({"format": 1, "profiles": profiles}))
+        assert await call(client, "workspace_profiles") == ["office", "second"]
+        assert (await call(client, "workspace_selection", profile="office"))["revision"] == 1
+        assert (await call(client, "workspace_selection", profile="second"))["revision"] == 0
+        del profiles["office"]
+        config.write_text(json.dumps({"format": 1, "profiles": profiles}))
+        await refused(client, "workspace_profile", profile="office")
+        config.write_text(json.dumps({"format": 1, "profiles": {"office": str(fixture.profile)}}))
+        assert (await call(client, "workspace_selection", profile="office"))["revision"] == 0
     assert not list(scratch.glob("ccp-workspace-mcp-*"))
     async with Client(transport) as raw:
         old = await raw.call_tool(
