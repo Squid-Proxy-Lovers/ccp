@@ -35,6 +35,19 @@ def _stamp(info: os.stat_result) -> tuple[int, ...]:
     return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
+def _same_file(path_info: os.stat_result, opened: os.stat_result) -> bool:
+    if os.name != "nt":
+        return _stamp(path_info) == _stamp(opened)
+    # Windows can report creation time for a path and change time for a
+    # handle. Compare full timestamps within each API across the read.
+    return (
+        os.path.samestat(path_info, opened)
+        and stat.S_ISREG(opened.st_mode)
+        and path_info.st_size == opened.st_size
+        and path_info.st_mtime_ns == opened.st_mtime_ns
+    )
+
+
 def _read_config(path: Path) -> bytes:
     limit = 64 * 1024
     info = path.lstat()
@@ -48,10 +61,15 @@ def _read_config(path: Path) -> bytes:
     if os.name == "posix":
         flags |= os.O_NOFOLLOW | os.O_NONBLOCK
     with os.fdopen(os.open(path, flags), "rb") as stream:
-        if _stamp(os.fstat(stream.fileno())) != _stamp(info):
+        opened = os.fstat(stream.fileno())
+        if not _same_file(info, opened):
             raise ValueError("workspace configuration changed while opening it")
         payload = stream.read(limit + 1)
-        if len(payload) != info.st_size or _stamp(path.lstat()) != _stamp(info):
+        if (
+            len(payload) != info.st_size
+            or _stamp(os.fstat(stream.fileno())) != _stamp(opened)
+            or _stamp(path.lstat()) != _stamp(info)
+        ):
             raise ValueError("workspace configuration changed while reading it")
     return payload
 
