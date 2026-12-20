@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## [0.2.2] - 2026-12-20
+
+Upgrade the workspace client and MCP bridge together to enable connection
+reuse. Restart the host once to load the updated bridge. After that, you can
+edit profile aliases without restarting. The wire protocol, workspace API,
+profile format and database schema are unchanged from v0.2.1.
 
 ### Added
 

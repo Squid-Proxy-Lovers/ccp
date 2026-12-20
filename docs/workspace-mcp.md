@@ -84,6 +84,9 @@ CA/name/instance and actual mTLS credential; it never falls back to native acces
 
 ### Change aliases without restarting
 
+This requires the v0.2.2 bridge or later. On v0.2.1, restart the bridge
+after editing its profile configuration.
+
 To add, remove or redirect an alias, update the file named by
 `CCP_WORKSPACE_CONFIG`. Write a complete private file beside the original,
 then rename it into place. Call `workspace_profiles` to confirm the aliases.
@@ -143,7 +146,7 @@ its environment table by hand.
 
 ### Let the Windows installer register it
 
-Pass `-WorkspaceMcp` to the v0.2.1 Windows installer or run
+Pass `-WorkspaceMcp` to the v0.2.2 Windows installer or run
 `.\install.ps1 -WorkspaceMcp` from a checkout to register
 `ccp-workspace` alongside `ccp` in detected Claude, Cursor and Codex
 configurations. The entry uses the installed generation's
@@ -502,8 +505,10 @@ invalidates all old handles; open a fresh one and select deliberately. Unknown
 handles used for choices or default resolution fail without creating state.
 There are at most 64 handles per process.
 The bridge does not infer caller identity from SDK session objects or agent labels.
-If the first selection initialization is interrupted after its file commits,
-that handle/alias may require a fresh handle; the credential profile stays intact.
+If initialization is interrupted, call `workspace_selection` with the same
+handle and profile alias. The bridge can initialize the empty selection again.
+If an update was interrupted, inspect the saved choices and revision before
+deciding whether to submit another update.
 
 Generated private caller directories contain preferences only. Normal shutdown
 removes them; an abrupt stop may leave a private directory that is never selected

@@ -160,8 +160,8 @@ when the corresponding contract changes, and document migration requirements.
 ### Release bootstrap checklist
 
 When bumping the shared workspace and MCP version for a release, update the
-Windows bootstrap URLs in `README.md` and `docs/client.md` to the matching
-`vX.Y.Z` release tag in the same change. Release tags are signed and immutable
+Windows bootstrap URLs in `README.md`, `docs/client.md` and `docs/install.md`
+to the matching `vX.Y.Z` tag in the same change. Release tags are signed and immutable
 by project policy. Keep the documented tag aligned with the source version;
 the installer fixture checks this relationship and rejects moving `main` URLs.
 

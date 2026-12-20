@@ -1,6 +1,6 @@
 # Select workspaces for one caller
 
-This unreleased client stores explicit caller preferences separately from its
+The client stores explicit caller preferences separately from its
 credentials. A selection contains workspace UUIDs and an optional default for one
 verified instance and registered client. Granting access, joining, renewing or
 recovering does not select another workspace automatically.
