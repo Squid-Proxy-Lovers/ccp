@@ -1,7 +1,7 @@
 # Verify a matching client/MCP release bundle
 
-This unreleased distribution contract identifies matching official client/MCP
-bytes and their build provenance. The [managed bundle commands](managed-client.md)
+The release manifest identifies matching client binaries and MCP source.
+The provenance bundle records their build origin. The [managed bundle commands](managed-client.md)
 support manual staging, pinned launch and updates, plus local opt-in automatic
 checks and guarded activation. Existing manual installation and GHCR server
 deployment keep their current behavior.
@@ -11,10 +11,10 @@ deployment keep their current behavior.
 
 ## Select and download a release
 
-Use an immutable tag from the official repository. The new files become available
-only after the approved publication workflow runs; older releases without them
-cannot pass this verifier. A CCP instance or workspace invitation supplies no
-software trust authority.
+Use an immutable tag from the official repository. Choose a published release
+that includes both the manifest and its provenance bundle. Older releases
+without them cannot pass this verifier. A CCP instance or workspace invitation
+supplies no software trust authority.
 
 From a matching checkout, with Python 3.10+ and GitHub CLI installed, download one
 client platform and its matching MCP archive. Replace `YOUR_PUBLISHED_TAG` with an
@@ -46,10 +46,10 @@ together. This command verifies files; it does not activate a bundle.
 
 ## Install a release candidate
 
-RCs require an explicit tag. Once `v0.2.0-rc.1` is published, run these commands
-from a checkout containing this verifier, with Python 3.10+ and GitHub CLI
-installed. This example selects macOS ARM64; change both platform occurrences
-for another supported client platform:
+RCs require an explicit tag. Run these commands from a checkout containing
+this verifier, with Python 3.10+ and GitHub CLI installed. This example selects
+`v0.2.0-rc.1` for macOS ARM64. Change both platform occurrences for another
+supported client platform.
 
 ```bash
 mkdir ccp-rc-stage

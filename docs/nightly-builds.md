@@ -56,16 +56,17 @@ need Node.js.
 Each `nightly-YYYY-MM-DD-<12-character-SHA>` prerelease contains:
 
 - Client and server binaries for Linux and macOS, x86_64 and ARM64.
+- A client binary for x86_64 Windows.
 - `ccp-mcp.tar.gz`: MCP source from the same commit.
 - `build-info.json`: full source SHA, pinned compiler, and artifact/platform list.
 - `SHA256SUMS`: hashes of the binaries, MCP archive, metadata and release contract.
 - `ccp-release.json`: exact artifact sizes/hashes and matching source compatibility contracts.
 - `ccp-provenance.json`: GitHub build attestation for that contract.
 
-The new contract/provenance files apply to future releases produced by the updated
-workflow. See [bundle verification](client-release-bundles.md) for the strict
-publisher policy and its current implementation limits. The existing manual
-installer retains its checksum-based behavior; managed updates are separate work.
+See [bundle verification](client-release-bundles.md) for the publisher policy
+and verification steps. The Unix installer checks the downloaded files against
+the checksums. The [Windows installer](client.md#windows-installation) verifies
+the manifest and its provenance.
 
 Docker images use `ghcr.io/squid-proxy-lovers/ccp:nightly` for the current nightly,
 and the matching dated release tag for a pinned image. The Docker build currently

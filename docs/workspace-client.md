@@ -1,6 +1,6 @@
 # Enroll a workspace client
 
-This unreleased client supports trusted workspace profiles, initial enrollment
+The client supports trusted workspace profiles, initial enrollment
 and paged workspace discovery over HTTPS/mTLS, same-registration joining,
 credential renewal and recovery into a separate profile. It also accepts a fresh
 targeted readmission invitation into an unenrolled profile. Explicit

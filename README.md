@@ -36,14 +36,15 @@ curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c
 curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
 ```
 
-For Ubuntu 22.04, use the static Linux build in v0.2.1 or see
+For Ubuntu 22.04, use a static Linux build from v0.2.1 or later. See
 [Linux binaries](docs/install.md#linux-binaries).
 
 The x86_64 Windows client requires PowerShell 5.1+, Python 3.10+ and GitHub CLI.
-Use this command once v0.2.1 is published, or [install from a checkout](docs/install.md#windows-client).
+Check that v0.2.2 is on the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
+before running this command, or [install from a checkout](docs/install.md#windows-client).
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
 ```
 
 To run the server in Docker:
@@ -137,7 +138,7 @@ Start at the [documentation index](docs/README.md). To change the code,
 - [Collaboration examples](docs/use-cases.md) and [tests](tests/README.md)
 
 Some detailed workspace guides retain development-phase notes. See the
-[v0.2.1 changelog](CHANGELOG.md#021---2026-12-16) for changes since v0.2.0.
+[v0.2.2 changelog](CHANGELOG.md#022---2026-12-20) for changes since v0.2.1.
 Use `ccp-client --help` and `ccp-server --help` for command references.
 
 ## Contributing and security
