@@ -8,6 +8,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from dependency_compat import Server, free_port, server_env
 
@@ -95,9 +96,12 @@ async def check():
                     entry_data="MCP initial",
                     labels=["dependency"],
                 )
-                await call("append_entry", **location, content="MCP appended")
+                with patch.dict(os.environ, CCP_CERT_WARNING_WINDOW_SECONDS=""):
+                    receipt = await call("append_entry", **location, content="MCP appended")
+                assert receipt["operation_id"] and receipt["appended_bytes"] == len("MCP appended")
                 entry = await call("get_entry", **location)
                 assert "MCP initial" in entry["context"] and "MCP appended" in entry["context"]
+                assert entry["context"].count("MCP appended") == 1
                 brief = await call("brief_me", session=session)
                 assert brief["total_entries"] == 1
                 assert "dependency" in brief["frequent_labels"]
