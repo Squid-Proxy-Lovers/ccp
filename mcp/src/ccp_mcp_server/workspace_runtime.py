@@ -209,8 +209,15 @@ class WorkspaceRuntime:
         prefix = ("selection", "--profile", str(self.profile(alias)))
         async with scope.lock:
             if not scope.initialized:
-                await self.process.run(*prefix, "init", "--selection-dir", str(scope.directory))
-                scope.initialized = True
+                try:
+                    await self.process.run(*prefix, "init", "--selection-dir", str(scope.directory))
+                    scope.initialized = True
+                finally:
+                    if not scope.initialized:
+                        # Init can publish the empty database before cancellation.
+                        # No selection update has run in this directory yet.
+                        shutil.rmtree(scope.directory, ignore_errors=True)
+                        scope.directory = scope.directory.with_name(uuid4().hex)
             return await self.process.run(
                 *prefix, action, "--selection-dir", str(scope.directory), *arguments
             )

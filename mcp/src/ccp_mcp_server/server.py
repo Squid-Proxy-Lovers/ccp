@@ -10,6 +10,7 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -189,6 +190,16 @@ def _current_unix_timestamp() -> int:
     return int(time.time())
 
 
+def _cert_warning_window_seconds() -> int:
+    # Match the native client's u64 parser and zero fallback, even after a successful write.
+    value = os.environ.get("CCP_CERT_WARNING_WINDOW_SECONDS", "")
+    digits = value.removeprefix("+").lstrip("0")
+    if len(digits) > 20 or not digits.isascii() or not digits.isdecimal():
+        return 0
+    seconds = int(digits)
+    return seconds if seconds < (1 << 64) else 0
+
+
 def _cert_warning_for_expiry(expires_at: int | None) -> str | None:
     if not expires_at:
         return None
@@ -198,7 +209,7 @@ def _cert_warning_for_expiry(expires_at: int | None) -> str | None:
             f"client certificate expired at unix={expires_at}; "
             "request a new enrollment token and re-enroll"
         )
-    warning_window = int(os.environ.get("CCP_CERT_WARNING_WINDOW_SECONDS", "0"))
+    warning_window = _cert_warning_window_seconds()
     if warning_window <= 0:
         return None
     if expires_at - now <= warning_window:
@@ -244,7 +255,7 @@ def _load_runtime_auth_info(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _query_session_id(db_path: Path, session_name: str) -> int | None:
-    with sqlite3.connect(db_path) as connection:
+    with closing(sqlite3.connect(db_path)) as connection:
         row = connection.execute(
             "SELECT id FROM sessions WHERE name = ?",
             (session_name,),
@@ -264,7 +275,8 @@ def _write_runtime_record(path: Path, record: dict[str, Any]) -> None:
     path.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
-def _refresh_runtime_record(record: dict[str, Any], persist: bool = True) -> dict[str, Any]:
+def _refresh_runtime_record(stored: dict[str, Any], persist: bool = True) -> dict[str, Any]:
+    record = dict(stored)
     pid = record.get("pid")
     is_running = _pid_is_running(pid if isinstance(pid, int) else None)
     if not is_running and record.get("status") == "running":
@@ -275,7 +287,7 @@ def _refresh_runtime_record(record: dict[str, Any], persist: bool = True) -> dic
     record["is_running"] = is_running
     if auth_info:
         record.update(auth_info)
-    if persist:
+    if persist and (record != stored or "initial_tokens" in stored):
         persisted = dict(record)
         persisted.pop("initial_tokens", None)
         _write_runtime_record(Path(record["metadata_path"]), persisted)
@@ -283,7 +295,7 @@ def _refresh_runtime_record(record: dict[str, Any], persist: bool = True) -> dic
 
 
 def _describe_runtime_record(record: dict[str, Any]) -> dict[str, Any]:
-    refreshed = _refresh_runtime_record(dict(record))
+    refreshed = _refresh_runtime_record(record)
     return {
         "session_name": refreshed["session_name"],
         "session_slug": refreshed["session_slug"],
@@ -307,7 +319,7 @@ def _describe_runtime_record(record: dict[str, Any]) -> dict[str, Any]:
             "client_cert_ttl_seconds": int(
                 os.environ.get("CCP_CLIENT_CERT_TTL_SECONDS", str(3650 * 24 * 60 * 60))
             ),
-            "warning_window_seconds": int(os.environ.get("CCP_CERT_WARNING_WINDOW_SECONDS", "0")),
+            "warning_window_seconds": _cert_warning_window_seconds(),
             "ca_ttl_days": int(os.environ.get("CCP_CA_CERT_TTL_DAYS", "3650")),
         },
         "runtime_dir": refreshed["runtime_dir"],
@@ -427,6 +439,8 @@ def server_status() -> dict[str, Any]:
 
     client_command = _resolve_client_command()
     server_command = _resolve_server_command()
+    saved_sessions = _load_session_summaries()
+    managed = _list_runtime_records()
     return {
         "server_name": SERVER_NAME,
         "client_command": client_command.argv,
@@ -438,9 +452,9 @@ def server_status() -> dict[str, Any]:
         "repo_root": str(REPO_ROOT),
         "server_dir": str(SERVER_DIR),
         "mcp_dir": str(MCP_DIR),
-        "saved_sessions": _load_session_summaries(),
-        "managed_sessions": _list_runtime_records(),
-        "managed_servers": _list_runtime_records(),
+        "saved_sessions": saved_sessions,
+        "managed_sessions": managed,
+        "managed_servers": managed,
     }
 
 

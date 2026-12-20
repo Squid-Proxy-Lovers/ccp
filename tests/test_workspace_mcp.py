@@ -251,6 +251,49 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
     def config(self):
         return WorkspaceConfig(Path(sys.executable), {"office": Path("/configured/profile")})
 
+    async def test_cancelled_selection_init_does_not_strand_the_waiting_caller(self):
+        published = asyncio.Event()
+        commands = []
+
+        async def run(*args):
+            action = args[3]
+            directory = Path(args[5])
+            commands.append(action)
+            if action == "init":
+                directory.mkdir(parents=True)
+                if not published.is_set():
+                    published.set()
+                    await asyncio.Event().wait()
+            self.assertTrue(directory.is_dir())
+            return {"revision": 0}
+
+        with WorkspaceRuntime(self.config()) as runtime:
+            handle = runtime.open_selection()
+            runtime.process.run = AsyncMock(side_effect=run)
+            first = asyncio.create_task(runtime.selection(handle, "office", "set"))
+            await asyncio.wait_for(published.wait(), 2)
+            second = asyncio.create_task(runtime.selection(handle, "office", "show"))
+            await asyncio.sleep(0)
+            first.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await first
+            self.assertEqual(await asyncio.wait_for(second, 2), {"revision": 0})
+            self.assertEqual(commands, ["init", "init", "show"])
+            self.assertEqual(len(list(runtime.root.glob("*/*"))), 1)
+
+    async def test_failed_selection_update_keeps_the_initialized_directory(self):
+        with WorkspaceRuntime(self.config()) as runtime:
+            handle = runtime.open_selection()
+            runtime.process.run = AsyncMock(
+                side_effect=[{}, ToolError("uncertain"), {"revision": 1}]
+            )
+            with self.assertRaisesRegex(ToolError, "uncertain"):
+                await runtime.selection(handle, "office", "set")
+            self.assertEqual(await runtime.selection(handle, "office", "show"), {"revision": 1})
+            calls = runtime.process.run.await_args_list
+            self.assertEqual([call.args[3] for call in calls], ["init", "set", "show"])
+            self.assertEqual(len({call.args[5] for call in calls}), 1)
+
     async def test_unknown_alias_and_page_input_fail_before_spawning(self):
         with WorkspaceRuntime(self.config()) as runtime:
             runtime.process.run = AsyncMock()
