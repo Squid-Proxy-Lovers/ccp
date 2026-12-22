@@ -1,0 +1,27 @@
+[
+  {
+    "name": "ccp-link",
+    "type": 1,
+    "description": "Verify a pending CCP link for this channel",
+    "options": [
+      {
+        "name": "code",
+        "type": 3,
+        "description": "Single-use 32-character link code from the operator",
+        "required": true,
+        "min_length": 32,
+        "max_length": 32
+      }
+    ]
+  },
+  {
+    "name": "ccp-status",
+    "type": 1,
+    "description": "Check whether your linked CCP workspace is active"
+  },
+  {
+    "name": "ccp-summary",
+    "type": 1,
+    "description": "Show shelf, book and entry counts for your linked CCP workspace"
+  }
+]

@@ -64,35 +64,9 @@ and tries up to four times for transient failures. An ambiguous POST transport
 failure or interruption during send is marked unconfirmed and never replayed
 automatically. Check Discord before testing again.
 
-## Separate read-only bot follow-up
+## Read-only commands
 
-This release includes no bot, inbound interactions endpoint, account linking
-or OAuth sign-in. CCP has no verified binding from a Discord user ID to a
-current workspace principal. A webhook, guild role, display name or channel
-membership provides no CCP authority. Enabling bot commands requires all
-four safeguards below.
-
-1. Register a separate Discord application and opt-in HTTPS interactions
-   endpoint. Pin its application ID and public key. Verify the
-   [signature and timestamp](https://docs.discord.com/developers/interactions/overview#validating-security-headers)
-   over the original bytes for every request including PING. Reject stale
-   timestamps, replayed interaction IDs, wrong application, unapproved guilds
-   or channels and direct messages. Store application secrets separately.
-2. Provide a revocable link from an authenticated CCP principal and scoped
-   credential to a Discord user ID. Require a short-lived single-use
-   challenge initiated in CCP, completed by a signed Discord interaction and
-   confirmed in the same authenticated CCP session. Bind the challenge to the
-   instance, workspace, principal and intended Discord user. Never transmit a
-   CCP credential to Discord. Support unlinking from CCP independently of
-   webhook configuration or sign-in providers.
-3. Permit only status and aggregate summary commands. Resolve the signed
-   caller and approved channel to one linked workspace. Recheck the link,
-   principal, live credential, expiry, effective read permissions and
-   workspace lifecycle in the same transaction as each read. Deny by default
-   and recheck before deferred replies. No fallback to the webhook owner.
-4. Return only bounded, mention-free
-   [ephemeral responses](https://docs.discord.com/developers/interactions/receiving-and-responding#interaction-response-object).
-   Apply per-user and workspace quotas. Keep interaction tokens and payloads
-   out of logs. Test unlink, revocation, permission changes, transfers,
-   archived workspaces, duplicate requests and cross-workspace denial with
-   signed fixtures and mocked responses before release.
+The [Discord bot](../discord-bot/README.md) is a separate optional service.
+Webhook delivery does not enable commands or link accounts. Each command
+requires a verified Discord user in an approved channel and a current,
+expiring read-only key for that workspace.
