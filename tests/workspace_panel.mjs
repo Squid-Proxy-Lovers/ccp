@@ -2719,6 +2719,20 @@ test('round 6: an unmounted view cannot affect its navigation destination', asyn
   assert.deepEqual(appRuntime.toasts, []);
 });
 
+test('timestamps keep local formatting and relative times advance across repeated list renders', async () => {
+  const {stamp, relative} = await panelNotifyModule();
+  const now = Date.UTC(2026, 5, 1, 12);
+  const fmt = new Intl.RelativeTimeFormat(undefined, {numeric: 'auto'});
+  for (const seconds of [now / 1000, 0, now / 1000 - 86400, now / 1000]) {
+    assert.equal(stamp(seconds), new Date(seconds * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}));
+  }
+  assert.equal(stamp(NaN), new Date(NaN).toString());
+  for (const [elapsed, value, unit] of [[0, 0, 'second'], [59, -59, 'second'], [60, -1, 'minute'],
+    [3600, -1, 'hour'], [86400, -1, 'day'], [-604800, 1, 'week'], [2592000, -1, 'month'], [31536000, -1, 'year']]) {
+    assert.equal(relative(now / 1000, now + 1000 * elapsed), fmt.format(value, unit));
+  }
+});
+
 for (const fail of [false, true]) test(`round 6: a late clipboard completion cannot notify the replacement visit, fail=${fail}`, async t => {
   const {app} = realAppHarness(t);
   const notifications = await panelNotifyModule(); notifications.clearToasts();

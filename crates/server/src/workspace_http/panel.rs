@@ -26,9 +26,22 @@ pub(super) fn serve(surface: Surface, input: &Input) -> Result<Reply, Error> {
     if input.method != Method::GET {
         return Err(Error::Method);
     }
-    let (mime, bytes) = asset(&input.path)?;
+    let (mime, plain) = asset(&input.path)?;
+    let gzip: &'static [u8] = match input.path.as_str() {
+        "/admin/app.css" => include_bytes!(concat!(env!("OUT_DIR"), "/panel/app.css.gz")),
+        "/admin/app.js" => include_bytes!(concat!(env!("OUT_DIR"), "/panel/app.js.gz")),
+        _ => &[],
+    };
+    let compressed = input.accepts_gzip && !gzip.is_empty();
+    let bytes = if compressed { gzip } else { plain };
     let mut reply = Response::new(Full::new(Bytes::from_static(bytes)));
     let headers = reply.headers_mut();
+    if !gzip.is_empty() {
+        headers.insert("vary", HeaderValue::from_static("Accept-Encoding"));
+    }
+    if compressed {
+        headers.insert("content-encoding", HeaderValue::from_static("gzip"));
+    }
     headers.insert(
         "content-type",
         HeaderValue::from_str(mime).map_err(|_mime| Error::Unavailable)?,

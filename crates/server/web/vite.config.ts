@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {defineConfig, type Plugin} from 'vite';
-import {readFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {gzipSync} from 'node:zlib';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
@@ -51,9 +53,22 @@ const markdownNotice: Plugin = {
   },
 };
 
+// Read the final files so gzip includes the license notice and any output transforms.
+const panelGzip: Plugin = {
+  name: 'ccp-panel-gzip',
+  apply: 'build',
+  writeBundle({dir}) {
+    if (!dir) this.error('Missing panel output directory.');
+    for (const name of ['app.js', 'app.css']) {
+      const file = join(dir, name);
+      writeFileSync(`${file}.gz`, gzipSync(readFileSync(file), {level: 9}));
+    }
+  },
+};
+
 export default defineConfig({
   base: '/admin/',
-  plugins: [tailwindcss(), svelte(), joinPage, externalShaderStyles, markdownNotice, https && basicSsl()],
+  plugins: [tailwindcss(), svelte(), joinPage, externalShaderStyles, markdownNotice, panelGzip, https && basicSsl()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
