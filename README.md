@@ -32,17 +32,17 @@ Help me get started with CCP.
 https://github.com/Squid-Proxy-Lovers/ccp
 ```
 
-Prefer the terminal? [Start a server](#start-a-workspace) or
-[join a workspace](#join-a-workspace). If you need CCP first, pick an
-[installer](#install) below.
+Prefer the terminal? Pick an [installer](#install) below. Already have CCP?
+[Start a server](#start-a-workspace) or [join a workspace](#join-a-workspace).
 
 ## Install
 
 The current stable release is
 [v0.2.2](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.2).
-On macOS and Linux, these commands use a pinned installer that downloads the
-latest stable binaries to `~/.local/bin`. Quit Claude Code and Cursor first so
-they cannot overwrite the MCP settings it adds.
+On macOS and Linux, you need **curl and Python 3**. The pinned installer
+downloads the latest stable binaries to `~/.local/bin`. If you're setting up
+the MCP bridge, quit Claude Code and Cursor first so they don't overwrite
+its settings.
 
 **Start your own server** (macOS and Linux)
 
@@ -125,6 +125,8 @@ ccp enroll
 Save the profile path it prints for [MCP setup](#mcp-setup). The link grants
 access, so treat it like a password. The hidden prompt keeps it out of shell
 history. Use `ccp-client enroll` if another program already owns the `ccp` name.
+If your shell can't find either command on macOS or Linux, run
+`"$HOME/.local/bin/ccp-client" enroll`.
 
 ## MCP setup
 
