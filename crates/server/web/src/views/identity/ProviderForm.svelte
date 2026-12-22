@@ -32,7 +32,7 @@
   }
 }} />
 
-<form bind:this={setupForm} class="grid max-w-xl gap-4" autocomplete="off" onsubmit={submit}>
+<form bind:this={setupForm} class="grid gap-4" autocomplete="off" onsubmit={submit}>
   <Field id={provider + '-client'} label="Client ID">
     <Input id={provider + '-client'} name="client" required maxlength={41} spellcheck={false}
       pattern={discord ? '[1-9][0-9]*' : '[1-9][0-9]*[.][1-9][0-9]*'} disabled={busy} />

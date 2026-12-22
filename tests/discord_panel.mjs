@@ -18,7 +18,7 @@ test('Discord form defaults to tests only and never copies secrets into editable
   assert.equal(next.revision, route.revision);
   assert.ok(!('webhook_url' in next));
   next.events.work = true;
-  assert.equal(selection(next.events), 'Client enrollment · Reported work changes');
+  assert.equal(selection(next.events), 'Client enrollment, Reported work changes');
   assert.equal(selection(route.events), 'Client enrollment');
 });
 

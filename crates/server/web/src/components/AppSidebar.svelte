@@ -99,6 +99,7 @@
         {#each workspaceNav as item (item.view)}
           {@render destination(item.view, item.label, item.icon)}
         {/each}
+        {#if !app.instanceScope}{@render destination('identity', 'Discord & Slack sign-in', UserRoundKey)}{/if}
       </div>
     {/if}
     <div role="group" aria-label="Instance" class="grid gap-1">

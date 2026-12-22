@@ -98,7 +98,7 @@
   {#snippet description()}
     {#if error}<span role="alert" class="text-warning-text">{error}</span>
     {:else if !routes}<span role="status">Loading channels…</span>
-    {:else if !routes.length}Off. Send short activity summaries to a Discord channel.
+    {:else if !routes.length}Send workspace activity summaries to a Discord channel using a webhook.
     {:else}Each channel receives only its selected events. Archiving, transferring ownership or losing key access disconnects it.{/if}
   {/snippet}
   {#snippet action()}
@@ -109,19 +109,21 @@
     {/if}
     {#if routes && routes.length < 8}
       <Button size="sm" variant="outline" disabled={blocked} busy={app.working('discord-save')} onclick={() => edit()}>
-        {routes.length ? 'Add channel' : 'Connect Discord'}
+        {routes.length ? 'Add channel' : 'Connect channel'}
       </Button>
     {/if}
   {/snippet}
   {#each routes ?? [] as route (route.revision)}
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0 flex-1 basis-60 space-y-1">
         <h3 class="font-medium">Channel {route.channel_id}</h3>
-        <p class="text-xs text-muted-foreground">{selection(route.events)}{route.include_panel ? ' · Panel link' : ''}</p>
+        <p class="text-xs text-muted-foreground">{selection(route.events)}{route.include_panel ? ', Panel link' : ''}</p>
         <p role="status" class={['text-xs', !route.enabled || ['failed','unconfirmed'].includes(route.status) ? 'text-warning-text' : 'text-muted-foreground']}>
-          {labels[route.status]} · {stamp(route.status_at)}
-          {#if route.pending} · {route.pending} queued
-            {#if route.status === 'rate_limited' || route.status === 'retrying'} · Next attempt {stamp(route.next_at)}{/if}
+          {labels[route.status]} <span class="ml-1 text-muted-foreground">{stamp(route.status_at)}</span>
+          {#if route.pending}
+            <span class="block">{route.pending} queued
+              {#if route.status === 'rate_limited' || route.status === 'retrying'} (next attempt {stamp(route.next_at)}){/if}
+            </span>
           {/if}
         </p>
       </div>
@@ -141,7 +143,7 @@
   {/each}
 </SettingRow>
 
-<Dialog bind:open title={form.revision ? 'Edit Discord channel' : 'Connect Discord'} onclose={() => { webhook = ''; }}
+<Dialog bind:open title={form.revision ? 'Edit Discord channel' : 'Connect Discord channel'} onclose={() => { webhook = ''; }}
   description="Create an incoming webhook in Discord’s channel integrations. Anyone in that channel can see these summaries.">
   <form class="grid min-w-0 gap-4 text-sm" onsubmit={save} autocomplete="off">
     <Field id="discord-channel" label="Channel ID" hint="Enable Developer Mode in Discord, then choose Copy Channel ID.">

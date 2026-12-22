@@ -2,7 +2,9 @@
   // Workspace settings. Sections appear only for the scope and role that can
   // use them: transfer for the workspace owner, the danger zone for the owner
   // or an instance key. Each write keeps the original panel's safety rules.
+  import {ChevronRight, UserRoundKey} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import Button from '../lib/ui/Button.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {canChangeLifecycle} from '../lib/model.js';
@@ -12,6 +14,7 @@
   import Lifecycle from './settings/Lifecycle.svelte';
   import PendingRequest from './settings/PendingRequest.svelte';
   import Retention from './settings/Retention.svelte';
+  import SettingRow from './settings/SettingRow.svelte';
   import Structure from './settings/Structure.svelte';
   import Transfer from './settings/Transfer.svelte';
   import {SettingsState} from './settings/state.svelte';
@@ -38,6 +41,20 @@
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}
+      <SettingRow icon={UserRoundKey} title="Discord & Slack sign-in">
+        {#snippet description()}
+          {#if app.instanceScope}
+            Manage sign-in for this instance and link your own accounts.
+          {:else}
+            Check which providers are available and link an account to your admin key.
+          {/if}
+        {/snippet}
+        {#snippet action()}
+          <Button size="sm" variant="outline" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
+            {app.instanceScope ? 'Sign-in providers' : 'Linked accounts'} <ChevronRight aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </SettingRow>
       {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
       <Retention {ctl} {workspace} />
       {#if ctl.ownerTools && !workspace.archived}

@@ -8,17 +8,17 @@ export const choices = [
 ] as const;
 
 export const labels = {
-  ready: 'Saved · no delivery yet',
+  ready: 'Awaiting first delivery',
   checking: 'Checking channel',
   delivered: 'Delivered',
-  retrying: 'Discord unavailable · retry scheduled',
-  rate_limited: 'Rate limited · retry scheduled',
+  retrying: 'Discord unavailable. Retry scheduled.',
+  rate_limited: 'Rate limited. Retry scheduled.',
   failed: 'Delivery failed after four attempts',
-  unconfirmed: 'Delivery unconfirmed · check Discord before testing again',
-  revoked: 'Webhook unavailable · replace the URL',
-  wrong_channel: 'Channel mismatch · check the channel ID and webhook',
-  rejected: 'Discord refused delivery · replace the webhook',
-  storage_error: 'Webhook could not be read · enter a new URL',
+  unconfirmed: 'Delivery unconfirmed. Check Discord before testing again.',
+  revoked: 'Webhook unavailable. Replace the URL.',
+  wrong_channel: 'Check the channel ID and webhook.',
+  rejected: 'Discord refused delivery. Replace the webhook.',
+  storage_error: 'The webhook couldn’t be read. Enter a new URL.',
 };
 
 type Events = Record<typeof choices[number][0], boolean>;
@@ -44,7 +44,7 @@ export function editor(route?: Route) {
 }
 
 export function selection(events: Events) {
-  return choices.filter(([key]) => events[key]).map(([, title]) => title).join(' · ') || 'Test messages only';
+  return choices.filter(([key]) => events[key]).map(([, title]) => title).join(', ') || 'Test messages only';
 }
 
 export function validWebhook(value: string): boolean {

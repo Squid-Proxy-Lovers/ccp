@@ -2,6 +2,7 @@
   import {onDestroy, onMount, tick} from 'svelte';
   import {ArrowUpRight, Check, Copy, Link2} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import PixelArt from '../components/PixelArt.svelte';
   import Alert from '../lib/ui/Alert.svelte';
   import Button from '../lib/ui/Button.svelte';
   import {app as panelApp} from '../lib/app.svelte';
@@ -26,7 +27,10 @@
   let account = $state.raw<Account | null>(null);
   let failed = $state(false);
   let expanded = $state<Provider | null>(null);
-  const links = $derived(account?.providers.filter(p => p.available || p.link) ?? []);
+  // Workspace responses omit providers that are unavailable at this address.
+  const rows = $derived(names.map(provider => ({provider, item: account?.providers.find(p => p.provider === provider)})));
+  const setup = $derived(app.instanceScope && account?.direct);
+  const links = $derived(setup ? rows.filter(({item}) => item?.available || item?.link) : rows);
 
   let copied = $state('');
   let copyTimer = 0;
@@ -93,9 +97,17 @@
   }
 </script>
 
-<div class="max-w-5xl space-y-8 [overflow-wrap:anywhere]">
+{#snippet providerMark(provider: Provider)}
+  <span class={['grid size-9 shrink-0 place-items-center rounded-xl', provider === 'discord'
+    ? 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-300' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300']}>
+    <PixelArt icon={provider === 'discord' ? 'message' : 'channel'} class="w-4" />
+  </span>
+{/snippet}
+
+<div class="max-w-2xl space-y-8 [overflow-wrap:anywhere]">
   <PageHeader title={app.instanceScope ? 'Sign-in providers' : 'Linked accounts'}
-    description="Linked accounts inherit this key’s permissions. Keep your key for recovery." />
+    description={app.instanceScope ? 'Test each provider before enabling sign-in. Keep your admin key for recovery.'
+      : 'Linked accounts inherit this key’s permissions. Keep your key for recovery.'} />
   {#if failed}
     <Alert tone="destructive" title="Could not load sign-in options" live>Refresh to try again.</Alert>
   {:else if !account}
@@ -104,57 +116,34 @@
     {#if !account.direct}
       <Alert title="Sign in with your admin key to make changes">Sign out first, then enter the same key to manage sign-in methods.</Alert>
     {/if}
-    <section class="space-y-2">
-      <h2 class="text-lg font-semibold tracking-tight">Accounts for <bdi>{app.session?.identity.key_name}</bdi></h2>
-      <div class="grid gap-4 text-sm">
-        {#each links as item (item.provider)}
-          {@const name = providers[item.provider]}
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="min-w-0">
-              <p class="font-medium">{name}</p>
-              <p class="text-muted-foreground">{item.link ? 'User ID ' + item.link.subject : 'No linked account'}</p>
-              {#if item.tenant}<p class="text-muted-foreground">{item.provider === 'discord' ? 'Server' : 'Workspace'} {item.tenant}</p>{/if}
-            </div>
-            {#if account.direct && item.link}
-              {@const id = item.link.id}
-              <Button variant="outline" disabled={app.busy} onclick={() => change(item.provider, 'unlink', {id})}>Unlink {name}</Button>
-            {:else if account.direct && item.available}
-              <Button variant="outline" disabled={app.busy} onclick={() => start(item.provider, 'link')}><Link2 />Link {name}</Button>
-            {/if}
-          </div>
-        {:else}
-          <p class="text-muted-foreground">No sign-in providers enabled at this address.</p>
-        {/each}
-      </div>
-    </section>
-
-    {#if app.instanceScope && account.direct}
-      <section class="space-y-3">
-        <h2 class="text-lg font-semibold tracking-tight">Instance setup</h2>
+    {#if setup}
+      <section class="space-y-5">
+        <h2 class="sr-only">Instance setup</h2>
         {#if !account.supported}
           <Alert title="Private credential storage unavailable">Provider setup requires a Unix server.</Alert>
         {:else}
-          <p class="text-sm text-muted-foreground">Register the callback URL with your provider, then save the app credentials. Test the connection before enabling sign-in.</p>
-          <div class="grid gap-4">
-            {#each names as provider}
-              {@const item = account.providers.find(p => p.provider === provider)}
+          <div class="grid gap-9">
+            {#each rows as {provider, item} (provider)}
               {@const config = item?.configuration}
               {@const callback = config?.callback ?? location.origin + oauthPath + 'callback/' + provider}
-              <article class="min-w-0 space-y-4 rounded-xl bg-card p-4 text-sm ring-1 ring-border sm:p-5">
+              <article class="min-w-0 space-y-4 text-sm">
                 <div class="flex flex-wrap items-center gap-3">
-                  <h3 class="text-lg font-semibold tracking-tight">{providers[provider]}</h3>
-                  <span class={['rounded-full px-2 py-1 text-xs font-medium', item?.enabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground']}>
-                    {item?.enabled ? 'Enabled' : config ? 'Saved, off' : 'Off'}
-                  </span>
+                  {@render providerMark(provider)}
+                  <div class="leading-tight">
+                    <h3 class="text-base font-semibold tracking-tight">{providers[provider]}</h3>
+                    <p class={['text-[13px]', item?.enabled ? 'text-success-text' : 'text-muted-foreground']}>
+                      {item?.enabled ? 'Enabled' : config ? 'Saved, off' : 'Off'}
+                    </p>
+                  </div>
                   {#if !config && expanded !== provider}
-                    <Button id={provider + '-setup'} variant="outline" class="ml-auto" disabled={app.busy}
+                    <Button id={provider + '-setup'} variant="outline" size="sm" class="ml-auto" disabled={app.busy}
                       onclick={() => toggleSetup(provider)}>Set up {providers[provider]}</Button>
                   {/if}
                 </div>
-                <div>
-                  <p class="mb-1.5 font-medium">Callback URL</p>
-                  <div class="flex items-center gap-2 rounded-lg bg-muted py-1.5 pr-1.5 pl-3">
-                    <code class="min-w-0 flex-1 text-[13px] leading-5 select-all sm:text-sm">
+                <div class="space-y-1.5">
+                  <p class="font-medium">Callback URL</p>
+                  <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
+                    <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
                       {#each callback.split('/') as segment, i}{#if i > 0}/{/if}{#if i > 2}<wbr />{/if}{segment}{/each}
                     </code>
                     <Button variant="ghost" size="sm" aria-label={'Copy ' + providers[provider] + ' callback URL'}
@@ -164,6 +153,9 @@
                     </Button>
                   </div>
                   <span role="status" class="sr-only">{copied === callback ? providers[provider] + ' callback URL copied.' : ''}</span>
+                  {#if expanded === provider && !config}
+                    <p class="text-[13px] text-muted-foreground">Add this URL to your {providers[provider]} app before saving.</p>
+                  {/if}
                 </div>
                 {#if config}
                   <div>
@@ -188,6 +180,52 @@
               </article>
             {/each}
           </div>
+        {/if}
+      </section>
+    {/if}
+    {#if links.length}
+      <section class="grid gap-5 text-sm">
+        <div class="space-y-1">
+          <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
+            <PixelArt icon="key" class="size-5 shrink-0 text-primary" />
+            <span>Accounts for <bdi>{app.session?.identity.key_name}</bdi></span>
+          </h2>
+          {#if app.instanceScope}
+            <p class="text-muted-foreground">Linked accounts inherit this key’s permissions.</p>
+          {/if}
+        </div>
+        {#each links as {provider, item} (provider)}
+          {@const name = providers[provider]}
+          <div class="flex flex-wrap items-center gap-3">
+            {@render providerMark(provider)}
+            <div class="min-w-0 grow space-y-0.5">
+              <h3 class="text-base font-medium">{name}</h3>
+              {#if item?.link}
+                <p class="text-muted-foreground">Linked to user ID {item.link.subject}</p>
+              {/if}
+              {#if !item?.available}
+                <p class="text-muted-foreground">Off at this address</p>
+              {:else if !item?.link}
+                <p class="text-muted-foreground">{account.direct ? 'Available to link' : 'No linked account'}</p>
+              {/if}
+              {#if item?.tenant}<p class="text-muted-foreground">{provider === 'discord' ? 'Server' : 'Workspace'} {item.tenant}</p>{/if}
+            </div>
+            {#if account.direct && item?.link}
+              {@const id = item.link.id}
+              <Button variant="outline" disabled={app.busy} onclick={() => change(provider, 'unlink', {id})}>Unlink {name}</Button>
+            {:else if account.direct && item?.available}
+              <Button variant="outline" disabled={app.busy} onclick={() => start(provider, 'link')}><Link2 aria-hidden="true" />Link {name}</Button>
+            {/if}
+          </div>
+        {/each}
+        {#if !app.instanceScope && links.some(({item}) => !item?.available)}
+          <p class="max-w-prose leading-relaxed text-muted-foreground">
+            {#if account.supported}
+              Ask an instance admin to enable sign-in for this address under <strong class="font-medium text-foreground">Instance → Sign-in providers</strong>.
+            {:else}
+              Provider setup requires a Unix server. Contact your instance admin.
+            {/if}
+          </p>
         {/if}
       </section>
     {/if}
