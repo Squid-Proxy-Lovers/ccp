@@ -185,3 +185,14 @@ test('command definitions agree with the accepted surface', () => {
   assert.deepEqual(commands.map(command => command.options?.length ?? 0), [1, 0, 0]);
   assert.equal(commands[0].options[0].name, 'code');
 });
+
+test('a link alias and a different route’s key ID occupy independent namespaces', async t => {
+  const f = await setup(t);
+  const keyId = 'abbcccdd-abc1-4042-8987-cc1c09f018cd';
+  f.cfg.links = [{ ...f.route, key_id: keyId }, candidate(keyId)];
+  f.save();
+  assert.equal(configuration(f.dir).links.length, 2);
+  f.cfg.links[1].key_id = keyId;
+  f.save();
+  assert.throws(() => configuration(f.dir));
+});

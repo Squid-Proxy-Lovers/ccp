@@ -56,7 +56,8 @@ export function stateFile(dir) {
 }
 
 function fields(object, expected) {
-  requireValid(Object.keys(object).sort().join(' ') === expected);
+  const names = expected.split(' ');
+  requireValid(Object.keys(object).length === names.length && names.every(name => Object.hasOwn(object, name)));
 }
 
 // One explicit tuple per route. No default workspace or anonymous credential.
@@ -81,7 +82,7 @@ export function configuration(dir) {
     requireValid(typeof name === 'string' && /^[a-z][a-z0-9_-]{0,47}$/.test(name));
     requireValid([channel_id, guild_id, user_id].every(snowflake));
     requireValid([workspace_id, principal_id, owner_id, key_id].every(uuid));
-    for (const id of [name, key_id, [guild_id, channel_id, user_id].join('/')]) {
+    for (const id of ['name/' + name, 'key/' + key_id, [guild_id, channel_id, user_id].join('/')]) {
       requireValid(!unique.has(id));
       unique.add(id);
     }

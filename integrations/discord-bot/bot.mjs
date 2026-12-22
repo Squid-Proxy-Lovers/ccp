@@ -31,7 +31,8 @@ export async function link(dir, state, name, showCode, approve) {
 
 async function main([action, dir, name, ...extra]) {
   process.umask(0o077);
-  if (!dir || extra.length || !(action === 'serve' ? !name : name && ['link', 'unlink'].includes(action))) {
+  const validAction = action === 'serve' ? name === undefined : name && ['link', 'unlink'].includes(action);
+  if (!dir || extra.length || !validAction) {
     console.error('Usage: node bot.mjs serve DIR | link DIR NAME | unlink DIR NAME');
     process.exitCode = 2;
     return;

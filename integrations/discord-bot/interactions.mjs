@@ -101,7 +101,8 @@ async function handle(req, res, dir, state, app) {
 }
 
 export function interactions(dir, state) {
-  const app = configuration(dir);
+  const { application_id, public_key } = configuration(dir);
+  const app = { application_id, public_key };
   const server = createServer({
     maxHeaderSize: 16384, headersTimeout: 3000, requestTimeout: 3000,
     connectionsCheckingInterval: 1000,
