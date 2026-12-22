@@ -23,6 +23,8 @@ mod model;
 mod native_provenance;
 mod operation_ledger;
 mod overview;
+mod permissions;
+pub(crate) use permissions::{PermissionTarget, Permissions};
 mod provisioning;
 mod recovery;
 mod retention;
@@ -103,6 +105,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     invitation_migration::migrate(transaction)?;
     transaction.execute_batch(SCHEMA)?;
+    transaction.execute_batch(include_str!("permissions.sql"))?;
     transaction.execute_batch(include_str!("content.sql"))?;
     transaction.execute_batch(include_str!("entry.sql"))?;
     operation_ledger::migrate(transaction)?;

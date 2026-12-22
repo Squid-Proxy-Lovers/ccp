@@ -4,18 +4,19 @@
 
 use rusqlite::OptionalExtension;
 
-use super::invitations::{refresh_initial, refresh_invitation_expiry};
-use super::readmission::{readmission_current, readmission_target};
+use super::invitations::{
+    InvitationPolicy, invitation_issuer, refresh_initial, refresh_invitation_expiry,
+};
+use super::readmission::readmission_current;
 use super::*;
 use crate::foundation::admin::key_hash;
 use crate::foundation::certificate::VerifiedCsr;
-use crate::foundation::{EnrollmentReceipt, IssuingAuthority, RedemptionRequest};
+use crate::foundation::{EnrollmentReceipt, InvitationKind, IssuingAuthority, RedemptionRequest};
 
 struct Invitation {
     id: Uuid,
     workspace: Uuid,
-    role: DataRole,
-    initial: bool,
+    policy: InvitationPolicy,
     issuer: Actor,
     uses: i64,
     capacity: Option<i64>,
@@ -103,19 +104,20 @@ fn redeem(
         return Ok(Redemption::Denied);
     };
     refresh_invitation_expiry(tx, invite.workspace, invite.id, now)?;
-    if invite.revoked {
+    // Keep inconsistent group records visible to administrators, but never
+    // accept them for admission or receipt replay.
+    if invite.revoked
+        || (invite.policy.kind == InvitationKind::InitialGroup && invite.policy.target.is_some())
+    {
         return Ok(Redemption::Denied);
     }
     if let Some(replayed) = replay(tx, &invite, request, proof, now)? {
         return Ok(replayed);
     }
-    if !permitted(
-        tx,
-        invite.issuer,
-        Action::AdmitClient,
-        Some(invite.workspace),
-        now,
-    )? || invitation_closed(tx, &invite)?
+    if !invite
+        .policy
+        .permitted(tx, invite.issuer, invite.workspace, now)?
+        || invitation_closed(tx, &invite)?
     {
         return Ok(Redemption::Denied);
     }
@@ -128,7 +130,7 @@ fn redeem(
         invite.workspace,
         identity.client_id,
         identity.credential_id,
-        invite.role,
+        invite.policy.role,
     )?;
     let receipt = EnrollmentReceipt {
         client_id: identity.client_id,
@@ -173,27 +175,13 @@ fn load_invitation(tx: &Connection, secret: &str) -> anyhow::Result<Option<Invit
     let Some(row) = row else {
         return Ok(None);
     };
-    let issuer = parse_id(row.5)?;
-    let issuer = match row.4.as_str() {
-        "admin" => Actor::Admin(issuer),
-        "admin_key" => Actor::AdminKey(issuer),
-        _ => bail!("invalid persisted invitation issuer"),
-    };
-    let role = match row.2.as_str() {
-        "read" => DataRole::Read,
-        "read_write" => DataRole::ReadWrite,
-        _ => bail!("invalid persisted invitation role"),
-    };
+    let id = parse_id(row.0)?;
+    let workspace = parse_id(row.1)?;
     Ok(Some(Invitation {
-        id: parse_id(row.0)?,
-        workspace: parse_id(row.1)?,
-        role,
-        initial: match row.3.as_str() {
-            "initial_group" => true,
-            "individual" => false,
-            _ => bail!("invalid persisted invitation kind"),
-        },
-        issuer,
+        id,
+        workspace,
+        policy: InvitationPolicy::load(tx, workspace, id, &row.3, &row.2)?,
+        issuer: invitation_issuer(&row.4, row.5)?,
         uses: row.6,
         capacity: row.7,
         revoked: row.8,
@@ -215,7 +203,7 @@ fn invitation_closed(tx: &Connection, invite: &Invitation) -> anyhow::Result<boo
     if expired {
         return Ok(true);
     }
-    if !invite.initial {
+    if invite.policy.kind != InvitationKind::InitialGroup {
         return Ok(false);
     }
     let open: bool = tx.query_row(
@@ -256,17 +244,13 @@ fn replay(
     let client = parse_id(row.0)?;
     let credential = parse_id(row.1)?;
     let grant = parse_id(row.2)?;
-    let target = readmission_target(tx, invite.id, invite.workspace)?;
+    let target = invite.policy.target;
     if target.is_some_and(|id| id != client || request.existing_credential.is_some())
         || row.3 != proof.key_hash
         || row.4 != request.existing_credential.map(|id| id.to_string())
-        || !permitted(
-            tx,
-            invite.issuer,
-            Action::RecoverWorkspaceClient,
-            Some(invite.workspace),
-            now,
-        )?
+        || !invite
+            .policy
+            .replay_permitted(tx, invite.issuer, invite.workspace, now)?
         || !permitted(
             tx,
             Actor::Credential(credential),
@@ -384,10 +368,9 @@ fn prepare_invited_identity(
     authority: &IssuingAuthority,
     now: i64,
 ) -> anyhow::Result<Option<PreparedIdentity>> {
-    let target = readmission_target(tx, invite.id, invite.workspace)?;
+    let target = invite.policy.target;
     if let Some(client) = target
-        && (invite.initial
-            || request.existing_credential.is_some()
+        && (request.existing_credential.is_some()
             || !readmission_current(tx, invite.id, client, invite.workspace)?)
     {
         return Ok(None);

@@ -7,7 +7,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use uuid::Uuid;
 
 use super::admin::live_admin_key;
-use super::{Action, Actor, AdminKeyScope, parse_id};
+use super::{Action, Actor, AdminKeyScope, parse_id, permissions::Limits};
 
 /// Checks current persisted authority, including live credentials/bindings and
 /// workspace lifecycle. `now` must come from the trusted server clock.
@@ -42,7 +42,7 @@ pub(super) fn permitted(
         Actor::AdminKey(key) => match live_admin_key(connection, key, now)? {
             Some((admin, scope)) if scope.is_none() || scope == workspace => {
                 let scope = scope.map_or(AdminKeyScope::Instance, AdminKeyScope::Workspace);
-                admin_allowed(connection, admin, action, workspace, Some(scope))?
+                admin_allowed(connection, admin, action, workspace, Some((scope, key)))?
             }
             _ => false,
         },
@@ -58,8 +58,9 @@ fn admin_allowed(
     admin: Uuid,
     action: Action,
     workspace: Option<Uuid>,
-    key_scope: Option<AdminKeyScope>,
+    key: Option<(AdminKeyScope, Uuid)>,
 ) -> anyhow::Result<bool> {
+    let key_scope = key.map(|(scope, _)| scope);
     let enabled = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM ccp_admin_principals WHERE id = ?1 AND enabled = 1)",
         [admin.to_string()],
@@ -92,14 +93,37 @@ fn admin_allowed(
             params![workspace.to_string(), admin.to_string()],
             |row| row.get(0),
         )?;
-    Ok(admin_capability(action, &state, global, owner, scoped))
+    if !admin_capability(action, &state, global, owner, scoped) {
+        return Ok(false);
+    }
+    if !workspace_roles
+        || matches!(
+            action,
+            Action::ReadContext | Action::ViewInvitations | Action::ViewRecovery
+        )
+    {
+        return Ok(true);
+    }
+    Ok(Limits::load(connection, workspace, admin, key.map(|(_, id)| id))?.allows(action))
 }
 
-fn admin_capability(action: Action, state: &str, global: bool, owner: bool, scoped: bool) -> bool {
+pub(super) fn admin_capability(
+    action: Action,
+    state: &str,
+    global: bool,
+    owner: bool,
+    scoped: bool,
+) -> bool {
     match action {
         Action::ReadContext => global || owner || scoped,
         Action::PurgeEntry => matches!(state, "active" | "archived") && (owner || scoped),
-        Action::RevokeGrant | Action::RecoverWorkspaceClient => owner || scoped,
+        Action::RevokeGrant
+        | Action::RecoverWorkspaceClient
+        | Action::ViewInvitations
+        | Action::ViewRecovery
+        | Action::RevokeRecovery
+        | Action::RevokeInvitation
+        | Action::CloseEnrollment => owner || scoped,
         Action::RevokeAdmin | Action::ManageWorkspaceKeys => owner,
         Action::ArchiveWorkspace => state == "active" && (owner || global),
         Action::ReactivateWorkspace | Action::PurgeWorkspace => {
@@ -107,6 +131,20 @@ fn admin_capability(action: Action, state: &str, global: bool, owner: bool, scop
         }
         Action::AppointAdmin | Action::TransferOwner => state == "active" && owner,
         Action::WriteContext
+        | Action::CreateShelf
+        | Action::CreateBook
+        | Action::CreateEntry
+        | Action::AppendEntry
+        | Action::ReviseEntry
+        | Action::ArchiveEntry
+        | Action::RestoreEntry
+        | Action::ArchiveShelf
+        | Action::RestoreShelf
+        | Action::ClearStatus
+        | Action::InviteRead
+        | Action::InviteWrite
+        | Action::ReadmitClient
+        | Action::OpenEnrollment
         | Action::SaveWorkspaceBoard
         | Action::AdmitClient
         | Action::ManageRetention
@@ -184,7 +222,14 @@ fn client_allowed(
     Ok(match grant {
         Some((role, state)) if state != "purged" => match action {
             Action::ReadContext => true,
-            Action::WriteContext => state == "active" && role == "read_write",
+            Action::WriteContext
+            | Action::CreateShelf
+            | Action::CreateBook
+            | Action::CreateEntry
+            | Action::AppendEntry
+            | Action::ReviseEntry
+            | Action::ArchiveEntry
+            | Action::RestoreEntry => state == "active" && role == "read_write",
             _ => false,
         },
         _ => false,

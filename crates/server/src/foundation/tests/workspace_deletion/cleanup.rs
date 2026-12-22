@@ -126,6 +126,39 @@ fn seed_native(f: &Fixture) {
         .unwrap();
 }
 
+const INSERT_CAP: &str = "INSERT INTO ccp_workspace_key_permissions VALUES (?1, '[]')";
+
+fn seed_permissions(f: &mut Fixture, owner_key: Uuid) -> IssuedAdminKey {
+    let ws = f.workspace;
+    let owner = f.owner;
+    let admin = f.admin;
+    let capped = key(f, admin, AdminKeyScope::Workspace(ws));
+    f.connection
+        .execute(
+            "INSERT INTO ccp_workspace_admin_permissions VALUES (?1, ?2, '[]')",
+            params![ws.to_string(), admin.to_string()],
+        )
+        .unwrap();
+    f.connection
+        .execute(INSERT_CAP, [capped.id.to_string()])
+        .unwrap();
+    f.connection
+        .execute(
+            "INSERT INTO ccp_permission_audit
+             (workspace_id, actor_id, actor_key_id, target_kind, target_id, permissions, recorded_at)
+             VALUES (?1, ?2, ?3, 'key', ?4, '[]', ?5)",
+            params![
+                ws.to_string(),
+                owner.to_string(),
+                owner_key.to_string(),
+                capped.id.to_string(),
+                NOW
+            ],
+        )
+        .unwrap();
+    capped
+}
+
 #[test]
 fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_and_other_workspace()
 {
@@ -135,6 +168,7 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let ws = f.workspace;
     let k = key(&mut f, owner, AdminKeyScope::Workspace(ws));
     let original = seed(&mut f, &client);
+    let capped = seed_permissions(&mut f, k.id);
     for (table, scope) in PAYLOAD {
         let count: i64 = f
             .connection
@@ -176,6 +210,12 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let after = identity_rows(&f);
     assert_eq!(after, identities);
     retired(&f, &k);
+    assert_eq!(rows(&f.connection, "ccp_workspace_key_permissions"), 0);
+    assert!(
+        f.connection
+            .execute(INSERT_CAP, [capped.id.to_string()])
+            .is_err()
+    );
     let mut s = AccessStore::new(&mut f.connection).unwrap();
     assert_eq!(
         s.get_shelf(

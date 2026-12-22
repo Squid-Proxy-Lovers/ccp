@@ -6,11 +6,15 @@ use rusqlite::OptionalExtension;
 
 mod enrollment;
 mod pages;
+mod policy;
+
+pub(super) use policy::{InvitationPolicy, invitation_issuer};
 
 use super::*;
 use crate::foundation::admin::key_hash;
 use crate::foundation::{
-    IndividualInvitationRequest, InitialInvitationRequest, InvitationStatus, IssuedInvitation,
+    IndividualInvitationRequest, InitialInvitationRequest, InvitationKind, InvitationStatus,
+    InvitationSummary, IssuedInvitation,
 };
 
 impl AccessStore<'_> {
@@ -46,7 +50,7 @@ impl AccessStore<'_> {
         now: i64,
     ) -> anyhow::Result<IssuedInvitation> {
         self.mutate(|tx| {
-            let issued = insert_individual(tx, actor, request, now)?;
+            let issued = insert_individual(tx, actor, request, None, now)?;
             audit(
                 tx,
                 actor,
@@ -66,7 +70,7 @@ impl AccessStore<'_> {
         now: i64,
     ) -> anyhow::Result<()> {
         self.mutate(|tx| {
-            authorize(tx, actor, Action::RevokeGrant, Some(workspace), now)?;
+            authorize(tx, actor, Action::CloseEnrollment, Some(workspace), now)?;
             refresh_initial(tx, workspace, now)?;
             if close_initial(tx, workspace, "manual_close", now)? {
                 audit(
@@ -90,21 +94,31 @@ impl AccessStore<'_> {
         now: i64,
     ) -> anyhow::Result<()> {
         self.mutate(|tx| {
-            authorize(tx, actor, Action::RevokeGrant, Some(workspace), now)?;
+            authorize(tx, actor, Action::RevokeInvitation, Some(workspace), now)?;
             refresh_initial(tx, workspace, now)?;
+            let open: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM ccp_initial_enrollment
+                 WHERE workspace_id = ?1 AND invitation_id = ?2 AND closed_at IS NULL)",
+                params![workspace.to_string(), invitation.to_string()],
+                |row| row.get(0),
+            )?;
+            if open {
+                authorize(tx, actor, Action::CloseEnrollment, Some(workspace), now)?;
+                close_initial(tx, workspace, "manual_close", now)?;
+            }
             require_changed(tx.execute(
                 "UPDATE ccp_invitations SET revoked_at = ?1 WHERE id = ?2
                  AND workspace_id = ?3 AND revoked_at IS NULL",
                 params![now, invitation.to_string(), workspace.to_string()],
             )?)?;
-            let initial: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM ccp_initial_enrollment WHERE workspace_id = ?1 AND invitation_id = ?2)",
-                params![workspace.to_string(), invitation.to_string()], |row| row.get(0),
-            )?;
-            if initial {
-                close_initial(tx, workspace, "manual_close", now)?;
-            }
-            audit(tx, actor, "revoke_invitation", Some(workspace), invitation, now)
+            audit(
+                tx,
+                actor,
+                "revoke_invitation",
+                Some(workspace),
+                invitation,
+                now,
+            )
         })
     }
 
@@ -118,8 +132,8 @@ impl AccessStore<'_> {
         now: i64,
     ) -> anyhow::Result<InvitationStatus> {
         self.mutate(|tx| {
-            authorize(tx, actor, Action::RevokeGrant, Some(workspace), now)?;
-            status(tx, workspace, invitation, now)
+            authorize(tx, actor, Action::ViewInvitations, Some(workspace), now)?;
+            Ok(summary(tx, workspace, invitation, now)?.status)
         })
     }
 }
@@ -131,13 +145,12 @@ pub(super) fn insert_initial(
     now: i64,
 ) -> anyhow::Result<IssuedInvitation> {
     validate_bounds(request.max_clients.map(u64::from), request.expires_at, now)?;
-    authorize(
-        tx,
-        actor,
-        Action::AdmitClient,
-        Some(request.workspace_id),
-        now,
-    )?;
+    let policy = InvitationPolicy {
+        kind: InvitationKind::InitialGroup,
+        role: request.role,
+        target: None,
+    };
+    policy.authorize(tx, actor, request.workspace_id, now)?;
     let started: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM ccp_initial_enrollment WHERE workspace_id = ?1)
          OR EXISTS(SELECT 1 FROM ccp_grants WHERE workspace_id = ?1)",
@@ -152,8 +165,7 @@ pub(super) fn insert_initial(
         actor,
         InvitationInsert {
             workspace: request.workspace_id,
-            role: request.role,
-            kind: "initial_group",
+            policy,
             max_uses: request.max_clients.map(u64::from),
             expires_at: request.expires_at,
         },
@@ -166,18 +178,18 @@ pub(super) fn insert_initial(
     Ok(issued)
 }
 
-fn status(
+fn summary(
     tx: &Connection,
     workspace: Uuid,
     invitation: Uuid,
     now: i64,
-) -> anyhow::Result<InvitationStatus> {
+) -> anyhow::Result<InvitationSummary> {
     refresh_invitation_expiry(tx, workspace, invitation, now)?;
     let row = tx.query_row(
         "SELECT uses, max_uses, expires_at, revoked_at, issuer_kind, issuer_id,
      EXISTS(SELECT 1 FROM ccp_initial_enrollment w WHERE w.workspace_id = i.workspace_id
      AND w.invitation_id = i.id AND w.closed_at IS NOT NULL),
-     EXISTS(SELECT 1 FROM ccp_invitation_closures e WHERE e.invitation_id = i.id)
+     EXISTS(SELECT 1 FROM ccp_invitation_closures e WHERE e.invitation_id = i.id), kind, role
      FROM ccp_invitations i WHERE id = ?1 AND workspace_id = ?2",
         params![invitation.to_string(), workspace.to_string()],
         |row| {
@@ -190,25 +202,27 @@ fn status(
                 row.get::<_, String>(5)?,
                 row.get::<_, bool>(6)?,
                 row.get::<_, bool>(7)?,
+                row.get::<_, String>(8)?,
+                row.get::<_, String>(9)?,
             ))
         },
     )?;
-    let issuer = parse_id(row.5)?;
-    let issuer = match row.4.as_str() {
-        "admin" => Actor::Admin(issuer),
-        "admin_key" => Actor::AdminKey(issuer),
-        _ => bail!("invalid persisted invitation issuer"),
-    };
-    Ok(InvitationStatus {
-        id: invitation,
-        uses: row.0,
-        max_uses: row.1,
-        expires_at: row.2,
-        revoked: row.3.is_some(),
-        expired: row.7,
-        initial_closed: row.6,
-        target_client_id: super::readmission::readmission_target(tx, invitation, workspace)?,
-        issuer_authorized: permitted(tx, issuer, Action::AdmitClient, Some(workspace), now)?,
+    let issuer = invitation_issuer(&row.4, row.5)?;
+    let policy = InvitationPolicy::load(tx, workspace, invitation, &row.8, &row.9)?;
+    Ok(InvitationSummary {
+        kind: policy.kind,
+        role: policy.role,
+        status: InvitationStatus {
+            id: invitation,
+            uses: row.0,
+            max_uses: row.1,
+            expires_at: row.2,
+            revoked: row.3.is_some(),
+            expired: row.7,
+            initial_closed: row.6,
+            target_client_id: policy.target,
+            issuer_authorized: policy.permitted(tx, issuer, workspace, now)?,
+        },
     })
 }
 
@@ -229,8 +243,7 @@ pub(super) fn validate_bounds(
 
 struct InvitationInsert {
     workspace: Uuid,
-    role: super::super::DataRole,
-    kind: &'static str,
+    policy: InvitationPolicy,
     max_uses: Option<u64>,
     expires_at: Option<i64>,
 }
@@ -247,10 +260,14 @@ fn insert_invitation(
     };
     let issued = IssuedInvitation::generate()?;
     let capacity = request.max_uses.map(i64::try_from).transpose()?;
+    let admission = match request.policy.kind {
+        InvitationKind::InitialGroup => "initial_group",
+        InvitationKind::Individual => "individual",
+    };
     tx.execute(
         "INSERT INTO ccp_invitations(id, workspace_id, kind, role, token_hash, issuer_kind, issuer_id, max_uses, expires_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-        params![issued.id.to_string(), request.workspace.to_string(), request.kind, request.role.as_str(),
+        params![issued.id.to_string(), request.workspace.to_string(), admission, request.policy.role.as_str(),
             key_hash(issued.secret()), kind, issuer.to_string(), capacity, request.expires_at],
     )?;
     Ok(issued)
@@ -326,6 +343,7 @@ pub(super) fn insert_individual(
     tx: &Connection,
     actor: Actor,
     request: IndividualInvitationRequest,
+    target: Option<Uuid>,
     now: i64,
 ) -> anyhow::Result<IssuedInvitation> {
     validate_bounds(Some(1), Some(request.expires_at), now)?;
@@ -341,6 +359,7 @@ pub(super) fn insert_individual(
         actor,
         request.workspace_id,
         request.role,
+        target,
         Some(request.expires_at),
         now,
     )
@@ -350,11 +369,17 @@ pub(super) fn insert_individual_options(
     actor: Actor,
     workspace: Uuid,
     role: DataRole,
+    target: Option<Uuid>,
     expires: Option<i64>,
     now: i64,
 ) -> anyhow::Result<IssuedInvitation> {
     validate_bounds(Some(1), expires, now)?;
-    authorize(tx, actor, Action::AdmitClient, Some(workspace), now)?;
+    let policy = InvitationPolicy {
+        kind: InvitationKind::Individual,
+        role,
+        target,
+    };
+    policy.authorize(tx, actor, workspace, now)?;
     refresh_initial(tx, workspace, now)?;
     let open: bool = tx.query_row(
         "SELECT EXISTS(SELECT 1 FROM ccp_initial_enrollment WHERE workspace_id = ?1 AND closed_at IS NULL)",
@@ -369,8 +394,7 @@ pub(super) fn insert_individual_options(
         actor,
         InvitationInsert {
             workspace,
-            role,
-            kind: "individual",
+            policy,
             max_uses: Some(1),
             expires_at: expires,
         },

@@ -4,6 +4,9 @@
 
 use super::*;
 
+mod delegation;
+mod permission_schema;
+
 fn request(principal_id: Uuid, scope: AdminKeyScope) -> AdminKeyRequest {
     AdminKeyRequest {
         principal_id,

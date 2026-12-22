@@ -18,7 +18,7 @@ impl AccessStore<'_> {
     ) -> anyhow::Result<WorkspaceShelf> {
         let name = node(draft)?;
         self.mutate(|tx| {
-            content_scope(tx, actor, workspace, Action::WriteContext, now)?;
+            content_scope(tx, actor, workspace, Action::CreateShelf, now)?;
             let id = Uuid::new_v4();
             tx.execute("INSERT INTO ccp_content_shelves(id,workspace_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5)", params![id.to_string(),workspace.to_string(),name,draft.description,now]).map_err(content_conflict)?;
             tx.execute("INSERT INTO ccp_shelf_lifecycle(shelf_id,workspace_id,revision) VALUES (?1,?2,1)", params![id.to_string(), workspace.to_string()])?;
@@ -37,7 +37,7 @@ impl AccessStore<'_> {
     ) -> anyhow::Result<WorkspaceBook> {
         let name = node(draft)?;
         self.mutate(|tx| {
-            content_scope(tx, actor, workspace, Action::WriteContext, now)?;
+            content_scope(tx, actor, workspace, Action::CreateBook, now)?;
             shelf(tx, workspace, shelf_id)?;
             let id = Uuid::new_v4();
             tx.execute("INSERT INTO ccp_content_books(id,workspace_id,shelf_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5,?6)", params![id.to_string(),workspace.to_string(),shelf_id.to_string(),name,draft.description,now]).map_err(content_conflict)?;

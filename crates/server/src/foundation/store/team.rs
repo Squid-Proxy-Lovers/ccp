@@ -18,6 +18,17 @@ impl AccessStore<'_> {
         request: &AdminAppointment,
         now: i64,
     ) -> anyhow::Result<IssuedAdminKey> {
+        self.appoint_with_permissions(actor, workspace, request, None, now)
+    }
+
+    pub(crate) fn appoint_with_permissions(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        request: &AdminAppointment,
+        permissions: Option<Permissions>,
+        now: i64,
+    ) -> anyhow::Result<IssuedAdminKey> {
         if now < 0 || request.key_expires_at.is_some_and(|expiry| expiry <= now) {
             bail!("admin key expiry must be after the current server time");
         }
@@ -36,6 +47,9 @@ impl AccessStore<'_> {
             revoke_principal_keys(tx,actor,workspace,principal,now)?;
             tx.execute("INSERT INTO ccp_workspace_admins(workspace_id,admin_id) VALUES (?1,?2)",
                 params![workspace.to_string(),principal.to_string()])?;
+            if let Some(grant) = &permissions {
+                limits::persist(tx,actor,workspace,PermissionTarget::Admin(principal),None,Some(grant),now)?;
+            }
             let key=IssuedAdminKey::generate(principal)?;
             insert_key(tx,&key,Some(workspace),"initial workspace admin",request.key_expires_at)?;
             audit(tx,actor,"appoint_admin",Some(workspace),principal,now)?;
@@ -62,10 +76,11 @@ impl AccessStore<'_> {
             let ready:bool=tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM ccp_workspace_admins a JOIN ccp_admin_keys k ON k.admin_id=a.admin_id
                  AND k.workspace_id=a.workspace_id WHERE a.workspace_id=?1 AND a.admin_id=?2
-                 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>?3))",
+                 AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>?3)
+                 AND NOT EXISTS(SELECT 1 FROM ccp_workspace_key_permissions cap WHERE cap.key_id=k.id))",
                 params![workspace.to_string(),new_owner.to_string(),now],|r|r.get(0),
             )?;
-            if !ready {bail!("recipient needs a current workspace admin role and live scoped key");}
+            if !ready {bail!("recipient needs a current workspace admin role and live unrestricted scoped key");}
             require_changed(tx.execute("UPDATE ccp_workspaces SET owner_admin_id=?1 WHERE id=?2 AND owner_admin_id=?3 AND state='active'",
                 params![new_owner.to_string(),workspace.to_string(),owner.to_string()])?)?;
             tx.execute("DELETE FROM ccp_workspace_admins WHERE workspace_id=?1 AND admin_id IN (?2,?3)",

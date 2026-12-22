@@ -11,12 +11,7 @@ pub(super) fn load_recovery(tx: &Connection, id: Uuid) -> anyhow::Result<Recover
         [id.to_string()], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?,
             row.get::<_, String>(2)?, row.get::<_, String>(3)?, row.get::<_, i64>(4)?, row.get::<_, bool>(5)?, row.get::<_, bool>(6)?)),
     )?;
-    let issuer = parse_id(row.3)?;
-    let issuer = match row.2.as_str() {
-        "admin" => Actor::Admin(issuer),
-        "admin_key" => Actor::AdminKey(issuer),
-        _ => bail!("invalid persisted recovery issuer"),
-    };
+    let issuer = super::super::invitations::invitation_issuer(&row.2, row.3)?;
     Ok(RecoveryInvitation {
         id,
         client: parse_id(row.0)?,

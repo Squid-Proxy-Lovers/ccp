@@ -67,7 +67,25 @@ pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
     cookie::set(&mut reply, state, "", 0)?;
     Ok(reply)
 }
-fn view(state: &State, session: sessions::Resolved, identity: AdminKeyIdentity) -> api::Session {
+#[derive(serde::Serialize)]
+struct SessionView {
+    instance_id: String,
+    expires_at: i64,
+    csrf_token: String,
+    identity: IdentityView,
+}
+
+#[derive(serde::Serialize)]
+struct IdentityView {
+    #[serde(flatten)]
+    identity: api::Identity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    permissions: Option<crate::foundation::Permissions>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key_restricted: Option<bool>,
+}
+
+fn view(state: &State, session: sessions::Resolved, identity: AdminKeyIdentity) -> SessionView {
     let scope = match identity.scope {
         AdminKeyScope::Instance => api::Scope::Instance {},
         AdminKeyScope::Workspace(id) => api::Scope::Workspace {
@@ -79,16 +97,23 @@ fn view(state: &State, session: sessions::Resolved, identity: AdminKeyIdentity) 
             },
         },
     };
-    api::Session {
+    SessionView {
         instance_id: state.identity.trust().instance_id.clone(),
         expires_at: session.expires_at,
         csrf_token: session.csrf,
-        identity: api::Identity {
-            key_id: identity.key_id.to_string(),
-            principal_id: identity.principal_id.to_string(),
-            principal_name: identity.principal_name,
-            key_name: identity.key_name,
-            scope,
+        identity: IdentityView {
+            key_restricted: identity
+                .permissions
+                .as_ref()
+                .map(|_| identity.key_restricted),
+            permissions: identity.permissions,
+            identity: api::Identity {
+                key_id: identity.key_id.to_string(),
+                principal_id: identity.principal_id.to_string(),
+                principal_name: identity.principal_name,
+                key_name: identity.key_name,
+                scope,
+            },
         },
     }
 }
