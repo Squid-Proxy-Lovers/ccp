@@ -10,6 +10,7 @@ use protocol::{ClientRequest, ErrorCode, ErrorResponse, ServerResponse, decode, 
 use reqwest::Url;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, RootCertStore};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -124,65 +125,65 @@ impl PersistentClientConnection {
     }
 }
 
-pub(crate) fn response_to_json_string(response: ServerResponse) -> anyhow::Result<String> {
+// Keep the CLI's Value map ordering without first writing and reparsing compact JSON.
+pub(crate) fn response_to_json(response: ServerResponse) -> anyhow::Result<Value> {
     match response {
         ServerResponse::EntrySummaries(entries) => {
-            serde_json::to_string(&entries).context("failed to serialize entry summaries")
+            serde_json::to_value(entries).context("failed to serialize entry summaries")
         }
         ServerResponse::ShelfSummaries(entries) => {
-            serde_json::to_string(&entries).context("failed to serialize shelf summaries")
+            serde_json::to_value(entries).context("failed to serialize shelf summaries")
         }
         ServerResponse::BookSummaries(entries) => {
-            serde_json::to_string(&entries).context("failed to serialize book summaries")
+            serde_json::to_value(entries).context("failed to serialize book summaries")
         }
         ServerResponse::SearchContextResults(results) => {
-            serde_json::to_string(&results).context("failed to serialize context search results")
+            serde_json::to_value(results).context("failed to serialize context search results")
         }
         ServerResponse::DeletedEntries(entries) => {
-            serde_json::to_string(&entries).context("failed to serialize deleted entries")
+            serde_json::to_value(entries).context("failed to serialize deleted entries")
         }
         ServerResponse::Entry(entry)
         | ServerResponse::EntryAdded { entry, .. }
         | ServerResponse::EntryAtTime(entry) => {
-            serde_json::to_string(&entry).context("failed to serialize message entry")
+            serde_json::to_value(entry).context("failed to serialize message entry")
         }
         ServerResponse::AppendResult(result) => {
-            serde_json::to_string(&result).context("failed to serialize append result")
+            serde_json::to_value(result).context("failed to serialize append result")
         }
         ServerResponse::Deleted(result) => {
-            serde_json::to_string(&result).context("failed to serialize delete result")
+            serde_json::to_value(result).context("failed to serialize delete result")
         }
         ServerResponse::Restored(result) => {
-            serde_json::to_string(&result).context("failed to serialize restore result")
+            serde_json::to_value(result).context("failed to serialize restore result")
         }
         ServerResponse::History(history) => {
-            serde_json::to_string(&history).context("failed to serialize history")
+            serde_json::to_value(history).context("failed to serialize history")
         }
         ServerResponse::ExportedBundle(bundle) => {
-            serde_json::to_string(&bundle).context("failed to serialize bundle")
+            serde_json::to_value(bundle).context("failed to serialize bundle")
         }
         ServerResponse::ImportResult(result) => {
-            serde_json::to_string(&result).context("failed to serialize import result")
+            serde_json::to_value(result).context("failed to serialize import result")
         }
         ServerResponse::CertRevoked(result) => {
-            serde_json::to_string(&result).context("failed to serialize revoke result")
+            serde_json::to_value(result).context("failed to serialize revoke result")
         }
-        ServerResponse::Pong => serde_json::to_string(&serde_json::json!({ "status": "ok" }))
-            .context("failed to serialize pong"),
+        ServerResponse::Pong => Ok(serde_json::json!({ "status": "ok" })),
         ServerResponse::ShelfAdded(result) => {
-            serde_json::to_string(&result).context("failed to serialize shelf added result")
+            serde_json::to_value(result).context("failed to serialize shelf added result")
         }
         ServerResponse::BookAdded(result) => {
-            serde_json::to_string(&result).context("failed to serialize book added result")
+            serde_json::to_value(result).context("failed to serialize book added result")
         }
         ServerResponse::HandshakeOk(info) => {
-            serde_json::to_string(&info).context("failed to serialize handshake response")
+            serde_json::to_value(info).context("failed to serialize handshake response")
         }
         ServerResponse::ShelfDeleted(result) => {
-            serde_json::to_string(&result).context("failed to serialize shelf deleted result")
+            serde_json::to_value(result).context("failed to serialize shelf deleted result")
         }
         ServerResponse::Brief(brief) => {
-            serde_json::to_string(&brief).context("failed to serialize session brief")
+            serde_json::to_value(brief).context("failed to serialize session brief")
         }
         ServerResponse::HandshakeRejected(info) => {
             anyhow::bail!(
@@ -191,18 +192,18 @@ pub(crate) fn response_to_json_string(response: ServerResponse) -> anyhow::Resul
                 protocol::PROTOCOL_VERSION
             )
         }
-        ServerResponse::Error(error) => error_response_to_anyhow(error),
+        ServerResponse::Error(error) => Err(error_response_to_anyhow(error)),
     }
 }
 
-pub(crate) fn error_response_to_anyhow(error: ErrorResponse) -> anyhow::Result<String> {
+pub(crate) fn error_response_to_anyhow(error: ErrorResponse) -> anyhow::Error {
     let label = match error.code {
         ErrorCode::BadRequest => "bad request",
         ErrorCode::Forbidden => "forbidden",
         ErrorCode::NotFound => "not found",
         ErrorCode::Internal => "internal error",
     };
-    bail!("{label}: {}", error.message)
+    anyhow::anyhow!("{label}: {}", error.message)
 }
 
 async fn read_frame<T, R>(reader: &mut R) -> anyhow::Result<Option<T>>
@@ -250,4 +251,104 @@ where
         .context("failed to write frame payload")?;
     writer.flush().await.context("failed to flush frame")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use protocol::{DuplicateWarning, MessageEntry, MessageHistoryEntry, ServerVersionInfo};
+
+    fn assert_pretty_response(response: ServerResponse, payload: &impl serde::Serialize) {
+        // Compare bytes with the former CLI path, including key order and escaping.
+        let compact = serde_json::to_string(payload).unwrap();
+        let parsed: Value = serde_json::from_str(&compact).unwrap();
+        let actual = response_to_json(response).unwrap();
+        assert_eq!(
+            serde_json::to_string_pretty(&actual).unwrap(),
+            serde_json::to_string_pretty(&parsed).unwrap()
+        );
+    }
+
+    #[test]
+    fn entry_responses_print_only_the_entry() {
+        let entry = MessageEntry {
+            name: "notes".into(),
+            description: "test".into(),
+            labels: vec!["z".into(), "a".into()],
+            context: "line 1\n\"line 2\" \\ 🦑".into(),
+            shelf_name: "main".into(),
+            book_name: "default".into(),
+            shelf_description: String::new(),
+            book_description: String::new(),
+        };
+        assert_pretty_response(ServerResponse::Entry(entry.clone()), &entry);
+        assert_pretty_response(ServerResponse::EntryAtTime(entry.clone()), &entry);
+        assert_pretty_response(
+            ServerResponse::EntryAdded {
+                entry: entry.clone(),
+                duplicate_warning: Some(DuplicateWarning {
+                    existing_name: "other".into(),
+                    existing_shelf: "main".into(),
+                    existing_book: "default".into(),
+                    similarity: "0.9".into(),
+                }),
+            },
+            &entry,
+        );
+    }
+
+    #[test]
+    fn history_preserves_array_and_nullable_fields() {
+        let history = vec![MessageHistoryEntry {
+            operation_id: "op".into(),
+            client_common_name: "test".into(),
+            agent_name: None,
+            host_name: Some("host".into()),
+            reason: None,
+            appended_content: "\tdata\r\n".into(),
+            created_at: "2026-01-01T00:00:00Z".into(),
+        }];
+        assert_pretty_response(ServerResponse::History(history.clone()), &history);
+    }
+
+    #[test]
+    fn pong_and_handshake_keep_their_cli_shapes() {
+        assert_pretty_response(ServerResponse::Pong, &serde_json::json!({"status": "ok"}));
+        let mut info = ServerVersionInfo {
+            protocol_version: protocol::PROTOCOL_VERSION,
+            server_version: "1.0".into(),
+            schema_version: u32::MAX,
+            compatible: true,
+        };
+        assert_pretty_response(ServerResponse::HandshakeOk(info.clone()), &info);
+        info.protocol_version = 0;
+        info.compatible = false;
+        let error = response_to_json(ServerResponse::HandshakeRejected(info)).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "protocol version mismatch: server=0, client={}",
+                protocol::PROTOCOL_VERSION
+            )
+        );
+    }
+
+    #[test]
+    fn response_errors_preserve_labels_and_message() {
+        for (code, label) in [
+            (ErrorCode::BadRequest, "bad request"),
+            (ErrorCode::Forbidden, "forbidden"),
+            (ErrorCode::NotFound, "not found"),
+            (ErrorCode::Internal, "internal error"),
+        ] {
+            let response = ServerResponse::Error(ErrorResponse {
+                code,
+                message: "details".into(),
+            });
+            assert_eq!(
+                response_to_json(response).unwrap_err().to_string(),
+                format!("{label}: details")
+            );
+        }
+    }
 }

@@ -681,10 +681,8 @@ pub(crate) fn check_cert_timeout(enrollment: &StoredEnrollment) {
     }
 }
 
-fn print_json(body: &str) -> anyhow::Result<()> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).context("server did not return valid JSON")?;
-    println!("{}", serde_json::to_string_pretty(&value)?);
+fn print_json(value: &serde_json::Value) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
 
