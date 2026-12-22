@@ -23,6 +23,7 @@ import {clearedSessionState} from './sessionReset.js';
 import {notice, clearToasts, copyText, bindNoticeScope} from './notify.svelte';
 import {confirmAction} from './ui/confirm.svelte';
 import {isInstanceView} from './instanceViews.js';
+import {oauthPath, reviewProvider} from './oauth.js';
 import type {Session, Workspace, PendingWork, View, AccessSecret, ServerUpdates} from './types';
 
 interface WorkspacePage { workspaces: Workspace[]; next_cursor: string | null }
@@ -32,7 +33,17 @@ export interface CreatedWorkspace { workspace_id: string; owner_key: string }
 const NO_OPERATION_ID = ['lifecycle', 'security', 'transfer', 'admission', 'enrollment', 'client_access'];
 
 export class App {
-  session = $state.raw<Session | null>(null);
+  #session = $state.raw<Session | null>(null);
+  get session(): Session | null { return this.#session; }
+  set session(value: Session | null) {
+    // Initial sign-in, same-key recovery and adoption all preserve the session
+    // object for in-flight calls, while live permission changes remain reactive.
+    if (value) {
+      const identity = $state(value.identity);
+      value.identity = identity;
+    }
+    this.#session = value;
+  }
   workspace = $state.raw<Workspace | null>(null);
   inspection = $state.raw<Inspection | null>(null);
   workspaces = $state.raw<Workspace[]>([]);
@@ -226,9 +237,6 @@ export class App {
     if (!['login', 'boot'].includes(this.busyKey)) releaseAction(this);
     this.generation += 1;
     this.sessionEpoch += 1;
-    // Track changes to live permissions without replacing the session object.
-    const identity = $state(session.identity);
-    session.identity = identity;
     this.session = session;
     this.locked = false;
     this.lockMessage = '';
@@ -391,7 +399,7 @@ export class App {
     const generation = this.generation, session = this.session;
     let metadataError: unknown;
     try {
-      if (this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
+      if (this.view === 'identity' || this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
       else if (this.view === 'workspaces' || !this.workspace) await this.loadWorkspaces(this.workspacesAfter);
       else await this.inspectWorkspace();
     } catch (error) { metadataError = error; }
@@ -469,6 +477,7 @@ export class App {
 
   // ---- boot ---------------------------------------------------------------
   async boot(): Promise<void> {
+    const returning = ['#oauth-login', '#oauth-account', '#oauth-denied'].find(marker => marker === location.hash);
     this.#fragmentKey = takeFragment(location, history);
     window.addEventListener('beforeunload', event => {
       if (this.dirty || this.pending || this.deletion || this.hasUnsavedIdentityWork) { event.preventDefault(); event.returnValue = ''; }
@@ -483,9 +492,22 @@ export class App {
           const key = this.#fragmentKey;
           this.#fragmentKey = '';
           await this.login(key);
+        } else if (returning === '#oauth-login') {
+          try { await this.activate(await wire(oauthPath + 'finish', '{}', 'login')); }
+          catch { notice('Sign-in could not be confirmed. Use your key or try again.', 'warning'); }
         } else {
           try { await this.activate(await wire('/api/v1/admin/session')); }
           catch (error) { if ((error as {status?: number}).status !== 401) notice((error as Error).message, 'destructive'); }
+          if (returning === '#oauth-denied' || (returning === '#oauth-account' && !this.session)) {
+            notice(this.session
+              ? 'Connection canceled or unavailable. Check the provider setup and your membership.'
+              : 'Sign-in canceled or unavailable. Check membership and link your account with an admin key first.', 'warning');
+          } else if (returning === '#oauth-account') {
+            await reviewProvider(this.forSession());
+          }
+          if (this.session && !this.locked && returning) {
+            await this.navigate('identity');
+          }
         }
       } finally { this.booted = true; }
     }, 'boot');

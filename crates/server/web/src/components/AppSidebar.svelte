@@ -1,6 +1,6 @@
 <script lang="ts">
   import {LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
-    LogOut, Ellipsis, Copy, Check, X, PanelLeftClose, PanelLeftOpen, ArrowUpCircle} from '@lucide/svelte';
+    LogOut, Ellipsis, Copy, Check, X, PanelLeftClose, PanelLeftOpen, ArrowUpCircle, UserRoundKey} from '@lucide/svelte';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
   import Logo from './Logo.svelte';
@@ -105,6 +105,7 @@
       {#if !compact}<p class="px-3 pb-1.5 text-xs font-medium text-muted-foreground">Instance</p>{/if}
       {#if app.instanceScope}{@render destination('workspaces', 'Workspaces', Building2)}{/if}
       {@render destination('global-guidance', 'Global guidance', Globe)}
+      {#if app.instanceScope}{@render destination('identity', 'Sign-in providers', UserRoundKey)}{/if}
       {#if app.instanceScope && (app.serverUpdates || app.view === 'updates')}
         {@render destination('updates', 'Server updates', ArrowUpCircle)}
       {/if}
@@ -156,6 +157,7 @@
           {:else if copied}
             <span role="status" class="sr-only">Key ID copied</span>
           {/if}
+          <MenuItem onselect={() => { close(); go('identity'); }}><UserRoundKey /> Linked accounts</MenuItem>
           <MenuItem onselect={() => signOut(close)}><LogOut /> Sign out</MenuItem>
         {/snippet}
       </Menu>

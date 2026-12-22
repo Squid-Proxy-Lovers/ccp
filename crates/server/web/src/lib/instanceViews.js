@@ -3,5 +3,6 @@
 // render without a workspace and never re-inspect one on entry.
 export const INSTANCE_VIEWS = Object.freeze(['workspaces', 'global-guidance', 'updates']);
 
+// The account page also works without a workspace for either key scope.
 /** @param {string} view */
-export const isInstanceView = view => INSTANCE_VIEWS.includes(view);
+export const isInstanceView = view => view === 'identity' || INSTANCE_VIEWS.includes(view);

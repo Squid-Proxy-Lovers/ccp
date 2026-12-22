@@ -1517,6 +1517,8 @@ name = "server"
 version = "0.2.2"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
+ "base64 0.22.1",
  "ccp-transport",
  "ccp-update",
  "clap",

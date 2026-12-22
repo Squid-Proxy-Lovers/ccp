@@ -17,6 +17,7 @@ mod limits;
 mod local;
 mod management;
 mod native_provenance;
+pub(crate) mod oauth;
 mod overview;
 mod peer;
 mod provisioning;

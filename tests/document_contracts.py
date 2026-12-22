@@ -139,6 +139,8 @@ class DocumentationTests(unittest.TestCase):
         root_links = {target for target, _ in links(root, self.pages[root])}
         self.assertIn(start, root_links)
         self.assertIn(ROOT / "templates/README.md", root_links)
+        integrations = ROOT / "integrations"
+        self.assertIn(integrations / "oauth/README.md", root_links)
         skills = ROOT / "skills/INSTALL.md"
         self.assertIn(skills, root_links)
         skill_links = {target for target, _ in links(skills, self.pages[skills])}
@@ -166,6 +168,8 @@ class DocumentationTests(unittest.TestCase):
                     elif path.is_relative_to(skills.parent):
                         if path != skills:
                             self.assertIn(path, skill_links)
+                    elif path.is_relative_to(integrations):
+                        self.assertIn(path, root_links)
                     elif path != index:
                         self.assertIn(path, indexed)
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.

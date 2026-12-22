@@ -176,6 +176,7 @@ Find technical references in the [documentation index](docs/README.md).
 - [Owner administration](docs/workspace-owner-administration.md) and [local key recovery](docs/local-workspace-administration.md)
 - [Native server](docs/server.md), [native client](docs/client.md) and [droplet exchange](docs/droplet-format.md)
 - [Administration skills](skills/INSTALL.md) for local setup, access, guidance and shelf management
+- [Discord and Slack sign-in](integrations/oauth/README.md)
 - [Workspace templates](templates/README.md) for experiments, reviews and research handoffs
 - [Collaboration examples](docs/use-cases.md)
 - [Development guide](docs/development.md) and [tests](tests/README.md)

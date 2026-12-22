@@ -49,6 +49,7 @@ pub(super) fn dispatch(context: &Context, input: Input) -> Result<Reply, Error> 
         return super::panel::serve(context.surface, &input);
     }
     if input.query.is_some()
+        && !(matches!(context.surface, Surface::Https) && browser::callback_path(&input.path))
         && !matches!(
             input.path.as_str(),
             "/api/v1/workspaces" | "/api/v1/admin/workspaces"
