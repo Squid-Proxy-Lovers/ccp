@@ -25,6 +25,9 @@ a browser who gets access.
 
 ## Get Started
 
+[Getting started guides](getting-started/README.md) walk you through joining a workspace,
+setting up a server and connecting your tools.
+
 Paste this into your coding agent (Claude, Codex, OpenCode, Cursor, etc.):
 
 ```text

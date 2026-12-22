@@ -132,11 +132,18 @@ class DocumentationTests(unittest.TestCase):
 
     def test_public_guides_have_an_index_link_and_one_title(self):
         index = ROOT / "docs/README.md"
+        start = ROOT / "getting-started/README.md"
+        root = ROOT / "README.md"
+        self.assertIn(start, {target for target, _ in links(root, self.pages[root])})
+        guides = {target for target, _ in links(start, self.pages[start])}
         indexed = {target for target, _ in links(index, self.pages[index])}
         for path, tokens in self.pages.items():
             if not path.relative_to(ROOT).parts[0].startswith("."):
                 with self.subTest(page=path):
-                    if path != index:
+                    if path.parent == start.parent:
+                        if path != start:
+                            self.assertIn(path, guides)
+                    elif path != index:
                         self.assertIn(path, indexed)
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.
                         self.assertEqual(sum(tag == "h1" for tag, _ in headings(tokens)), 1)
