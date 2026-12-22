@@ -49,6 +49,10 @@ impl WorkspaceServer {
                 https_tls,
                 mtls_tls,
                 state: Arc::new(State {
+                    updates: updates::Updates::new(
+                        lease.directory(),
+                        &identity.trust().instance_id,
+                    ),
                     identity,
                     database,
                     browser_sessions,

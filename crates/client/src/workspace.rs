@@ -277,3 +277,12 @@ impl WorkspaceProfile {
 
 #[cfg(test)]
 mod tests;
+
+#[test]
+fn standalone_update_matches_client_contracts() {
+    assert_eq!(ccp_update::CURRENT, env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        ccp_update::CLIENT_PROFILE,
+        (store::PROFILE_MIN_FORMAT, store::PROFILE_FORMAT)
+    );
+}

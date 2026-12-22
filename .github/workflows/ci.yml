@@ -461,6 +461,9 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
       - name: Build
+        env:
+          # Preserve nightly identity even when an installer follows a binary symlink.
+          CCP_NIGHTLY_BUILD: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.nightly)) }}
         run: cargo build --release --workspace --locked --target ${{ matrix.target }}
       - name: Package binaries
         run: |

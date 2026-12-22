@@ -32,6 +32,7 @@ import {filterGrants} from '../crates/server/web/src/views/access/grants.ts';
 import {freshnessWindow, reportList} from '../crates/server/web/src/views/reported/reports.ts';
 import {workspaceAvatar} from '../crates/server/web/src/components/workspaceAvatar.js';
 import './helpers/rareAvatars.mjs';
+import './server_updates_panel.mjs';
 import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';
 
 const activityDays = count => Array.from({length: count}, (_, i) => ({
@@ -3741,4 +3742,11 @@ test('an acknowledged entry clears its submitted edit before a failed session ch
   assert.equal(app.dirty, false);
   assert.equal(app.draft, '');
   assert.match(app.lockMessage, /confirmed at revision 5/);
+});
+
+test('a build ahead of stable does not claim to be the published release', async () => {
+  const {updateSummary} = await import('../crates/server/web/src/lib/serverUpdates.js');
+  const summary = updateSummary({current: '0.2.1', latest: '0.2.0', state: 'idle', available: false});
+  assert.equal(summary.label, 'Ahead of stable');
+  assert.equal(summary.text, 'No newer stable release is available.');
 });

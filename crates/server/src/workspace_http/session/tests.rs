@@ -56,6 +56,7 @@ async fn one_deadline_covers_outer_tls_upgrade_and_inner_http_without_renewing()
     let identity = InstanceTls::load(&lease).unwrap();
     let acceptor = TlsAcceptor::from(identity.https_config().unwrap());
     let state = Arc::new(State {
+        updates: updates::Updates::new(&directory, &identity.trust().instance_id),
         identity,
         database: directory.join("ccp.sqlite3"),
         browser_sessions: browser::Sessions::new().unwrap(),
@@ -179,6 +180,7 @@ fn fixture(name: &str) -> Fixture {
     let identity = InstanceTls::load(&lease).unwrap();
     let acceptor = TlsAcceptor::from(identity.https_config().unwrap());
     let state = Arc::new(State {
+        updates: updates::Updates::new(&directory, &identity.trust().instance_id),
         identity,
         database: directory.join("ccp.sqlite3"),
         browser_sessions: browser::Sessions::new().unwrap(),

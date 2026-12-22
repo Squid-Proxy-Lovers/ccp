@@ -158,9 +158,25 @@ AREAS = (
         ("test-panel", "lint-panel"),
     ),
     Area(
+        "Standalone updates",
+        (
+            "crates/update/*",
+            "crates/server/src/workspace_http/updates.rs",
+            "crates/server/src/workspace_http/updates/*",
+            "crates/server/web/src/views/Updates.svelte",
+            "crates/server/web/src/views/updates/*",
+            "crates/server/web/src/lib/serverUpdates.js",
+            "tests/server_updates_panel.mjs",
+        ),
+        "docs/development.md#check-distribution-changes",
+        "crates/update/src/lib.rs",
+        ("test-update", "test-panel", "lint-panel"),
+    ),
+    Area(
         "Distribution",
         (
             "install.sh",
+            "crates/update/*",
             "docker/*",
             "Dockerfile",
             "docker-compose.yml",
