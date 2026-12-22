@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### 0.3.0 upgrade planning
+
+The [browser setup changes](https://github.com/Squid-Proxy-Lovers/ccp/pull/76)
+are under review for 0.3.0. When testing that branch, keep a new instance
+private until the first administrator finishes setup. Anyone who can reach
+an unclaimed instance can become its owner. Existing instances keep their
+owners and keys.
+
 ## [0.2.2] - 2026-12-20
 
 Upgrade the workspace client and MCP bridge together to enable connection
