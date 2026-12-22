@@ -362,6 +362,7 @@ class ReleaseContractTests(unittest.TestCase):
             "crates/client/Cargo.toml",
             "crates/server/Cargo.toml",
             "crates/protocol/Cargo.toml",
+            "crates/update/Cargo.toml",
             "mcp/pyproject.toml",
             "rust-toolchain.toml",
             "crates/protocol/src/lib.rs",
@@ -892,7 +893,7 @@ class ReleaseContractTests(unittest.TestCase):
 
     def test_producer_rejects_mismatched_package_versions_and_missing_constants(self):
         other = self.dist / "source"
-        for name in ["client", "server", "protocol"]:
+        for name in ["client", "server", "protocol", "update"]:
             path = other / "crates" / name / "Cargo.toml"
             path.parent.mkdir(parents=True)
             path.write_text('version = "0.2.0"\n')
@@ -910,17 +911,23 @@ class ReleaseContractTests(unittest.TestCase):
 
         source = self.dist / "source"
         paths = [
-            source / "crates" / name / "Cargo.toml" for name in ["client", "server", "protocol"]
+            source / "crates" / name / "Cargo.toml"
+            for name in ["client", "server", "protocol", "update"]
         ]
         paths.append(source / "mcp/pyproject.toml")
         for path in paths:
             path.parent.mkdir(parents=True, exist_ok=True)
         for rust, python in [("0.2.0", "0.2.0"), ("0.2.0-rc.1", "0.2.0rc1")]:
-            for path in paths[:3]:
+            for path in paths[:-1]:
                 path.write_text(f'version = "{rust}"\n')
-            paths[3].write_text(f'version = "{python}"\n')
+            paths[-1].write_text(f'version = "{python}"\n')
             self.assertEqual(self.contract.source_version(source), rust)
             self.assertEqual(python_version(rust), python)
+            updater = source / "crates/update/Cargo.toml"
+            updater.write_text('version = "0.2.1"\n')
+            with self.subTest(rust=rust), self.assertRaisesRegex(ValueError, "versions differ"):
+                self.contract.source_version(source)
+            updater.write_text(f'version = "{rust}"\n')
         for python in [
             "0.2.0-rc.1",
             "0.2.0rc2",
@@ -930,10 +937,10 @@ class ReleaseContractTests(unittest.TestCase):
             "0.2.0rc01",
             "0.2.0rc1+local",
         ]:
-            paths[3].write_text(f'version = "{python}"\n')
+            paths[-1].write_text(f'version = "{python}"\n')
             with self.subTest(python=python), self.assertRaises(ValueError):
                 self.contract.source_version(source)
-        paths[3].write_text('version = "0.2.0rc1"\n')
+        paths[-1].write_text('version = "0.2.0rc1"\n')
         paths[1].write_text('version = "0.2.1-rc.1"\n')
         with self.assertRaises(ValueError):
             self.contract.source_version(source)
@@ -971,7 +978,7 @@ class ReleaseTagTests(unittest.TestCase):
         )
 
     def source(self, rust="0.2.0-rc.1", python="0.2.0rc1"):
-        for name in ["client", "server", "protocol"]:
+        for name in ["client", "server", "protocol", "update"]:
             path = self.root / "crates" / name / "Cargo.toml"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'version = "{rust}"\n')
