@@ -118,7 +118,10 @@
     {/if}
     {#if setup}
       <section class="space-y-5">
-        <h2 class="sr-only">Instance setup</h2>
+        <div class="space-y-1">
+          <h2 class="text-lg font-semibold tracking-tight">Instance setup</h2>
+          <p class="text-sm text-muted-foreground">Sign-in applies to all workspaces. For Discord notifications, open workspace Settings.</p>
+        </div>
         {#if !account.supported}
           <Alert title="Private credential storage unavailable">Provider setup requires a Unix server.</Alert>
         {:else}
@@ -132,7 +135,7 @@
                   <div class="leading-tight">
                     <h3 class="text-base font-semibold tracking-tight">{providers[provider]}</h3>
                     <p class={['text-[13px]', item?.enabled ? 'text-success-text' : 'text-muted-foreground']}>
-                      {item?.enabled ? 'Enabled' : config ? 'Saved, off' : 'Off'}
+                      {item?.enabled ? 'Enabled' : config ? 'Saved but off' : 'Not configured'}
                     </p>
                   </div>
                   {#if !config && expanded !== provider}
@@ -140,23 +143,25 @@
                       onclick={() => toggleSetup(provider)}>Set up {providers[provider]}</Button>
                   {/if}
                 </div>
-                <div class="space-y-1.5">
-                  <p class="font-medium">Callback URL</p>
-                  <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
-                    <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
-                      {#each callback.split('/') as segment, i}{#if i > 0}/{/if}{#if i > 2}<wbr />{/if}{segment}{/each}
-                    </code>
-                    <Button variant="ghost" size="sm" aria-label={'Copy ' + providers[provider] + ' callback URL'}
-                      onclick={() => copyCallback(callback)}>
-                      {#if copied === callback}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}
-                      <span class="hidden sm:inline">{copied === callback ? 'Copied' : 'Copy'}</span>
-                    </Button>
+                {#if config || expanded === provider}
+                  <div class="space-y-1.5">
+                    <p class="font-medium">Callback URL</p>
+                    <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
+                      <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
+                        {#each callback.split('/') as segment, i}{#if i > 0}/{/if}{#if i > 2}<wbr />{/if}{segment}{/each}
+                      </code>
+                      <Button variant="ghost" size="sm" aria-label={'Copy ' + providers[provider] + ' callback URL'}
+                        onclick={() => copyCallback(callback)}>
+                        {#if copied === callback}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}
+                        <span class="hidden sm:inline">{copied === callback ? 'Copied' : 'Copy'}</span>
+                      </Button>
+                    </div>
+                    <span role="status" class="sr-only">{copied === callback ? providers[provider] + ' callback URL copied.' : ''}</span>
+                    {#if !config}
+                      <p class="text-[13px] text-muted-foreground">Add this URL to your {providers[provider]} app before saving.</p>
+                    {/if}
                   </div>
-                  <span role="status" class="sr-only">{copied === callback ? providers[provider] + ' callback URL copied.' : ''}</span>
-                  {#if expanded === provider && !config}
-                    <p class="text-[13px] text-muted-foreground">Add this URL to your {providers[provider]} app before saving.</p>
-                  {/if}
-                </div>
+                {/if}
                 {#if config}
                   <div>
                     <p>Client ID {config.client_id}</p>

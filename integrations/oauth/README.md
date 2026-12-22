@@ -18,7 +18,8 @@ admin key. A name, email address or community membership alone grants nothing.
    and response bodies from any upstream access logs, tracing or analytics.
    Callback queries contain short-lived codes. Keep the panel on its own origin.
 4. Sign in directly with an instance admin key. Open **Instance → Sign-in
-   providers**. Register the exact callback shown there, including any port.
+   providers**. Choose **Set up Discord** or **Set up Slack** to reveal the
+   callback URL. Register it exactly as shown, including any port.
    CCP pins the origin at save time. Use that address for testing and login.
 
 ## Discord
@@ -26,7 +27,7 @@ admin key. A name, email address or community membership alone grants nothing.
 1. Create a dedicated application in the [Discord Developer Portal](https://discord.com/developers/applications).
    Keep the client confidential. In **OAuth2**, add the Discord callback to
    **Redirects** and save. The path is `/api/v1/admin/oauth/callback/discord`.
-2. Choose **Set up Discord**. Enter the OAuth2 client ID and client secret.
+2. In CCP, enter the OAuth2 client ID and client secret.
    To restrict login to one server, enter its numeric server ID. In Discord,
    enable Developer Mode and use **Copy Server ID** on the server. Leaving the
    field blank permits any explicitly linked Discord user.
@@ -47,7 +48,7 @@ admin key. A name, email address or community membership alone grants nothing.
    Use [Sign in with Slack](https://docs.slack.dev/authentication/sign-in-with-slack/)
    with a confidential web client. Leave the public-client PKCE setting off.
 2. From **Basic Information → App Credentials**, obtain the client ID and
-   client secret. Choose **Set up Slack** and enter these along with the exact
+   client secret. In CCP, enter both values along with the exact
    workspace ID beginning with `T`, found in the web client URL
    `https://app.slack.com/client/T…/…`. Use a workspace ID, not the channel
    name or Enterprise organization ID.

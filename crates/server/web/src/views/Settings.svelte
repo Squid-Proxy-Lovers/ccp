@@ -41,28 +41,34 @@
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}
-      <SettingRow icon={UserRoundKey} title="Discord & Slack sign-in">
-        {#snippet description()}
-          {#if app.instanceScope}
-            Manage sign-in for this instance and link your own accounts.
-          {:else}
-            Check which providers are available and link an account to your admin key.
-          {/if}
-        {/snippet}
-        {#snippet action()}
-          <Button size="sm" variant="outline" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
-            {app.instanceScope ? 'Sign-in providers' : 'Linked accounts'} <ChevronRight aria-hidden="true" />
-          </Button>
-        {/snippet}
-      </SettingRow>
-      {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
-      <Retention {ctl} {workspace} />
-      {#if ctl.ownerTools && !workspace.archived}
-        {#key workspace.id}<Discord {workspace} frozen={ctl.frozen} />{/key}
-      {/if}
-      {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
-      <Lifecycle {ctl} {workspace} {session} />
-      {#if canChangeLifecycle(session, workspace)}<DangerZone {ctl} {workspace} {session} />{/if}
+      <div role="group" aria-labelledby="settings-connections" class="grid min-w-0 grid-cols-1 gap-6">
+        <p id="settings-connections" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Connections</p>
+        <SettingRow icon={UserRoundKey} title="Discord & Slack sign-in">
+          {#snippet description()}
+            {#if app.instanceScope}
+              Configure providers for the whole instance or link an account to your admin key.
+            {:else}
+              Link an account to your admin key. An instance admin sets up the providers.
+            {/if}
+          {/snippet}
+          {#snippet action()}
+            <Button size="sm" variant="outline" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
+              {app.instanceScope ? 'Sign-in providers' : 'Linked accounts'} <ChevronRight aria-hidden="true" />
+            </Button>
+          {/snippet}
+        </SettingRow>
+        {#if ctl.ownerTools && !workspace.archived}
+          {#key workspace.id}<Discord {workspace} frozen={ctl.frozen} />{/key}
+        {/if}
+      </div>
+      <div role="group" aria-labelledby="settings-management" class="grid min-w-0 grid-cols-1 gap-6">
+        <p id="settings-management" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Workspace management</p>
+        {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
+        <Retention {ctl} {workspace} />
+        {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
+        <Lifecycle {ctl} {workspace} {session} />
+        {#if canChangeLifecycle(session, workspace)}<DangerZone {ctl} {workspace} {session} />{/if}
+      </div>
     </div>
   </div>
 {/if}
