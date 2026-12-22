@@ -134,7 +134,11 @@ class DocumentationTests(unittest.TestCase):
         index = ROOT / "docs/README.md"
         start = ROOT / "getting-started/README.md"
         root = ROOT / "README.md"
-        self.assertIn(start, {target for target, _ in links(root, self.pages[root])})
+        root_links = {target for target, _ in links(root, self.pages[root])}
+        self.assertIn(start, root_links)
+        skills = ROOT / "skills/INSTALL.md"
+        self.assertIn(skills, root_links)
+        skill_links = {target for target, _ in links(skills, self.pages[skills])}
         guides = {target for target, _ in links(start, self.pages[start])}
         indexed = {target for target, _ in links(index, self.pages[index])}
         for path, tokens in self.pages.items():
@@ -143,6 +147,9 @@ class DocumentationTests(unittest.TestCase):
                     if path.parent == start.parent:
                         if path != start:
                             self.assertIn(path, guides)
+                    elif path.is_relative_to(skills.parent):
+                        if path != skills:
+                            self.assertIn(path, skill_links)
                     elif path != index:
                         self.assertIn(path, indexed)
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.

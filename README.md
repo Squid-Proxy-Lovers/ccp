@@ -170,11 +170,12 @@ Manage these in the
 
 ## Documentation
 
-The [documentation index](docs/README.md) lists every guide.
+Find technical references in the [documentation index](docs/README.md).
 
 - [Workspace client](docs/workspace-client.md) and [workspace selection](docs/workspace-selection.md)
 - [Owner administration](docs/workspace-owner-administration.md) and [local key recovery](docs/local-workspace-administration.md)
 - [Native server](docs/server.md), [native client](docs/client.md) and [droplet exchange](docs/droplet-format.md)
+- [Administration skills](skills/INSTALL.md) for local setup, access, guidance and shelf management
 - [Collaboration examples](docs/use-cases.md)
 - [Development guide](docs/development.md) and [tests](tests/README.md)
 
