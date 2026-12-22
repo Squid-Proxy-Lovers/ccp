@@ -95,12 +95,7 @@
     <Button busy={app.working('entry-restore')} onclick={restore}><ArchiveRestore /> Restore entry</Button>
   {/if}
   {#if canPurge && entry.archived}<PurgeForm {entry} {onarchive} />{/if}
-  {#if canManageInvitations(app.session, app.workspace) && (!canRestore || !canPurge)}
-    <p class="text-xs text-muted-foreground">
-      {#if app.workspace?.archived}Restoring entries requires workspace reactivation.
-      {:else if !canRestore && !canPurge}You don’t have permission to restore or purge entries.
-      {:else if !canRestore}You don’t have permission to restore entries.
-      {:else}You don’t have permission to purge entries.{/if}
-    </p>
+  {#if app.workspace?.archived && canManageInvitations(app.session, app.workspace)}
+    <p class="text-xs text-muted-foreground">Restoring entries requires workspace reactivation.</p>
   {/if}
 </article>

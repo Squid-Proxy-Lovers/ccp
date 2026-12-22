@@ -221,8 +221,6 @@
                 {#if !status.revoked && canRevoke}
                   <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-recovery:${item.invitation_id}`)}
                     onclick={() => revoke(item)} aria-label={`Revoke recovery invitation ${item.invitation_id}`}>Revoke invitation</Button>
-                {:else if !status.revoked}
-                  <p class="text-xs text-muted-foreground">You don’t have permission to revoke recovery invitations.</p>
                 {/if}
               </div>
             </details>

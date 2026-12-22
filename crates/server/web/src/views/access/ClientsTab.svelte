@@ -40,7 +40,7 @@
   const workspace = $derived(app.workspace!);
   const scopeKind = $derived(app.session!.identity.scope.kind);
   const recoverable = $derived(scopeKind === 'instance' || canManageInvitations(app.session, app.workspace));
-  const canRevoke = $derived(scopeKind === 'workspace' && hasPermission(app.session, workspace, 'revoke_grant'));
+  const canRevoke = $derived(hasPermission(app.session, workspace, 'revoke_grant'));
 
   function open(grant: Grant) {
     void app.run(async () => {
@@ -119,8 +119,6 @@
   {#snippet invite()}
     {#if oninvite && invitationRoles(app).length}
       <Button onclick={oninvite}><UserPlus aria-hidden="true" /> Invite client</Button>
-    {:else if oninvite}
-      <span class="text-xs text-muted-foreground">You don’t have permission to invite clients.</span>
     {/if}
   {/snippet}
 
@@ -184,11 +182,9 @@
                       <Button size="sm" variant="outline" busy={app.working('open-client')} onclick={() => open(grant)}
                         aria-label={`Recovery and readmission for ${grant.client_name}`}><KeyRound aria-hidden="true" /> Recovery &amp; readmission</Button>
                     {/if}
-                    {#if grant.revoked_at === null && canRevoke}
+                    {#if grant.revoked_at === null && scopeKind === 'workspace' && canRevoke}
                       <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" busy={app.working(`revoke-grant:${grant.id}`)}
                         onclick={() => revoke(grant)} aria-label={`Revoke workspace access for ${grant.client_name}`}>Revoke access</Button>
-                    {:else if grant.revoked_at === null && scopeKind === 'workspace'}
-                      <span class="text-xs text-muted-foreground">You don’t have permission to revoke access.</span>
                     {/if}
                     {#if !grant.client_disabled && scopeKind === 'instance'}
                       <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" busy={app.working(`disable-client:${grant.client_id}`)}

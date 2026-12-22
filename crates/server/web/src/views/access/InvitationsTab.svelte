@@ -163,12 +163,6 @@
       <p class="text-sm text-muted-foreground">This workspace is <strong class="font-semibold text-foreground">archived</strong>. New invitations are paused.</p>
     {:else if initialOpen}
       <p class="text-sm text-muted-foreground">Individual invitations are paused until the initial group closes in <strong class="font-semibold text-foreground">Enrollment</strong>.</p>
-    {:else if !canInvite}
-      <p class="text-sm text-muted-foreground">You don’t have permission to invite clients.</p>
-    {:else if enrollment?.can_open && !canOpen}
-      <p class="text-sm text-muted-foreground">You don’t have permission to open group enrollment.</p>
-    {:else if hasCandidate && !canReadmit}
-      <p class="text-sm text-muted-foreground">You don’t have permission to readmit clients.</p>
     {/if}
 
     {#if error}
@@ -251,10 +245,8 @@
                     {#if !app.working(`revoke-invitation:${status.invitation_id}`)}<Ban aria-hidden="true" />{/if}
                     Revoke invitation
                     </Button>
-                  {:else if !status.revoked}
-                    <p class="text-xs text-muted-foreground">{canRevoke
-                      ? 'Revoking this group link also requires permission to close enrollment.'
-                      : 'You don’t have permission to revoke invitations.'}</p>
+                  {:else if !status.revoked && canRevoke}
+                    <p class="text-xs text-muted-foreground">Revoking this group link also requires permission to close enrollment.</p>
                   {/if}
                 </div>
               </details>

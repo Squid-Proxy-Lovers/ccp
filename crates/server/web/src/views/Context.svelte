@@ -445,8 +445,7 @@
       label={item => item.name} detail={item => item.description} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
       emptyText="No active shelves" class={paneClass('shelves')}
       onretry={() => app.run(() => shelves.reload(), 'shelves-retry')}
-      draft={hasDraft(shelfDraftKey(workspaceId))} create={canCreateShelf || hasDraft(shelfDraftKey(workspaceId)) ? shelfForm : undefined}
-      restricted={stage === 'shelves' && !readOnly && app.writable() && !canCreateShelf} />
+      draft={hasDraft(shelfDraftKey(workspaceId))} create={canCreateShelf || hasDraft(shelfDraftKey(workspaceId)) ? shelfForm : undefined} />
     {#snippet shelfForm(done: () => void)}
       <CreateNodeForm kind="shelf" draftKey={shelfDraftKey(workspaceId)} allowed={canCreateShelf} oncreate={createShelf} oncreated={done} />
     {/snippet}
@@ -457,7 +456,6 @@
           label={item => item.name} detail={item => item.description} badge={isNew} onselect={selectBook} time={item => item.created_at}
           emptyText="No books yet" class={paneClass('books')} draft={hasDraft(bookDraftKey(workspaceId, shelf.id))}
           onretry={() => app.run(() => books.reload(), 'books-retry')}
-          restricted={stage === 'books' && !readOnly && app.writable() && !canCreateBook}
           create={canCreateBook || hasDraft(bookDraftKey(workspaceId, shelf.id)) ? bookForm : undefined}>
           {#snippet actions()}
             {@const shelfId = shelf?.id ?? ''}
@@ -480,7 +478,6 @@
           label={item => item.name} detail={item => `Revision ${item.revision}`} badge={isNew} onselect={selectEntry} time={item => item.updated_at}
           emptyText={archivedEntries ? 'No archived entries' : 'No entries yet'}
           class={paneClass('entries')} onnew={canCreateEntry && !archivedEntries ? newEntry : undefined}
-          restricted={stage === 'entries' && !archivedEntries && !readOnly && app.writable() && !canCreateEntry}
           onretry={() => app.run(() => entries.reload(), 'entries-retry')}>
           {#snippet actions()}
             <Button variant={archivedEntries ? 'secondary' : 'ghost'} size="sm" aria-label="Archived entries" aria-pressed={archivedEntries}

@@ -289,18 +289,6 @@
     {/if}
   </header>
 
-  {#if entry && app.writable() && (!canSave || !canAppend || !canArchive)}
-    <p class="text-xs text-muted-foreground">
-      {#if !canSave && !canAppend && !canArchive}
-        You have read-only access to this entry.
-      {:else}
-        You don’t have permission to {[
-          !canSave && 'revise this entry', !canAppend && 'append notes', !canArchive && 'archive this entry',
-        ].filter(Boolean).join(' or ')}.
-      {/if}
-    </p>
-  {/if}
-
   {#if unconfirmed}
     <PendingWrite id="entry-pending" intent={unconfirmed.intent} error={unconfirmed.error} onretry={retry} onforget={forget} />
   {/if}

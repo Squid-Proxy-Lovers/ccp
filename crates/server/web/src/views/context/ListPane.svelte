@@ -15,11 +15,11 @@
 
   const app = mountedView(panelApp);
   let {id, kind, title, pager, selectedId, pinned = null, label, detail, badge, onselect, time, emptyText,
-    onretry, actions, create, draft = false, restricted = false, onnew, class: className}: {
+    onretry, actions, create, draft = false, onnew, class: className}: {
     id: string; kind: 'shelf' | 'book' | 'entry'; title: string; pager: Pager<T>; selectedId: string | null;
     pinned?: T | null; label: (item: T) => string; detail?: (item: T) => string; badge?: (item: T) => string | undefined;
     onselect: (item: T) => void; time: (item: T) => number; emptyText: string; onretry: () => void;
-    actions?: Snippet; create?: Snippet<[() => void]>; draft?: boolean; restricted?: boolean; onnew?: () => void; class: string;
+    actions?: Snippet; create?: Snippet<[() => void]>; draft?: boolean; onnew?: () => void; class: string;
   } = $props();
 
   let creating = $state(untrack(() => draft));
@@ -73,8 +73,6 @@
     <div class="max-w-xl pb-3">
       {@render create(() => { creating = false; query = ''; })}
     </div>
-  {:else if restricted}
-    <p class="mt-2 text-xs text-muted-foreground">You don’t have permission to create {kind === 'entry' ? 'an' : 'a'} {kind}.</p>
   {/if}
   {#if pager.loaded && (rows.length > 1 || paged || query)}
     <div class="relative mt-4">
