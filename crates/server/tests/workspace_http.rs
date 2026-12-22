@@ -619,6 +619,12 @@ mod tests {
                 let mut headers = [httparse::EMPTY_HEADER; 32];
                 let mut parsed = httparse::Response::new(&mut headers);
                 assert!(parsed.parse(&self.buffer[..end]).unwrap().is_complete());
+                if parsed.code == Some(413) {
+                    assert!(parsed.headers.iter().any(|header| {
+                        header.name.eq_ignore_ascii_case("cache-control")
+                            && header.value == b"no-store"
+                    }));
+                }
                 let length = parsed
                     .headers
                     .iter()
