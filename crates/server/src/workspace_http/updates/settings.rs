@@ -25,6 +25,15 @@ struct Record {
 pub(super) struct Settings {
     directory: PathBuf,
     instance_id: String,
+    #[cfg(unix)]
+    sync_parent: fn(&fs::File) -> std::io::Result<()>,
+}
+
+/// Once renamed, the file is visible even if syncing its directory fails.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Publication {
+    Complete,
+    SyncPending,
 }
 
 fn regular_file_exists(path: &Path) -> Result<bool> {
@@ -43,6 +52,8 @@ impl Settings {
         Self {
             directory: directory.into(),
             instance_id: instance_id.into(),
+            #[cfg(unix)]
+            sync_parent: fs::File::sync_all,
         }
     }
 
@@ -74,7 +85,7 @@ impl Settings {
         Ok(record.mode)
     }
 
-    pub(super) fn save(&self, mode: Mode) -> Result<()> {
+    pub(super) fn save(&self, mode: Mode) -> Result<Publication> {
         let path = self.directory.join(FILE_NAME);
         // An explicit save may repair malformed settings, but never replace a link.
         regular_file_exists(&path)?;
@@ -93,8 +104,11 @@ impl Settings {
         staged.as_file().sync_all()?;
         staged.persist(path)?;
         #[cfg(unix)]
-        directory.sync_all()?;
-        Ok(())
+        if let Err(error) = (self.sync_parent)(&directory) {
+            eprintln!("Server update mode published but directory sync failed: {error}");
+            return Ok(Publication::SyncPending);
+        }
+        Ok(Publication::Complete)
     }
 }
 

@@ -23,6 +23,8 @@ export interface ServerUpdates {
   readonly available: boolean;
   readonly mode: 'manual' | 'automatic' | 'disabled';
   readonly mode_editable?: boolean;
+  readonly suspended_mode?: 'manual' | 'automatic';
+  readonly mode_sync_pending?: boolean;
   readonly state: 'idle' | 'checking' | 'installing' | 'failed' | 'restart_required';
   readonly error: string | null;
 }

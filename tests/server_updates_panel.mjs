@@ -74,7 +74,7 @@ test('restart_required blocks both check and install until the server restarts',
   assert.equal(updateSummary(restart).label, 'Restart required');
 });
 
-test('only capable idle or failed servers accept a distinct, valid mode with the observed mode', () => {
+test('changing installation mode needs an idle or failed server, with an opt-out before restart', () => {
   for (const state of UPDATE_STATES) {
     for (const mode of UPDATE_MODES) {
       const snapshot = updateStatus(status({state, mode, mode_editable: true}));
@@ -84,7 +84,8 @@ test('only capable idle or failed servers accept a distinct, valid mode with the
       assert.equal(canChangeMode(status({mode, state, mode_editable: false})), false);
       for (const next of [...UPDATE_MODES, undefined, 'typo']) {
         const request = () => updateRequest('set_mode', snapshot, next);
-        if (accepting && UPDATE_MODES.includes(next) && next !== mode) {
+        const stop = state === 'restart_required' && next === 'disabled';
+        if ((accepting || stop) && UPDATE_MODES.includes(next) && next !== mode) {
           assert.deepEqual(request(), {action: 'set_mode', mode: next, expected_mode: mode});
         } else assert.throws(request);
       }
@@ -93,6 +94,41 @@ test('only capable idle or failed servers accept a distinct, valid mode with the
   assert.equal(canChangeMode(null), false);
   assert.throws(() => updateRequest('set_mode', available(), 'disabled'));
   assert.throws(() => updateRequest('set_mode', available({mode_editable: false}), 'automatic'));
+});
+
+test('a suspended setting can be cleared without enabling installs or changing the active mode', async () => {
+  const current = status({mode: 'disabled', mode_editable: false});
+  const clear = {action: 'set_mode', mode: 'disabled', expected_mode: 'disabled'};
+  for (const suspended_mode of ['manual', 'automatic']) {
+    const saved = updateStatus({...current, suspended_mode});
+    assert.equal(saved.suspended_mode, suspended_mode);
+    assert.deepEqual(updateRequest('set_mode', saved, 'disabled'), clear);
+    assert.throws(() => updateRequest('set_mode', saved, 'automatic'));
+    assert.throws(() => updateRequest('set_mode', {...saved, state: 'checking'}, 'disabled'));
+    const unchanged = await runUpdateAction({request: async () => saved}, 'set_mode', saved, 'disabled');
+    assert.equal(unchanged.kind, 'failed');
+    const removed = await runUpdateAction({request: async () => current}, 'set_mode', saved, 'disabled');
+    assert.equal(removed.kind, 'done');
+  }
+  assert.throws(() => updateRequest('set_mode', current, 'disabled'));
+  assert.throws(() => updateStatus({...current, suspended_mode: 'disabled'}));
+  assert.throws(() => updateStatus({...current, suspended_mode: 'automatic', mode_editable: true}));
+});
+
+test('a directory sync warning allows an explicit retry and never claims a confirmed save', async () => {
+  const initial = status({mode: 'automatic', mode_editable: true});
+  const pending = status({mode: 'disabled', mode_editable: true, mode_sync_pending: true});
+  let writes = 0;
+  const deps = {request: async () => { writes++; return pending; }};
+  const saved = await runUpdateAction(deps, 'set_mode', initial, 'disabled');
+  assert.equal(saved.kind, 'done');
+  assert.equal(saved.status.mode_sync_pending, true);
+  assert.equal(actionNotice('set_mode', saved.status)[1], 'warning');
+  assert.equal(writes, 1);
+  assert.equal(updateRequest('set_mode', saved.status, 'disabled').expected_mode, 'disabled');
+  assert.throws(() => updateRequest('set_mode', {...pending, state: 'installing'}, 'disabled'));
+  assert.throws(() => updateStatus({...pending, mode_sync_pending: 'false'}));
+  assert.throws(() => updateRequest('set_mode', {...pending, mode_sync_pending: false}, 'disabled'));
 });
 
 test('request bodies are exact; install names the reported release and disabled mode points to the host', () => {
@@ -533,7 +569,9 @@ test('[source] client guidance separates the standalone CLI from managed install
   const modes = await read('views/updates/ModeCard.svelte');
   assert.doesNotMatch(modes, /CCP_SERVER_UPDATES|Change mode on the host/);
   assert.match(modes, /\{#if status\.mode_editable\}[\s\S]*aria-pressed=\{option === status\.mode\}/);
-  assert.match(modes, /busy \|\| stale \|\| !canChangeMode\(status\)/);
+  assert.match(modes, /busy \|\| stale \|\| !\(canChangeMode\(status\) \|\| \(option === 'disabled' && canStopUpdates\(status\)\)\)/);
+  assert.match(modes, /status\.suspended_mode && canStopUpdates\(status\)[\s\S]*Clear saved mode/);
+  assert.match(modes, /status\.mode_sync_pending[\s\S]*canResaveMode\(status\)[\s\S]*Retry save/);
   assert.match(modes, /!blocked && option !== status\.mode\) onmode\(option\)/);
   assert.match(modes, /MODE_DETAILS\[status\.mode\]\.detail/);
   assert.doesNotMatch(modes, /Current mode|<Check\b/);

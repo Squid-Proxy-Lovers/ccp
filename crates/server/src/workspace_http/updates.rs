@@ -55,6 +55,10 @@ struct Status {
     current: &'static str,
     mode: Mode,
     mode_editable: bool,
+    /// A saved install preference is suspended on an unsupported host.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    suspended_mode: Option<Mode>,
+    mode_sync_pending: bool,
     latest: Option<String>,
     available: bool,
     state: Phase,
@@ -62,12 +66,19 @@ struct Status {
 }
 
 impl Status {
-    fn new(mode: Mode, mode_editable: bool) -> Self {
+    fn new(requested: Mode, mode_editable: bool) -> Self {
+        let mode = if mode_editable {
+            requested
+        } else {
+            Mode::Disabled
+        };
         Self {
             requester: None,
             current: CURRENT,
             mode,
             mode_editable,
+            suspended_mode: (mode != requested).then_some(requested),
+            mode_sync_pending: false,
             latest: None,
             available: false,
             state: Phase::Idle,
@@ -154,13 +165,8 @@ impl Updates {
                 }
             })
             .ok();
-        let mode = if target.is_some() {
-            requested
-        } else {
-            Mode::Disabled
-        };
         Self {
-            status: Mutex::new(Status::new(mode, target.is_some())),
+            status: Mutex::new(Status::new(requested, target.is_some())),
             wake: Notify::new(),
             target,
             settings,
@@ -178,23 +184,29 @@ impl Updates {
         expected: Mode,
         requester: Uuid,
     ) -> Result<(), Error> {
-        status.ensure_idle()?;
+        // Let an operator stop automatic checks before restarting into an
+        // installed update. The pending restart itself is never cleared here.
+        if status.state != Phase::RestartRequired || mode != Mode::Disabled {
+            status.ensure_idle()?;
+        }
         if status.mode != expected {
             return Err(Error::Conflict);
         }
-        if status.mode == mode {
+        if status.mode == mode && status.suspended_mode.is_none() && !status.mode_sync_pending {
             return Ok(());
         }
         if !status.mode_editable && mode != Mode::Disabled {
             return Err(Error::Forbidden);
         }
-        // Serialize the compare, durable write and publication with the
+        // Serialize the compare, file replacement and publication with the
         // scheduler, without queuing a check or disturbing the current offer.
-        self.settings.save(mode).map_err(|error| {
+        let publication = self.settings.save(mode).map_err(|error| {
             eprintln!("Cannot save server update mode: {error:#}");
             Error::Unavailable
         })?;
         status.mode = mode;
+        status.suspended_mode = None;
+        status.mode_sync_pending = publication == settings::Publication::SyncPending;
         eprintln!(
             "Changed server update mode from {expected:?} to {mode:?} (admin key {requester})"
         );

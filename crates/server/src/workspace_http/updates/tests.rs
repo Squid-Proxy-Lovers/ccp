@@ -77,7 +77,7 @@ async fn check_request_queues_one_job_and_exposes_busy_state() {
         .unwrap();
 }
 
-fn mode_request(mode: Mode, expected: Mode) -> Input {
+pub(super) fn mode_request(mode: Mode, expected: Mode) -> Input {
     Input {
         method: Method::POST,
         path: "/api/v1/admin/updates".into(),
@@ -93,6 +93,71 @@ fn mode_request(mode: Mode, expected: Mode) -> Input {
         cookie: None,
         csrf: None,
     }
+}
+
+#[test]
+fn suspended_install_modes_can_be_cleared_before_the_host_becomes_eligible_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = Settings::new(dir.path(), "one");
+    for saved in [Mode::Automatic, Mode::Manual] {
+        settings.save(saved).unwrap();
+        let updates = Updates::new(dir.path(), "one");
+        assert!(!updates.lock().unwrap().mode_editable);
+        assert_eq!(updates.lock().unwrap().mode, Mode::Disabled);
+        assert_eq!(updates.lock().unwrap().suspended_mode, Some(saved));
+        let requester = Uuid::new_v4();
+        assert!(matches!(
+            updates.request(&mode_request(Mode::Automatic, Mode::Disabled), requester),
+            Err(Error::Forbidden)
+        ));
+        let clear = mode_request(Mode::Disabled, Mode::Disabled);
+        assert!(
+            updates
+                .request(&clear, requester)
+                .unwrap()
+                .status()
+                .is_success()
+        );
+        assert_eq!(updates.lock().unwrap().suspended_mode, None);
+        assert_eq!(settings.load().unwrap(), Mode::Disabled);
+        assert_eq!(
+            Status::new(settings.load().unwrap(), true).mode,
+            Mode::Disabled
+        );
+    }
+}
+
+#[test]
+fn restart_allows_only_check_only_mode_and_never_resumes_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    let updates = Updates::new(dir.path(), "one");
+    let requester = Uuid::new_v4();
+    {
+        let mut status = updates.lock().unwrap();
+        status.mode_editable = true;
+        status.mode = Mode::Automatic;
+        status.state = Phase::RestartRequired;
+        status.latest = Some("1.2.3".into());
+    }
+    let other = mode_request(Mode::Manual, Mode::Automatic);
+    assert!(matches!(
+        updates.request(&other, requester),
+        Err(Error::Conflict)
+    ));
+    let off = mode_request(Mode::Disabled, Mode::Automatic);
+    assert!(
+        updates
+            .request(&off, requester)
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let mut status = updates.lock().unwrap();
+    assert_eq!(updates.settings.load().unwrap(), Mode::Disabled);
+    assert_eq!(status.state, Phase::RestartRequired);
+    assert_eq!(status.latest.as_deref(), Some("1.2.3"));
+    assert!(status.check().is_err());
+    assert!(status.install("1.2.3").is_err());
 }
 
 #[tokio::test(start_paused = true)]

@@ -8,6 +8,7 @@
 /**
  * @typedef {Readonly<{current: string, latest: string | null, available: boolean,
  *   mode: 'manual' | 'automatic' | 'disabled', mode_editable?: boolean,
+ *   suspended_mode?: 'manual' | 'automatic', mode_sync_pending?: boolean,
  *   state: 'idle' | 'checking' | 'installing' | 'failed' | 'restart_required', error: string | null}>} UpdateStatus
  * @typedef {'check' | 'install' | 'set_mode'} UpdateAction
  */
@@ -55,12 +56,17 @@ function reportedError(value) {
  */
 export function updateStatus(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw unverified();
-  const {current, latest, available, mode, mode_editable, state} = value;
+  const {current, latest, available, mode, mode_editable, suspended_mode, mode_sync_pending, state} = value;
   if (!isPlainSemver(current) || (latest !== null && !isPlainSemver(latest)) || typeof available !== 'boolean'
     || !UPDATE_MODES.includes(mode) || !UPDATE_STATES.includes(state)) throw unverified();
   if (available && (latest === null || latest === current)) throw unverified();
   if (mode_editable !== undefined && typeof mode_editable !== 'boolean') throw unverified();
+  if (suspended_mode !== undefined && (mode_editable !== false || mode !== 'disabled'
+    || !['manual', 'automatic'].includes(suspended_mode))) throw unverified();
+  if (mode_sync_pending !== undefined && typeof mode_sync_pending !== 'boolean') throw unverified();
   return Object.freeze({current, latest, available, mode, state, error: reportedError(value.error),
+    ...(suspended_mode === undefined ? {} : {suspended_mode}),
+    ...(mode_sync_pending === undefined ? {} : {mode_sync_pending}),
     ...(mode_editable === undefined ? {} : {mode_editable})});
 }
 
@@ -76,6 +82,15 @@ export const canCheck = status => accepting(status);
 
 /** @param {UpdateStatus | null} status */
 export const canChangeMode = status => status?.mode_editable === true && accepting(status);
+
+/** Only a switch to check-only can override the restart or host restriction.
+ * @param {UpdateStatus} status */
+export const canStopUpdates = status => !updateBusy(status) && (Boolean(status.suspended_mode)
+  || (status.state === 'restart_required' && status.mode_editable === true && status.mode !== 'disabled'));
+
+/** @param {UpdateStatus} status */
+export const canResaveMode = status => status.mode_sync_pending === true && !updateBusy(status)
+  && (canChangeMode(status) || (status.mode_editable !== undefined && status.mode === 'disabled'));
 
 /**
  * Why this page cannot install right now, or null when it can.
@@ -110,8 +125,11 @@ const BLOCKED = {
  */
 export function updateRequest(action, status, mode) {
   if (action === 'set_mode') {
-    if (!status || !canChangeMode(status)) throw new Error('Update mode cannot be changed right now.');
-    if (!mode || !UPDATE_MODES.includes(mode) || mode === status.mode) throw new Error('Choose a different update mode.');
+    if (!status || !mode || !UPDATE_MODES.includes(mode)) throw new Error('Choose a valid update mode.');
+    const stopping = mode === 'disabled' && canStopUpdates(status);
+    const retry = mode === status.mode && canResaveMode(status);
+    if (!stopping && !retry && !canChangeMode(status)) throw new Error('Update mode cannot be changed right now.');
+    if (!stopping && !retry && mode === status.mode) throw new Error('Choose a different update mode.');
     return {action, mode, expected_mode: status.mode};
   }
   if (action === 'check') {
@@ -189,7 +207,7 @@ export async function runUpdateAction(deps, action, status, mode) {
   })) return {kind: 'declined'};
   try {
     const next = updateStatus(await deps.request(UPDATES_PATH, body));
-    if (action === 'set_mode' && next.mode !== mode) throw unverified();
+    if (action === 'set_mode' && (next.mode !== mode || next.suspended_mode)) throw unverified();
     return {kind: 'done', status: next};
   }
   catch (error) { return {kind: 'failed', message: updateFailure(error, action)}; }
@@ -225,6 +243,7 @@ export function updateSummary(status) {
  * @returns {[string, 'info' | 'success' | 'warning']}
  */
 export function actionNotice(action, status) {
+  if (action === 'set_mode' && status.mode_sync_pending) return ['Mode applied. Saving it to disk could not be confirmed.', 'warning'];
   if (action === 'set_mode') return [`Update mode saved as ${MODE_DETAILS[status.mode].label}.`, 'success'];
   if (status.state === 'checking') return ['Checking for updates.', 'info'];
   if (status.state === 'installing') return [`Installing ${status.latest ?? 'the update'}.`, 'info'];
