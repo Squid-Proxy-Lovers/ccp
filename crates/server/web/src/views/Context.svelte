@@ -21,6 +21,7 @@
   import {submitDraftCreate, reportCreateFailure} from '../lib/draftCreate.js';
   import {shelfDraftKey, bookDraftKey} from '../lib/draftKeys.js';
   import {creationConfirmedText} from './context/creationConfirm.js';
+  import {creatorLabel} from './context/creator';
   import ListPane from './context/ListPane.svelte';
   import CreateNodeForm from './context/CreateNodeForm.svelte';
   import EntryEditor from './context/EntryEditor.svelte';
@@ -442,7 +443,7 @@
 
   <div class={['grid grid-cols-1 gap-6 lg:gap-8', parent && 'md:grid-cols-[minmax(17rem,31%)_minmax(0,1fr)]']}>
     <ListPane id="shelves" kind="shelf" title="Shelves" pager={shelves} selectedId={shelf?.id ?? null} pinned={shelf}
-      label={item => item.name} detail={item => item.description} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
+      label={item => item.name} detail={item => item.description} creator={creatorLabel} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
       emptyText="No active shelves" class={paneClass('shelves')}
       onretry={() => app.run(() => shelves.reload(), 'shelves-retry')}
       draft={hasDraft(shelfDraftKey(workspaceId))} create={canCreateShelf || hasDraft(shelfDraftKey(workspaceId)) ? shelfForm : undefined} />
@@ -453,7 +454,7 @@
     {#if shelf}
       {#key shelf.id}
         <ListPane id="books" kind="book" title="Books" pager={books} selectedId={book?.id ?? null} pinned={book}
-          label={item => item.name} detail={item => item.description} badge={isNew} onselect={selectBook} time={item => item.created_at}
+          label={item => item.name} detail={item => item.description} creator={creatorLabel} badge={isNew} onselect={selectBook} time={item => item.created_at}
           emptyText="No books yet" class={paneClass('books')} draft={hasDraft(bookDraftKey(workspaceId, shelf.id))}
           onretry={() => app.run(() => books.reload(), 'books-retry')}
           create={canCreateBook || hasDraft(bookDraftKey(workspaceId, shelf.id)) ? bookForm : undefined}>

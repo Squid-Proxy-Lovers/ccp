@@ -32,6 +32,7 @@ pub(super) const PAYLOAD: &[(&str, &str)] = &[
     ("ccp_native_entry_rows", "workspace_id"),
     ("ccp_native_workspace_rows", "workspace_id"),
     ("ccp_native_imports", "workspace_id"),
+    ("ccp_structure_policy_versions", "workspace_id"),
     ("ccp_entry_retention_clocks", "workspace_id"),
     ("ccp_entry_retention_purges", "workspace_id"),
     ("ccp_entry_purges", "workspace_id"),
@@ -57,6 +58,10 @@ pub(super) const PAYLOAD: &[(&str, &str)] = &[
 ];
 
 const RETAIN: &[(&str, &str)] = &[
+    (
+        "ccp_retain_structure_policy_version",
+        "ccp_structure_policy_versions",
+    ),
     ("ccp_retain_native_import", "ccp_native_imports"),
     (
         "ccp_retain_native_workspace_row",
@@ -84,10 +89,11 @@ pub(super) fn migrate(tx: &Transaction<'_>) -> anyhow::Result<()> {
     // Installed atomically with the schema marker. Avoid rewriting all retained
     // guards on every concurrent session startup once this migration is current.
     let installed: bool = tx.query_row(
-        "SELECT count(*) = 4 FROM sqlite_master WHERE type='trigger' AND name IN (
+        "SELECT count(*) = 5 FROM sqlite_master WHERE type='trigger' AND name IN (
             'ccp_no_incomplete_workspace_deletion',
             'ccp_no_deleted_ccp_native_entry_rows',
             'ccp_no_deleted_ccp_workspace_admin_permissions',
+            'ccp_no_deleted_ccp_structure_policy_versions',
             'ccp_no_deleted_ccp_permission_audit')",
         [],
         |r| r.get(0),

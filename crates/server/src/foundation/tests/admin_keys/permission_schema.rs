@@ -25,6 +25,7 @@ fn schema27_upgrade_preserves_memberships_keys_and_client_rights() {
              DROP TABLE ccp_workspace_admin_permissions;
              DROP TABLE ccp_workspace_key_permissions;
              DROP TABLE ccp_permission_audit;
+             DROP TABLE ccp_structure_policy_versions;
              DELETE FROM schema_version;
              INSERT INTO schema_version(version) VALUES (27);",
         )
@@ -44,6 +45,7 @@ fn schema27_upgrade_preserves_memberships_keys_and_client_rights() {
         "ccp_workspace_admin_permissions",
         "ccp_workspace_key_permissions",
         "ccp_permission_audit",
+        "ccp_structure_policy_versions",
     ] {
         assert_eq!(rows(&db, table), 0, "{table}");
     }
@@ -57,6 +59,7 @@ fn schema27_upgrade_preserves_memberships_keys_and_client_rights() {
         )
         .unwrap();
     assert!(guard.contains("ccp_permission_audit"));
+    assert!(guard.contains("ccp_structure_policy_versions"));
     assert!(guard.contains("ccp_workspace_admin_permissions"));
     for key in [&owner_key, &admin_key] {
         let actor = AccessStore::new(&mut db)
@@ -69,6 +72,8 @@ fn schema27_upgrade_preserves_memberships_keys_and_client_rights() {
     for (actor, action) in [
         (Actor::AdminKey(owner_key.id), Action::ManageWorkspaceKeys),
         (Actor::Admin(admin), Action::ManageRetention),
+        (Actor::Credential(client.credential_id), Action::CreateShelf),
+        (Actor::Credential(client.credential_id), Action::CreateBook),
         (Actor::AdminKey(admin_key.id), Action::AdmitClient),
         (
             Actor::Credential(client.credential_id),

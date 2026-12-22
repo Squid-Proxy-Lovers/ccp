@@ -537,14 +537,17 @@ test('[source] settings flag archives up front and keep default policy metadata 
   assert.match(retention, /\{#if policy\.changed_at !== null\}[\s\S]*Revision \{policy\.revision\}/);
 });
 
-test('[source] settings keep deletion preparation separate from confirmation and only retry retention', async () => {
+test('[source] settings keep deletion preparation separate from confirmation and only retry revision-based policy changes', async () => {
   const danger = await read('views/settings/DangerZone.svelte');
   const pending = await read('views/settings/PendingRequest.svelte');
   assert.match(danger, /deletable && !ctl\.preview/);
   assert.match(danger, /\{#if ctl\.preview\}[\s\S]*id="deletion-confirm-id"[\s\S]*bind:value=\{ctl\.deletion\.typed\}/);
   assert.match(danger, /type="checkbox" required[^>]*bind:checked=\{ctl\.deletion\.confirmed\}/);
   assert.match(danger, /if \(deletable\) void app\.run\(\(\) => ctl\.submitDeletion\(\)/);
-  const retry = slice(pending, "{#if uncertain.attempt.kind === 'retention'}", '{/if}');
+  const retry = slice(pending, "{#if uncertain.attempt.kind === 'retention' || uncertain.attempt.kind === 'structure'}", '{/if}');
+  assert.match(pending, /intent instanceof RetentionIntent && ctl\.canManageRetention/);
+  assert.match(pending, /intent instanceof StructureIntent && ctl\.ownerTools/);
+  assert.doesNotMatch(slice(pending, '  function retry()', '</script>'), /transfer|lifecycle|deletion/i);
   assert.match(retry, /onclick=\{retry\}/);
   assert.equal(pending.match(/onclick=\{retry\}/g)?.length, 1);
 });

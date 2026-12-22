@@ -6,6 +6,7 @@ use super::*;
 
 mod delegation;
 mod permission_schema;
+mod structure;
 
 fn request(principal_id: Uuid, scope: AdminKeyScope) -> AdminKeyRequest {
     AdminKeyRequest {

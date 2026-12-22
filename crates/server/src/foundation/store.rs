@@ -26,6 +26,7 @@ mod redemption;
 mod renewal;
 mod retention;
 mod shelves;
+mod structure_policy;
 mod team;
 mod work_status;
 mod workspace_deletion;
@@ -498,11 +499,23 @@ fn audit(
     target: Uuid,
     now: i64,
 ) -> anyhow::Result<()> {
+    audit_with_agent(connection, actor, action, workspace, target, now, None)
+}
+
+fn audit_with_agent(
+    connection: &Connection,
+    actor: Actor,
+    action: &str,
+    workspace: Option<Uuid>,
+    target: Uuid,
+    now: i64,
+    agent: Option<&str>,
+) -> anyhow::Result<()> {
     let (kind, id, key) = audit_actor(connection, actor)?;
     require_changed(connection.execute(
         "INSERT INTO ccp_access_audit
-         (actor_kind, actor_id, action, workspace_id, target_id, recorded_at, admin_key_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         (actor_kind, actor_id, action, workspace_id, target_id, recorded_at, admin_key_id, creator_agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             kind,
             id.to_string(),
@@ -510,7 +523,8 @@ fn audit(
             workspace.map(|id| id.to_string()),
             target.to_string(),
             now,
-            key.map(|id| id.to_string())
+            key.map(|id| id.to_string()),
+            agent
         ],
     )?)
 }

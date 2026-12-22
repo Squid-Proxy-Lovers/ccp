@@ -132,6 +132,20 @@ fn seed_permissions(f: &mut Fixture, owner_key: Uuid) -> IssuedAdminKey {
     let ws = f.workspace;
     let owner = f.owner;
     let admin = f.admin;
+    AccessStore::new(&mut f.connection)
+        .unwrap()
+        .change_structure_policy(
+            Actor::AdminKey(owner_key),
+            ws,
+            &crate::foundation::structure_policy::Change {
+                operation_id: Uuid::new_v4(),
+                expected_revision: 0,
+                clients_create_shelves: false,
+                clients_create_books: false,
+            },
+            NOW,
+        )
+        .unwrap();
     let capped = key(f, admin, AdminKeyScope::Workspace(ws));
     f.connection
         .execute(

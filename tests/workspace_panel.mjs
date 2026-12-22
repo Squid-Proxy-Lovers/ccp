@@ -33,6 +33,7 @@ import {freshnessWindow, reportList} from '../crates/server/web/src/views/report
 import {workspaceAvatar} from '../crates/server/web/src/components/workspaceAvatar.js';
 import './helpers/rareAvatars.mjs';
 import './helpers/workspacePermissions.mjs';
+import './helpers/creators.mjs';
 import {accountGrant, describePermissions, effectiveDetails, ownerAccess} from '../crates/server/web/src/lib/permissions.ts';
 import './server_updates_panel.mjs';
 import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';

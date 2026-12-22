@@ -11,6 +11,7 @@
   import Lifecycle from './settings/Lifecycle.svelte';
   import PendingRequest from './settings/PendingRequest.svelte';
   import Retention from './settings/Retention.svelte';
+  import Structure from './settings/Structure.svelte';
   import Transfer from './settings/Transfer.svelte';
   import {SettingsState} from './settings/state.svelte';
 
@@ -36,6 +37,7 @@
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}
+      {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
       <Retention {ctl} {workspace} />
       {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
       <Lifecycle {ctl} {workspace} {session} />

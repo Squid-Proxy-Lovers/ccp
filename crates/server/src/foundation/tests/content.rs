@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod creators;
+
 fn draft(name: &str) -> NodeDraft {
     NodeDraft {
         name: name.to_owned(),

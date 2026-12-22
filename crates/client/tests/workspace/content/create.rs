@@ -39,11 +39,17 @@ async fn actual_cli_builds_a_workspace_hierarchy_and_entry_without_overwriting_d
     let info = enroll_profile(&f).await;
     assert_eq!(f.count("ccp_content_shelves"), 0);
     let request = shelf(&f, " notes ");
-    let file = private_invitation(&f, "shelf.json", &serde_json::to_string(&request).unwrap());
+    let mut payload = serde_json::to_value(&request).unwrap();
+    payload["agent"] = json!("research");
+    let file = private_invitation(&f, "shelf.json", &payload.to_string());
     let created = value(cli(&f, "create-shelf", &file).await);
     assert_eq!(created["name"], "notes");
     assert_eq!(created["description"], request.description);
     assert_eq!(created["workspace_id"], request.workspace_id);
+    let client_id = info.client_id.as_deref().unwrap();
+    assert_eq!(created["created_by"]["kind"], "client");
+    assert_eq!(created["created_by"]["id"], client_id);
+    assert_eq!(created["created_by"]["agent"], "research");
     let duplicate = cli(&f, "create-shelf", &file).await;
     assert!(!duplicate.status.success());
     assert!(duplicate.stdout.is_empty());
@@ -53,6 +59,8 @@ async fn actual_cli_builds_a_workspace_hierarchy_and_entry_without_overwriting_d
     let created_book = value(cli(&f, "create-book", &file).await);
     assert_eq!(created_book["shelf_id"], created["id"]);
     assert_eq!(created_book["name"], "book");
+    assert_eq!(created_book["created_by"]["id"], client_id);
+    assert!(created_book["created_by"]["agent"].is_null());
     assert!(!cli(&f, "create-book", &file).await.status.success());
     let mut p = WorkspaceProfile::open(&f.profile).unwrap();
     let entry = p
@@ -235,6 +243,8 @@ async fn invalid_or_nonprivate_cli_input_does_not_post_or_start_a_due_renewal() 
     drop(p);
     for (index, text) in [
         r#"{"admin_key":"PRIVATE_VALUE"}"#.to_owned(),
+        json!({"workspace_id":f.setup.workspace_id.to_string(),"name":"valid","description":"","agent":"PRIVATE_VALUE\n"}).to_string(),
+        json!({"workspace_id":f.setup.workspace_id.to_string(),"name":"valid","description":"","created_by":{"id":"PRIVATE_VALUE"}}).to_string(),
         "x".repeat(64 * 1024 + 1),
     ]
     .into_iter()

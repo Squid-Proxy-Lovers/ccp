@@ -6,6 +6,10 @@ use super::*;
 use crate::foundation::{ContentError, HierarchyPage, NodeDraft, WorkspaceBook, WorkspaceShelf};
 use rusqlite::OptionalExtension;
 
+use protocol::workspace::content::Attributed;
+
+mod creators;
+
 type NodeRow = (String, String, String, i64);
 
 impl AccessStore<'_> {
@@ -16,14 +20,28 @@ impl AccessStore<'_> {
         draft: &NodeDraft,
         now: i64,
     ) -> anyhow::Result<WorkspaceShelf> {
+        Ok(self
+            .create_shelf_attributed(actor, workspace, draft, None, now)?
+            .node)
+    }
+
+    pub(crate) fn create_shelf_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        draft: &NodeDraft,
+        agent: Option<&str>,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceShelf>> {
+        creators::validate_agent(agent)?;
         let name = node(draft)?;
         self.mutate(|tx| {
             content_scope(tx, actor, workspace, Action::CreateShelf, now)?;
             let id = Uuid::new_v4();
             tx.execute("INSERT INTO ccp_content_shelves(id,workspace_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5)", params![id.to_string(),workspace.to_string(),name,draft.description,now]).map_err(content_conflict)?;
             tx.execute("INSERT INTO ccp_shelf_lifecycle(shelf_id,workspace_id,revision) VALUES (?1,?2,1)", params![id.to_string(), workspace.to_string()])?;
-            audit(tx, actor, "create_shelf", Some(workspace), id, now)?;
-            shelf(tx, workspace, id)
+            audit_with_agent(tx, actor, "create_shelf", Some(workspace), id, now,agent)?;
+            creators::one(tx,workspace,"create_shelf",id,shelf(tx, workspace, id)?)
         })
     }
 
@@ -35,14 +53,29 @@ impl AccessStore<'_> {
         draft: &NodeDraft,
         now: i64,
     ) -> anyhow::Result<WorkspaceBook> {
+        Ok(self
+            .create_book_attributed(actor, workspace, shelf_id, draft, None, now)?
+            .node)
+    }
+
+    pub(crate) fn create_book_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        shelf_id: Uuid,
+        draft: &NodeDraft,
+        agent: Option<&str>,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceBook>> {
+        creators::validate_agent(agent)?;
         let name = node(draft)?;
         self.mutate(|tx| {
             content_scope(tx, actor, workspace, Action::CreateBook, now)?;
             shelf(tx, workspace, shelf_id)?;
             let id = Uuid::new_v4();
             tx.execute("INSERT INTO ccp_content_books(id,workspace_id,shelf_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5,?6)", params![id.to_string(),workspace.to_string(),shelf_id.to_string(),name,draft.description,now]).map_err(content_conflict)?;
-            audit(tx, actor, "create_book", Some(workspace), id, now)?;
-            book(tx, workspace, id)
+            audit_with_agent(tx, actor, "create_book", Some(workspace), id, now,agent)?;
+            creators::one(tx,workspace,"create_book",id,book(tx, workspace, id)?)
         })
     }
 
@@ -53,9 +86,25 @@ impl AccessStore<'_> {
         id: Uuid,
         now: i64,
     ) -> anyhow::Result<WorkspaceShelf> {
+        Ok(self.get_shelf_attributed(actor, workspace, id, now)?.node)
+    }
+
+    pub(crate) fn get_shelf_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        id: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceShelf>> {
         let tx = self.connection.transaction()?;
         content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
-        let result = shelf(&tx, workspace, id)?;
+        let result = creators::one(
+            &tx,
+            workspace,
+            "create_shelf",
+            id,
+            shelf(&tx, workspace, id)?,
+        )?;
         tx.commit()?;
         Ok(result)
     }
@@ -67,9 +116,19 @@ impl AccessStore<'_> {
         id: Uuid,
         now: i64,
     ) -> anyhow::Result<WorkspaceBook> {
+        Ok(self.get_book_attributed(actor, workspace, id, now)?.node)
+    }
+
+    pub(crate) fn get_book_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        id: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceBook>> {
         let tx = self.connection.transaction()?;
         content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
-        let result = book(&tx, workspace, id)?;
+        let result = creators::one(&tx, workspace, "create_book", id, book(&tx, workspace, id)?)?;
         tx.commit()?;
         Ok(result)
     }
@@ -82,6 +141,21 @@ impl AccessStore<'_> {
         limit: usize,
         now: i64,
     ) -> anyhow::Result<HierarchyPage<WorkspaceShelf>> {
+        let page = self.shelves_attributed(actor, workspace, after, limit, now)?;
+        Ok(HierarchyPage {
+            items: page.items.into_iter().map(|value| value.node).collect(),
+            next_cursor: page.next_cursor,
+        })
+    }
+
+    pub(crate) fn shelves_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        after: Option<Uuid>,
+        limit: usize,
+        now: i64,
+    ) -> anyhow::Result<HierarchyPage<Attributed<WorkspaceShelf>>> {
         bounds(limit)?;
         let tx = self.connection.transaction()?;
         content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
@@ -97,6 +171,7 @@ impl AccessStore<'_> {
         } else {
             None
         };
+        let items = creators::page(&tx, workspace, "create_shelf", items, |item| item.id)?;
         tx.commit()?;
         Ok(HierarchyPage { items, next_cursor })
     }
@@ -110,6 +185,22 @@ impl AccessStore<'_> {
         limit: usize,
         now: i64,
     ) -> anyhow::Result<HierarchyPage<WorkspaceBook>> {
+        let page = self.books_attributed(actor, workspace, shelf_id, after, limit, now)?;
+        Ok(HierarchyPage {
+            items: page.items.into_iter().map(|value| value.node).collect(),
+            next_cursor: page.next_cursor,
+        })
+    }
+
+    pub(crate) fn books_attributed(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        shelf_id: Uuid,
+        after: Option<Uuid>,
+        limit: usize,
+        now: i64,
+    ) -> anyhow::Result<HierarchyPage<Attributed<WorkspaceBook>>> {
         bounds(limit)?;
         let tx = self.connection.transaction()?;
         content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
@@ -126,6 +217,7 @@ impl AccessStore<'_> {
         } else {
             None
         };
+        let items = creators::page(&tx, workspace, "create_book", items, |item| item.id)?;
         tx.commit()?;
         Ok(HierarchyPage { items, next_cursor })
     }

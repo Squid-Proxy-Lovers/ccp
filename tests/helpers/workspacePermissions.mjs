@@ -76,3 +76,28 @@ test('a session refresh updates capabilities in place without borrowing a differ
   assert.equal(locked, true);
   assert.deepEqual(original.identity.permissions, []);
 });
+
+import {StructureIntent, structurePolicy} from '../../crates/server/web/src/views/settings/structure.ts';
+
+test('structure settings preserve the other switch and bind retries to the exact session and revision', () => {
+  const owner = session(permissionIds, false);
+  const current = {workspace_id: workspace.id, revision: 3, clients_create_shelves: true, clients_create_books: false};
+  assert.throws(() => structurePolicy({...current, revision: 0}, workspace.id));
+  assert.throws(() => structurePolicy({...current, clients_create_books: null}, workspace.id));
+  assert.throws(() => structurePolicy(current, 'elsewhere'));
+  for (const target of ['shelves', 'books']) {
+    const intent = new StructureIntent(owner, current, target);
+    const request = intent.request(owner);
+    assert.deepEqual(intent.request(owner), request);
+    assert.throws(() => intent.request({...owner, csrf_token: 'changed'}));
+    const {operation_id, expected_revision, ...payload} = JSON.parse(request.body);
+    assert.equal(expected_revision, 3);
+    assert.equal(payload.clients_create_shelves, target === 'books');
+    assert.equal(payload.clients_create_books, target === 'books');
+    const policy = {...payload, revision: 4};
+    assert.deepEqual(intent.receipt({operation_id, policy}), policy);
+    assert.throws(() => intent.receipt({operation_id: 'other', policy}));
+    assert.throws(() => intent.receipt({operation_id, policy: {...policy, revision: 5}}));
+    assert.throws(() => intent.receipt({operation_id, policy: {...policy, clients_create_books: !policy.clients_create_books}}));
+  }
+});

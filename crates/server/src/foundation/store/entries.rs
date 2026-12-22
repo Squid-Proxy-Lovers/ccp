@@ -131,7 +131,7 @@ fn mutable_revision(value: u64) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn label(value: &str, max: usize) -> bool {
+pub(super) fn label(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 

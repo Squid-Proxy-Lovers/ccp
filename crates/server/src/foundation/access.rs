@@ -222,9 +222,12 @@ fn client_allowed(
     Ok(match grant {
         Some((role, state)) if state != "purged" => match action {
             Action::ReadContext => true,
+            Action::CreateShelf | Action::CreateBook => {
+                state == "active"
+                    && role == "read_write"
+                    && super::structure_policy::client_allowed(connection, workspace, action)?
+            }
             Action::WriteContext
-            | Action::CreateShelf
-            | Action::CreateBook
             | Action::CreateEntry
             | Action::AppendEntry
             | Action::ReviseEntry

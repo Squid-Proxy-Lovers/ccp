@@ -8,7 +8,7 @@ use super::{
     response::{self, Error, Reply},
     retention,
     session::Context,
-    team, work_status, workspace_deletion,
+    structure_policy, team, work_status, workspace_deletion,
 };
 use crate::foundation::{
     AccessStore, Actor, DataRole, RecoveryRedemptionRequest, RedemptionRequest, RenewalRequest,
@@ -115,6 +115,7 @@ fn https(
         && !content::handles(&input.path)
         && !guidance::handles(&input.path)
         && !retention::handles(&input.path)
+        && !structure_policy::handles(&input.path)
         && !workspace_deletion::handles(&input.path)
         && !work_status::admin_handles(&input.path)
     {
@@ -129,6 +130,9 @@ fn https(
     }
     if workspace_deletion::handles(&input.path) {
         return workspace_deletion::dispatch(store, actor, &input, now);
+    }
+    if structure_policy::handles(&input.path) {
+        return structure_policy::dispatch(store, actor, &input, now);
     }
     if retention::handles(&input.path) {
         return retention::dispatch(store, actor, &input, now);
