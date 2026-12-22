@@ -2,11 +2,8 @@
   // The workspace's single initial group invitation. It needs a capacity, a
   // lifetime or both, plus explicit consent, and can never reopen once closed.
   import {onMount} from 'svelte';
-  import Alert from '../../lib/ui/Alert.svelte';
+  import {Link2, TriangleAlert} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Select from '../../lib/ui/Select.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
@@ -48,29 +45,36 @@
   }
 </script>
 
-<Card>
-  <CardHeader title="Configure initial group enrollment" description={`Workspace ${app.workspace?.name} · ${enrollment.workspace_id}`} />
-  <CardContent>
-    <form class="grid max-w-xl gap-5" onsubmit={submit}>
-      <fieldset disabled={frozen} class="contents">
-      <Alert tone="warning" title="One initial group per workspace">
-        <p>The default lifetime is 30 minutes. Long-lived links also require a positive admission cap. This phase cannot reopen after closure.</p>
-        <p>Copy the group link privately. A lost link cannot be retrieved or replaced by reopening the group.</p>
-      </Alert>
-      <Field id="group-role" label="Group data access">
-        <Select id="group-role" options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
-      </Field>
-      <LinkOptions {form} prefix="group" group />
-      <label class="flex items-start gap-3 text-sm">
-        <input type="checkbox" required class="mt-0.5 size-4 accent-primary"
-          bind:checked={() => form.get('consent') === 'yes', value => form.set('consent', value ? 'yes' : '')} />
-        <span>I understand this is the workspace’s single initial group window and it cannot be reopened once closed.</span>
-      </label>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" busy={app.working('initial-group-submit')}>Create initial group link</Button>
-        <Button variant="ghost" onclick={discard}>Discard group draft</Button>
+<form class="@container/invite max-w-2xl" onsubmit={submit} aria-labelledby="group-title">
+  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 @min-[32rem]/invite:grid-cols-2">
+    <div class="col-span-full space-y-1">
+      <h3 id="group-title" class="font-semibold tracking-tight">Configure initial group enrollment</h3>
+      <p class="text-sm leading-relaxed text-muted-foreground">
+        Share one link with the first clients joining <strong class="font-semibold text-foreground"><bdi>{app.workspace?.name}</bdi></strong>.
+      </p>
+    </div>
+    <Field id="group-role" label="Group access">
+      <Select id="group-role" options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
+    </Field>
+    <LinkOptions {form} prefix="group" group />
+    <div class="col-span-full space-y-3 text-sm leading-relaxed">
+      <div class="flex items-start gap-2">
+        <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
+        <p>Copy the private link when it appears. A lost group link <strong class="font-semibold">can’t be retrieved or replaced</strong>.</p>
       </div>
-      </fieldset>
-    </form>
-  </CardContent>
-</Card>
+      <label class="flex items-start gap-2">
+        <input type="checkbox" required class="mt-0.5 size-4 shrink-0 accent-primary"
+          bind:checked={() => form.get('consent') === 'yes', value => form.set('consent', value ? 'yes' : '')} />
+        <span>I understand this is the workspace’s <strong class="font-semibold">only initial group</strong>. Once closed, it cannot reopen.</span>
+      </label>
+    </div>
+    <div class="col-span-full flex flex-wrap gap-2">
+      <Button type="submit" busy={app.working('initial-group-submit')}><Link2 aria-hidden="true" /> Create initial group link</Button>
+      {#if form.touched}
+        <Button variant="ghost" onclick={discard}>Discard group draft</Button>
+      {:else}
+        <Button variant="ghost" onclick={onclose}>Cancel</Button>
+      {/if}
+    </div>
+  </fieldset>
+</form>

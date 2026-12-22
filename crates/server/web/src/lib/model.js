@@ -231,7 +231,7 @@ export async function wire(path, body, proof, timeoutMs = REQUEST_TIMEOUT_MS) {
     const messages = {
       400: 'The request was refused. Check the fields and active session.',
       401: path === '/api/v1/admin/session/login'
-        ? 'This admin key was not accepted. Reopen your saved login link or use a current admin key.'
+        ? 'This admin key was not accepted. Check the key and try again.'
         : 'This session is no longer authorized. Sign in again to continue.',
       403: 'The current key cannot perform this action, or its session changed.',
       404: 'This item is unavailable. Refresh its parent list.',

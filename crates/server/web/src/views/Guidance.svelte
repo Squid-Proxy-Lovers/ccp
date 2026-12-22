@@ -2,14 +2,14 @@
   // Instruction boards. Global guidance needs an instance key; a workspace board
   // needs this active workspace's owner or admin key. Global guidance is
   // read-only inside a workspace view.
-  import {onMount, tick} from 'svelte';
-  import {RefreshCw} from '@lucide/svelte';
+  import {onMount, tick, type Snippet} from 'svelte';
+  import {CircleHelp, RefreshCw} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Alert from '../lib/ui/Alert.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Skeleton from '../lib/ui/Skeleton.svelte';
   import Delayed from '../lib/ui/Delayed.svelte';
-  import SkeletonCard from '../lib/ui/skeleton/SkeletonCard.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
   import Board from './guidance/Board.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
@@ -18,7 +18,6 @@
   import {readGuidance, type Board as BoardData, type Bundle} from './guidance/guidance';
 
   const app = mountedView(panelApp);
-  const {notice} = app;
 
   let {global = false}: {global?: boolean} = $props();
 
@@ -27,8 +26,14 @@
   const workspaceId = global ? null : (app.workspace?.id ?? null);
   let bundle = $state.raw<Bundle | null>(null);
   let failed = $state('');
+  const boards = $derived(bundle ? [bundle.workspace, bundle.global].filter((board): board is BoardData => board !== null) : []);
+  let editorActions = $state<Snippet>();
 
-  const boards = $derived(bundle ? [bundle.global, bundle.workspace].filter((board): board is BoardData => board !== null) : []);
+  // Only one scope can be edited on a page. Its form stays owned by the board.
+  function registerActions(form: Snippet) {
+    editorActions = form;
+    return () => { if (editorActions === form) editorActions = undefined; };
+  }
 
   const reader = new ReadTask(app);
   async function load(): Promise<void> {
@@ -36,7 +41,7 @@
       receive: data => { if (!app.dirty && !app.pending) bundle = data; failed = ''; },
       error: error => {
         if (app.locked) return;
-        failed = (error as Error).message; notice(failed, 'destructive');
+        failed = (error as {status?: number}).status === 503 ? 'The server is unavailable.' : (error as Error).message;
       },
     });
   }
@@ -48,55 +53,62 @@
     return canPublish(app.session, board.scope, app.workspace);
   }
 
-  function note(board: BoardData): string {
-    const global = board.scope.kind === 'global';
-    if (editable(board)) return 'Your key can save this board. Saving goes live immediately.';
-    if (global && workspaceId) return 'Read-only here. Edit instance-wide guidance under Global guidance.';
-    if (global) return 'Read-only with a workspace key. Saving global guidance needs an instance key.';
-    return 'Read-only. Saving needs this workspace’s owner or admin key while the workspace is active.';
-  }
   // Explicit board actions may return focus; header reads never move it.
   async function replace(next: Bundle, kind: string) {
     bundle = next;
+    failed = '';
     await tick();
-    app.effect(() => document.getElementById(`guidance-${kind}`)?.focus());
+    app.effect(() => {
+      const field = document.getElementById(`guidance-${kind}`);
+      if (field?.getClientRects().length) field.focus();
+      else document.getElementById(`guidance-${kind}-preview`)?.focus();
+    });
   }
 </script>
 
-<div class="space-y-6">
-  <PageHeader title={global ? 'Global guidance' : 'Guidance'}
-    description="Global guidance takes precedence; workspace guidance adds compatible detail. Host instructions and actual server permissions stay authoritative." />
-
-  <Alert title="Saves go live immediately">
-    <p>Agents receive new or changed guidance with applicable CCP tool responses. That doesn't prove they read or followed it. This page shows a loaded snapshot.</p>
-  </Alert>
+<div class="@container space-y-5 max-[23rem]:[&_h1]:text-xl">
+  <PageHeader title={global ? 'Global guidance' : 'Guidance'}>
+    {#snippet actions()}
+      {@render editorActions?.()}
+      <Popover label="How guidance works" class="w-80 max-w-[calc(100vw-2rem)]"
+        triggerClass="inline-flex min-h-8 min-w-8 items-center justify-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground">
+        {#snippet trigger()}
+          <CircleHelp class="size-4" aria-hidden="true" />
+        {/snippet}
+        {#snippet children()}
+          <div class="space-y-3 text-sm leading-relaxed">
+            <h2 class="font-semibold">How guidance works</h2>
+            <p>Saving makes the original Markdown live immediately. CCP sends it to agents with relevant tool responses.</p>
+            <p>Global instructions take priority across all workspaces. Host instructions and server permissions still apply.</p>
+            <p class="text-muted-foreground">Use Refresh to check for newer revisions.</p>
+          </div>
+        {/snippet}
+      </Popover>
+    {/snippet}
+  </PageHeader>
 
   {#if failed}
-    <Alert tone="destructive" title="Guidance unavailable" live>
-      {#snippet action()}
-        <Button size="sm" variant="outline" busy={app.working('guidance-load')} onclick={() => app.run(load, 'guidance-load')}><RefreshCw /> Try again</Button>
-      {/snippet}
+    <Alert tone="destructive" title={bundle ? 'Couldn’t refresh guidance' : 'Guidance unavailable'} live>
       <p>{failed}</p>
+      <Button class="mt-2" size="sm" variant="outline" busy={app.working('guidance-load')} onclick={() => app.run(load, 'guidance-load')}><RefreshCw /> Try again</Button>
     </Alert>
   {/if}
-  {#if !bundle && !failed}
-    <Delayed>
-      <div class={['grid gap-6', !global && 'xl:grid-cols-2']}>
+  <div class={['grid grid-cols-1 items-start gap-6 [--pane-height:max(16rem,calc(100dvh-14.5rem))]',
+    !global && '@min-[44rem]:grid-cols-2 @max-[44rem]:[--pane-height:clamp(15rem,40dvh,24rem)]']}>
+    {#if !bundle && !failed}
+      <Delayed>
+        <span role="status" class="sr-only">Loading guidance</span>
         {#each global ? [0] : [0, 1] as index (index)}
-          <SkeletonCard action label={index === 0 ? 'Loading guidance' : undefined}>
-            <div class="space-y-3 px-5">
-              <Skeleton class="h-64 w-full" />
-              <div class="flex items-center justify-between"><Skeleton class="h-3 w-28 opacity-70" /><Skeleton class="h-9 w-32" /></div>
-            </div>
-          </SkeletonCard>
+          <div class="space-y-4">
+            <div class="flex items-center gap-3"><Skeleton class="size-7" /><Skeleton class="h-4 w-40" /></div>
+            <Skeleton class="h-(--pane-height) w-full rounded-2xl" />
+          </div>
         {/each}
-      </div>
-    </Delayed>
-  {:else if bundle}
-      <div class={['grid items-start gap-6', boards.length > 1 && 'xl:grid-cols-2']}>
-        {#each boards as board (board.scope.kind)}
-          <Board {board} {workspaceId} editable={editable(board)} note={note(board)} onreplace={next => replace(next, board.scope.kind)} />
-        {/each}
-      </div>
-  {/if}
+      </Delayed>
+    {:else}
+      {#each boards as board (board.scope.kind)}
+        <Board {board} {workspaceId} {registerActions} editable={editable(board)} onreplace={next => replace(next, board.scope.kind)} />
+      {/each}
+    {/if}
+  </div>
 </div>

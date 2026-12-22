@@ -22,7 +22,7 @@
     {#if secret.kind === 'enrollment_link'}
       <EnrollmentLinkCard value={secret.value} ondismiss={() => void dismiss(secret)} />
     {:else}
-      <Secret title={secret.title} value={secret.value} ondismiss={() => void dismiss(secret)} />
+      <Secret title={secret.title} value={secret.value} ondismiss={() => void dismiss(secret)} plain={app.locked} />
     {/if}
   </div>
 {/if}

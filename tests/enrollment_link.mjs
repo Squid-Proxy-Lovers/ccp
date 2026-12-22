@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {componentCallback} from './helpers/panelApp.mjs';
 import {parseEnrollmentLink, enrollmentUri, enrollmentCommand, takeJoinLink, watchJoinLinks, EnrollmentLinkError} from '../crates/server/web/src/lib/enrollment_link.js';
 const fixture = JSON.parse(readFileSync(new URL('../crates/protocol/testdata/enrollment_links.json', import.meta.url)));
 const invitation = 'ccp_join_' + fixture.invitation_suffix;
@@ -42,6 +43,71 @@ test('join clears every fragment before validation, even invalid ones', () => {
   assert.deepEqual(rejected, [[null, '', '/join']]);
   assert.equal(takeJoinLink({origin: url.origin, hash: ''}, {replaceState: () => assert.fail()}), null);
 });
+
+test('Join previews a pasted link locally, then clears it and restores input focus', async () => {
+  const uri = fixture.cases[0].uri.replaceAll('{invitation}', invitation);
+  const events = [];
+  const context = {
+    link: null, pasted: uri, error: '', parseEnrollmentLink, EnrollmentLinkError,
+    tick: async () => {},
+    document: {getElementById: id => ({focus: () => events.push(id)})},
+    field: {focus: () => events.push('input'), select: () => events.push('select')},
+  };
+  const {preview, show} = await componentCallback('components/JoinView.svelte',
+    '  async function show(', '\n  onMount(', context, '({preview, show});');
+  const submit = {preventDefault: () => events.push('prevented')};
+  await preview(submit);
+  assert.deepEqual(events, ['prevented', 'join-title']);
+  assert.equal(context.link.invitation, invitation);
+  assert.equal(context.pasted, '');
+  assert.equal(context.error, '');
+  await show(null);
+  assert.equal(context.link, null);
+  assert.equal(events.at(-1), 'input');
+
+  context.pasted = uri + '&v=1';
+  await preview(submit);
+  assert.deepEqual(events.slice(-3), ['prevented', 'input', 'select']);
+  assert.equal(context.link, null);
+  assert.ok(context.error);
+  assert.equal(context.error.includes(invitation), false);
+  await show(parseEnrollmentLink(uri));
+  assert.equal(context.error, '');
+  assert.equal(context.pasted, '');
+  assert.equal(events.at(-1), 'join-title');
+});
+test('Join copies one complete quoted command and exposes a manual selection only if needed', async () => {
+  const uri = fixture.cases[0].uri.replaceAll('{invitation}', invitation);
+  const canonical = enrollmentUri(parseEnrollmentLink(uri));
+  const writes = [], effects = [];
+  const context = {
+    variant: 'join', command: enrollmentCommand(parseEnrollmentLink(uri)),
+    hiddenPrompt: false, revealed: false, copied: false, copying: false, message: '',
+    navigator: {clipboard: {writeText: async value => { writes.push(value); }}},
+    commandField: {focus: () => effects.push('focus'), select: () => effects.push('select')},
+    document: {getElementById: id => ({focus: () => effects.push(id)})},
+    tick: async () => {},
+  };
+  const {copyCommand, switchMethod} = await componentCallback('components/EnrollmentLinkCard.svelte',
+    '  async function switchMethod()', '\n</script>', context, '({copyCommand, switchMethod});');
+  await copyCommand();
+  assert.deepEqual(writes, ["ccp enroll '" + canonical + "'"]);
+  assert.equal(context.copied, true);
+  assert.equal(context.revealed, false);
+  assert.deepEqual(effects, []);
+  context.navigator.clipboard.writeText = async () => { throw new Error(invitation); };
+  await copyCommand();
+  assert.equal(context.copied, false);
+  assert.equal(context.revealed, true);
+  assert.deepEqual(effects, ['focus', 'select']);
+  assert.ok(context.message && !context.message.includes(invitation));
+  await switchMethod();
+  assert.equal(effects.at(-1), 'join-method');
+  assert.equal(context.hiddenPrompt, true);
+  assert.equal(context.revealed, false);
+  assert.equal(context.message, '');
+});
+
 test('link operations cannot submit a secret, persist state, or silently replace malformed Unicode', () => {
   const original = globalThis.fetch; let requests = 0;
   globalThis.fetch = () => { requests++; throw new Error('network forbidden'); };

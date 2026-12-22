@@ -1,39 +1,35 @@
 <script lang="ts">
-  import {Users} from '@lucide/svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import Empty from '../../lib/ui/Empty.svelte';
-  import {css} from '../../lib/ui/css';
   import {relative, stamp} from '../../lib/notify.svelte';
-  import {whole, type Writer} from './types';
+  import {share, whole, type Writer} from './types';
+  import ClientMark from '../../components/ClientMark.svelte';
 
-  let {writers, range}: {writers: Writer[]; range: number} = $props();
-  const peak = $derived(Math.max(1, ...writers.map(writer => writer.writes)));
+  let {writers, range, writes}: {writers: Writer[]; range: number; writes: number} = $props();
 </script>
 
-<Card class="min-w-0">
-  <CardHeader title="Top writers" description={`Most entry writes, last ${range} days`} />
-  <CardContent>
-    {#if writers.length}
-      <ol class="grid gap-4">
-        {#each writers as writer (writer.client_id ?? 'admin')}
-          <li class="grid gap-1.5">
-            <div class="flex items-baseline justify-between gap-3 text-sm">
-              <span class="min-w-0 truncate font-medium" title={writer.client_id ?? 'Administrative writes from the web panel or admin keys'}>{writer.label}</span>
-              <span class="tabular shrink-0 font-medium">{whole.format(writer.writes)}</span>
-            </div>
-            <div class="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-              <div class="h-full rounded-full bg-foreground" use:css={{width: `${(writer.writes / peak) * 100}%`}}></div>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              Last write <time datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>{relative(writer.last_write_at)}</time>
-            </p>
-          </li>
-        {/each}
-      </ol>
-    {:else}
-      <Empty icon={Users} title="No writers yet" description="Clients that create or change entries in this period appear here." />
-    {/if}
-  </CardContent>
-</Card>
+<section class="min-w-0" aria-label="Top writers">
+  <div class="flex min-h-9 items-center justify-between gap-3">
+    <h2 class="text-base font-semibold tracking-tight">Top writers</h2>
+    <span class="text-xs text-muted-foreground">{range} days</span>
+  </div>
+  {#if writers.length}
+    <ol class="mt-2 grid grid-cols-1 gap-1">
+      {#each writers as writer (writer.client_id ?? 'admin')}
+        <li class="flex min-h-14 items-center gap-3">
+          <ClientMark id={writer.client_id} />
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-medium" title={writer.label}>{writer.label}</p>
+            <time class="block text-xs text-muted-foreground" datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
+              {relative(writer.last_write_at)}
+            </time>
+          </div>
+          <div class="tabular shrink-0 text-right">
+            <p class="text-sm font-medium">{whole.format(writer.writes)}<span class="sr-only"> writes</span></p>
+            <p class="text-xs text-muted-foreground">{share(writer.writes, writes)}<span class="sr-only"> of all writes</span></p>
+          </div>
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <p class="mt-4 text-sm text-muted-foreground">No writers in this period.</p>
+  {/if}
+</section>

@@ -19,12 +19,13 @@ mod tests {
     struct Started {
         child: Child,
         origin: String,
-        code: Option<String>,
+        path: String,
         ca: String,
         leaf: String,
     }
-    async fn start(directory: &Path) -> Started {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_server"))
+    fn up(directory: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_server"));
+        command
             .arg("up")
             .arg("--data-dir")
             .arg(directory)
@@ -36,9 +37,11 @@ mod tests {
             ])
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
+            .kill_on_drop(true);
+        command
+    }
+    async fn start(mut command: Command) -> Started {
+        let mut child = command.spawn().unwrap();
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut output = Vec::new();
         for _ in 0..4 {
@@ -51,17 +54,10 @@ mod tests {
             );
         }
         let url = reqwest::Url::parse(output[0].strip_prefix("Open: ").unwrap()).unwrap();
-        let code = url
-            .fragment()
-            .map(|v| v.strip_prefix("code=").unwrap().to_owned());
-        assert_eq!(
-            url.path(),
-            if code.is_some() {
-                "/admin/setup"
-            } else {
-                "/admin"
-            }
-        );
+        assert_eq!(url.scheme(), "https");
+        assert!(url.fragment().is_none());
+        assert!(url.query().is_none());
+        assert!(!output.iter().any(|line| line.contains("ccp_setup_")));
         let ca = output[1]
             .strip_prefix("CA SHA-256: ")
             .unwrap()
@@ -74,10 +70,63 @@ mod tests {
         Started {
             child,
             origin: url.origin().ascii_serialization(),
-            code,
+            path: url.path().to_owned(),
             ca,
             leaf,
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[tokio::test]
+    async fn open_passes_only_the_local_url_and_a_slow_opener_cannot_hold_up_shutdown() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ccp-up-browser-{}", Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let program = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let fake = dir.join(program);
+        let recorded = dir.join("arguments");
+        std::fs::write(
+            &fake,
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CCP_TEST_RECORD\"\nexec /bin/sleep 60\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+
+        let data = dir.join("instance");
+        let mut command = up(&data);
+        // The server process can only find the fake helper, never the desktop opener.
+        command
+            .arg("--open")
+            .env("PATH", &dir)
+            .env("CCP_TEST_RECORD", &recorded)
+            .env("DISPLAY", ":1")
+            .env_remove("SSH_CLIENT")
+            .env_remove("SSH_CONNECTION")
+            .env_remove("SSH_TTY");
+        let started = start(command).await;
+        let url = format!("{}/admin/setup", started.origin);
+        timeout(Duration::from_secs(5), async {
+            while std::fs::read_to_string(&recorded)
+                .unwrap_or_default()
+                .is_empty()
+            {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(recorded).unwrap(),
+            format!("{url}\n")
+        );
+        let response = client(&data, &started).get(&url).send().await.unwrap();
+        assert_eq!(response.status(), 200);
+        stop(started).await;
+        std::fs::remove_dir_all(dir).unwrap();
     }
     async fn stop(mut started: Started) {
         let id = started.child.id().unwrap().to_string();
@@ -128,12 +177,21 @@ mod tests {
     #[tokio::test]
     async fn actual_up_command_claims_over_pinned_tls_and_restarts_without_a_new_setup_link() {
         let directory = std::env::temp_dir().join(format!("ccp-up-command-{}", Uuid::new_v4()));
-        let first = start(&directory).await;
+        let first = start(up(&directory)).await;
         let http = client(&directory, &first);
-        let code = first.code.as_ref().unwrap();
-        assert!(code.starts_with("ccp_setup_"));
-        assert_eq!(code.len(), 74);
-        let body = json!({"code":code,"operator":"CLI operator","workspace":"CLI workspace"});
+        assert_eq!(first.path, "/admin/setup");
+        let status = http
+            .post(format!("{}/api/v1/setup/status", first.origin))
+            .header("origin", &first.origin)
+            .header("x-ccp-csrf", "setup")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(status.status(), 200);
+        let pending: Value = status.json().await.unwrap();
+        assert_eq!(pending["data"]["pending"], true);
+        let body = json!({"operator":"CLI operator","workspace":"CLI workspace"});
         let response = http
             .post(format!("{}/api/v1/setup/claim", first.origin))
             .header("origin", &first.origin)
@@ -144,10 +202,14 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), 200);
         let receipt: Value = response.json().await.unwrap();
+        assert_eq!(
+            receipt["data"]["instance_id"],
+            pending["data"]["instance_id"]
+        );
         let ca = first.ca.clone();
         stop(first).await;
-        let second = start(&directory).await;
-        assert!(second.code.is_none());
+        let second = start(up(&directory)).await;
+        assert_eq!(second.path, "/admin");
         assert_eq!(second.ca, ca);
         let http = client(&directory, &second);
         let response = http

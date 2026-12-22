@@ -24,6 +24,21 @@ and agents read and write through the CLI or Python MCP bridge.
 
 ## Install
 
+To start the web panel from this checkout on macOS or Linux, use Rust,
+Node.js 24 or newer and npm:
+
+```bash
+bash install.sh --local --from-source
+```
+
+This installs the server and client, skips MCP and starts a loopback server.
+**Keep the server private until you finish setup.** Leave the terminal
+open and [continue in the browser](#quick-start). The
+[installation guide](docs/install.md#local-web-setup) covers restarting
+and using release binaries.
+
+### Release installs
+
 On macOS and Linux, the installer pins commit `6075961` and downloads the latest
 stable release to `~/.local/bin`. Quit Claude Code and Cursor first so they
 cannot overwrite the MCP entries it adds.
@@ -60,21 +75,25 @@ upgrading from 0.1.x and uninstalling.
 
 ## Quick start
 
-Start a workspace instance:
+If the local installer already started CCP, go straight to step 1.
+Otherwise start a workspace instance with the installed server:
 
 ```bash
 ccp-server up --data-dir ./ccp-data
 ```
 
-1. Open the setup link printed by the server. HTTPS defaults to
-   `https://localhost:8443`; client mTLS uses `127.0.0.1:8444`.
+1. Open the printed address if the browser did not open automatically.
+   HTTPS defaults to `https://localhost:8443` and client mTLS uses
+   `127.0.0.1:8444`. Anyone who can reach an unclaimed server can become
+   its first administrator. Keep access private through setup.
 2. Verify the browser certificate's SHA-256 against **Server leaf SHA-256** in
    the startup output, or install the independently verified public instance CA.
    See [browser trust](docs/workspace-foundation.md#browser-certificate-trust).
 3. Name your workspace and save the one-time owner and instance admin keys.
-   Sign in at `/admin` with the appropriate key.
-4. In **Clients & access**, issue an enrollment link and share it with the
-   intended client. On that machine, install the client and run:
+   Sign in at `/admin` with the **workspace owner key** to invite clients.
+4. In **Clients & access**, choose **Invite client** and create an enrollment
+   link. Share it privately with the intended client. On that machine,
+   install the client and run:
 
    ```bash
    ccp enroll

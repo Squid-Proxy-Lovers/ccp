@@ -1,28 +1,26 @@
 <script lang="ts">
   // One client's recovery history in the key's explicit scope (instance-wide or
   // this workspace), with recovery issuance, revocation and targeted readmission.
-  import {onMount} from 'svelte';
-  import {ArrowLeft, History} from '@lucide/svelte';
+  import {onMount, tick} from 'svelte';
+  import {ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, Mail, UserPlus, X} from '@lucide/svelte';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
+  import ClientMark from '../../components/ClientMark.svelte';
+  import Popover from '../../lib/ui/Popover.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Delayed from '../../lib/ui/Delayed.svelte';
-  import SkeletonTable from '../../lib/ui/skeleton/SkeletonTable.svelte';
-  import {table} from '../../lib/ui/table';
+  import Skeleton from '../../lib/ui/Skeleton.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
   import {stamp} from '../../lib/notify.svelte';
   import {canManageInvitations, clientRecoveryScope} from '../../lib/model.js';
   import ClientAccessForm from './ClientAccessForm.svelte';
-  import {changeClientAccess, readRecovery, readmissionBlocked, scopeLabel, type Grant, type RecoveryItem, type RecoveryScope, type Report} from './actions';
+  import {changeClientAccess, readRecovery, readmissionBlocked, FormDraft, type Grant, type RecoveryItem, type RecoveryScope, type Report} from './actions';
 
   const app = mountedView(panelApp);
-  const {notice, confirmAction} = app;
+  const {confirmAction} = app;
 
   let {client, onback, onoutcome}: {client: Grant; onback: () => Promise<void>; onoutcome: Report} = $props();
 
@@ -32,6 +30,14 @@
   let after = $state<string | null>(null);
   let error = $state('');
   let editor = $state<'recover' | 'readmit' | null>(null);
+
+  const recoverDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:recover`));
+  const readmitDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:readmit`));
+  async function closeEditor() {
+    editor = null;
+    await tick();
+    app.effect(() => document.getElementById('recovery-open')?.focus());
+  }
 
   const reader = new ReadTask(app);
   async function read(cursor: string | null) {
@@ -43,10 +49,11 @@
   reloadView(app, () => read(after));
   onMount(() => { void read(null); });
 
-  function reload(cursor: string | null, key: string, announce = false) {
+  function reload(cursor: string | null, key: string) {
     void app.run(async () => {
       await read(cursor);
-      if (announce && !error) notice('Loaded client recovery history in the explicit scope.');
+      await tick();
+      app.effect(() => document.getElementById('recovery-title')?.focus());
     }, key);
   }
 
@@ -74,108 +81,120 @@
 </script>
 
 <div class="space-y-6">
-  <div class="flex flex-wrap items-center gap-2">
-    <Button variant="outline" size="sm" busy={app.working('client-back')} onclick={leave}><ArrowLeft /> Back to clients</Button>
-    <Button variant="outline" size="sm" busy={app.working('recovery-refresh')} onclick={() => reload(null, 'recovery-refresh', true)}>Read current recovery history</Button>
-  </div>
-
-  <Card>
-    <CardHeader title={`Client recovery and readmission · ${client.client_name}`} description={scopeLabel(scope, workspace)} />
-    <CardContent class="space-y-3">
-      <p class="font-mono text-xs text-muted-foreground">{client.client_id}</p>
-      <div class="flex flex-wrap gap-1.5">
-        <Badge tone={client.revoked_at === null ? 'success' : 'destructive'}>Last read grant row: {client.revoked_at === null ? 'Current' : 'Revoked'}</Badge>
-        {#if client.client_disabled}<Badge tone="warning">Client disabled instance-wide</Badge>{/if}
-      </div>
-      <p class="text-sm text-muted-foreground">This row and the history below are observations, not future authority.</p>
-    </CardContent>
-  </Card>
-
-  {#if error}
-    <Alert tone="destructive" title="Recovery history unavailable">
-      <p>{error}</p>
-      <p>No empty history or recoverable access was assumed.</p>
-    </Alert>
-    <Button variant="outline" busy={app.working('recovery-retry')} onclick={() => reload(after, 'recovery-retry')}>Read client recovery history</Button>
-  {:else if !page}
-    <Delayed><SkeletonTable flush rows={3} columns={['w-28', 'w-20', 'w-32']} label="Loading recovery history" /></Delayed>
-  {:else}
-    <Card>
-      <CardHeader title="Recovery invitations"
-        description="Invitation expiry and revocation are separate from credentials already issued. These flags do not prove the client or its captured grants can still be recovered. Redemption rechecks current authority. Pages are separate observations, and secrets cannot be retrieved." />
-      <CardContent class="px-0">
-        {#if !page.invitations.length}
-          <div class="px-5"><Empty icon={History} title="No recovery invitations on this page in this exact scope" /></div>
-        {:else}
-          <div class={table.wrap}>
-            <table class={table.table}>
-              <thead class={table.head}>
-                <tr><th scope="col" class={table.headCell}>Invitation</th><th scope="col" class={table.headCell}>Recorded state</th><th scope="col" class={table.headCell}><span class="sr-only">Actions</span></th></tr>
-              </thead>
-              <tbody class={table.body}>
-                {#each page.invitations as item (item.invitation_id)}
-                  <tr class={table.row}>
-                    <td class={[table.cell, 'font-mono text-xs']}>{item.invitation_id}</td>
-                    <td class={table.cell}>
-                      <div>Deadline {stamp(item.status.expires_at)}</div>
-                      <div class="mt-1 flex flex-wrap gap-1.5">
-                        <Badge tone={item.status.revoked ? 'destructive' : 'outline'}>{item.status.revoked ? 'Revoked' : 'Not revoked'}</Badge>
-                        <Badge tone={item.status.expired ? 'warning' : 'outline'}>{item.status.expired ? 'Expiry observed' : 'Expiry not observed'}</Badge>
-                        <Badge tone={item.status.redeemed ? 'info' : 'outline'}>{item.status.redeemed ? 'Redeemed' : 'Not redeemed'}</Badge>
-                        <Badge tone={item.status.issuer_authorized ? 'outline' : 'warning'}>{item.status.issuer_authorized ? 'Issuer currently authorized' : 'Issuer currently not authorized'}</Badge>
-                      </div>
-                    </td>
-                    <td class={table.cell}>
-                      {#if !item.status.revoked}
-                        <div class="flex justify-end">
-                          <Button size="sm" variant="outline" class="text-destructive hover:text-destructive" busy={app.working(`revoke-recovery:${item.invitation_id}`)}
-                            onclick={() => revoke(item)} aria-label={`Revoke recovery invitation ${item.invitation_id}`}>Revoke</Button>
-                        </div>
-                      {/if}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-        {#if page.next_cursor || after}
-          <div class="flex gap-2 px-5 pt-4">
-            {#if after}<Button size="sm" variant="outline" busy={app.working('recovery-first')} onclick={() => reload(null, 'recovery-first')}>First recovery invitations</Button>{/if}
-            {#if page.next_cursor}<Button size="sm" variant="outline" busy={app.working('recovery-next')} onclick={() => reload(page?.next_cursor ?? null, 'recovery-next')}>Next recovery invitations</Button>{/if}
-          </div>
-        {/if}
-      </CardContent>
-    </Card>
-  {/if}
-
-  {#if client.client_disabled}
-    <Alert tone="warning" title="Client disabled instance-wide">
-      <p>No fresh recovery or readmission is offered. Existing invitation history can still be revoked.</p>
-    </Alert>
-  {:else}
-    <div class="space-y-3">
-      {#if scope.kind === 'workspace' && client.revoked_at !== null}
-        <p class="text-sm text-muted-foreground">This grant row is revoked. Select a current grant row for workspace recovery; recovery cannot restore revoked access.</p>
-      {/if}
-      {#if canManageInvitations(app.session, workspace) && workspace.archived}
-        <p class="text-sm text-muted-foreground">Archived: recovery of still-authorized readable context remains available; new readmission requires reactivation.</p>
-      {/if}
-      <div class="flex flex-wrap gap-2">
-        {#if scope.kind === 'instance' || client.revoked_at === null}
-          <Button variant="outline" busy={app.working('client-edit:recover')} onclick={() => edit('recover')}>
-            {scope.kind === 'instance' ? 'Issue instance recovery invitation' : 'Issue workspace recovery invitation'}
-          </Button>
-        {/if}
-        {#if canManageInvitations(app.session, workspace) && !workspace.archived && client.revoked_at !== null}
-          <Button variant="outline" busy={app.working('client-edit:readmit')} onclick={() => edit('readmit')}>Explicitly readmit client</Button>
-        {/if}
+  <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" busy={app.working('client-back')} onclick={leave}>
+    <ArrowLeft aria-hidden="true" /> Back to clients
+  </Button>
+  <div class="flex flex-wrap items-center justify-between gap-4">
+    <div class="flex min-w-0 items-center gap-3">
+      <ClientMark id={client.client_id} />
+      <div class="min-w-0 space-y-1">
+        <h2 id="client-detail-title" tabindex="-1" class="scroll-mt-20 text-lg font-semibold tracking-tight outline-none"><bdi>{client.client_name}</bdi></h2>
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {#if scope.kind === 'instance'}<span>Instance-wide recovery</span>
+          {:else}<bdi>{workspace.name}</bdi>{/if}
+          <Badge tone={client.revoked_at === null ? 'success' : 'destructive'}>{client.revoked_at === null ? 'Granted' : 'Revoked'}</Badge>
+          {#if client.client_disabled}<Badge tone="warning">Disabled</Badge>{/if}
+        </div>
       </div>
     </div>
     {#if editor}
-      {#key editor}
-        <ClientAccessForm {client} action={editor} onclose={() => (editor = null)} {onoutcome} />
-      {/key}
+      <Button variant="ghost" size="sm" onclick={closeEditor} disabled={app.busy}><X aria-hidden="true" /> Close</Button>
+    {:else if !client.client_disabled}
+      {#if scope.kind === 'instance' || client.revoked_at === null}
+        <Button id="recovery-open" size="sm" busy={app.working('client-edit:recover')} onclick={() => edit('recover')}>
+          <KeyRound aria-hidden="true" /> {recoverDraft.touched ? 'Resume recovery' : 'Recover credentials'}
+        </Button>
+      {:else if canManageInvitations(app.session, workspace) && !workspace.archived}
+        <Button id="recovery-open" size="sm" busy={app.working('client-edit:readmit')} onclick={() => edit('readmit')}>
+          <UserPlus aria-hidden="true" /> {readmitDraft.touched ? 'Resume readmission' : 'Readmit client'}
+        </Button>
+      {/if}
     {/if}
+  </div>
+  <details class="group text-xs text-muted-foreground">
+    <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      Client details <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" />
+    </summary>
+    <dl class="mt-2 grid gap-3 @min-[40rem]:grid-cols-2 [&_dd]:font-mono [&_dd]:text-[11px] [&_dd]:break-all [&_dd]:text-foreground">
+      <div><dt>Client ID</dt><dd>{client.client_id}</dd></div>
+      <div><dt>Grant ID</dt><dd>{client.id}</dd></div>
+    </dl>
+  </details>
+  {#if client.client_disabled}
+    <p class="text-sm">This client is disabled in <strong class="font-semibold">every workspace</strong>. You can still revoke recovery invitations.</p>
+  {:else if editor}
+    <ClientAccessForm {client} action={editor} onclose={closeEditor} {onoutcome} />
+  {:else if scope.kind === 'workspace' && client.revoked_at !== null}
+    <p class="text-sm text-muted-foreground">Recovery can’t restore a revoked grant. {workspace.archived ? 'Reactivate the workspace before issuing a new grant.' : 'Readmit the client to issue a new grant.'}</p>
+  {:else if workspace.archived && scope.kind === 'workspace'}
+    <p class="text-sm text-muted-foreground">Archived workspaces allow recovery of existing read access.</p>
   {/if}
+
+  <section aria-labelledby="recovery-title" class="space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <h3 id="recovery-title" tabindex="-1" class="scroll-mt-20 font-semibold tracking-tight outline-none">Recovery invitations</h3>
+      <Popover label="About recovery invitations" class="w-72 max-w-[calc(100vw-2rem)]"
+        triggerClass="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+        {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
+        {#snippet children()}
+          <div class="space-y-3 text-sm leading-relaxed">
+            <p>Showing invitations for <strong class="font-semibold">{scope.kind === 'instance' ? 'this instance' : 'this workspace'}</strong> only. CCP checks access again when a client redeems one.</p>
+            <p>Secrets are shown once. Expiry and revocation leave previously issued credentials intact.</p>
+          </div>
+        {/snippet}
+      </Popover>
+    </div>
+    {#if error}
+      <Alert tone="destructive" title="Couldn’t load recovery invitations" live>
+        <p>{error}</p>
+        <Button variant="outline" size="sm" class="mt-2" busy={app.working('recovery-retry')} onclick={() => reload(after, 'recovery-retry')}>Try again</Button>
+      </Alert>
+    {:else if !page}
+      <Delayed><div role="status" class="space-y-5"><span class="sr-only">Loading recovery history</span>
+        {#each [0, 1, 2] as i (i)}<Skeleton class="h-8 w-full" />{/each}
+      </div></Delayed>
+    {:else if !page.invitations.length}
+      <Empty art="letter" title={after ? 'No invitations on this page' : 'No recovery invitations yet'} />
+    {:else}
+      <ul class="grid grid-cols-1 gap-1">
+        {#each page.invitations as item (item.invitation_id)}
+          {@const status = item.status}
+          <li class="min-w-0">
+            <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
+              <summary class="grid min-h-16 cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-1 rounded-xl px-3 py-3 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring group-open:hover:bg-transparent @min-[40rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_8rem_1rem] [&::-webkit-details-marker]:hidden">
+                <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary"><Mail aria-hidden="true" class="size-4" /></span>
+                <span class="min-w-0 truncate font-mono text-xs">…{item.invitation_id.slice(-8)}</span>
+                <span class="col-span-full row-start-2 pl-11 text-xs text-muted-foreground @min-[40rem]:col-span-1 @min-[40rem]:col-start-3 @min-[40rem]:row-start-1 @min-[40rem]:pl-0">Deadline {stamp(status.expires_at)}</span>
+                {#if status.revoked}<Badge tone="destructive">Revoked</Badge>
+                {:else if status.redeemed}<Badge tone="success">Redeemed</Badge>
+                {:else if status.expired}<Badge tone="warning">Expired</Badge>
+                {:else if !status.issuer_authorized}<Badge tone="warning">Issuer inactive</Badge>
+                {:else}<Badge>Unused</Badge>{/if}
+                <ChevronDown aria-hidden="true" class="size-4 text-muted-foreground group-open:rotate-180" />
+              </summary>
+              <div class="space-y-3 px-3 pt-1 pb-4 @min-[40rem]:pl-14">
+                <dl class="flex flex-wrap gap-x-6 gap-y-3 text-xs [&_dt]:mb-1 [&_dt]:text-muted-foreground">
+                  <div class="min-w-0"><dt>Invitation ID</dt><dd class="font-mono text-[11px] break-all">{item.invitation_id}</dd></div>
+                  <div><dt>Redeemed</dt><dd>{status.redeemed ? 'Yes' : 'No'}</dd></div>
+                  <div><dt>Expired</dt><dd>{status.expired ? 'Yes' : 'No'}</dd></div>
+                  <div><dt>Revoked</dt><dd>{status.revoked ? 'Yes' : 'No'}</dd></div>
+                  <div><dt>Issuer authorized</dt><dd>{status.issuer_authorized ? 'Yes' : 'No'}</dd></div>
+                </dl>
+                {#if !status.revoked}
+                  <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-recovery:${item.invitation_id}`)}
+                    onclick={() => revoke(item)} aria-label={`Revoke recovery invitation ${item.invitation_id}`}>Revoke invitation</Button>
+                {/if}
+              </div>
+            </details>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if page && (page.next_cursor || after)}
+      <div class="flex justify-end gap-1">
+        <Button size="sm" variant="ghost" disabled={!after} aria-label="First recovery invitations" busy={app.working('recovery-first')} onclick={() => reload(null, 'recovery-first')}><ChevronLeft /> First</Button>
+        <Button size="sm" variant="ghost" disabled={!page.next_cursor} aria-label="Next recovery invitations" busy={app.working('recovery-next')} onclick={() => reload(page?.next_cursor ?? null, 'recovery-next')}>Next <ChevronRight /></Button>
+      </div>
+    {/if}
+  </section>
 </div>
