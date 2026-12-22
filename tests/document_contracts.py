@@ -20,6 +20,8 @@ from fastmcp import Client
 from jsonschema import validate
 from markdown_it import MarkdownIt
 
+from scripts import guide
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -136,11 +138,25 @@ class DocumentationTests(unittest.TestCase):
         root = ROOT / "README.md"
         root_links = {target for target, _ in links(root, self.pages[root])}
         self.assertIn(start, root_links)
+        self.assertIn(ROOT / "templates/README.md", root_links)
         skills = ROOT / "skills/INSTALL.md"
         self.assertIn(skills, root_links)
         skill_links = {target for target, _ in links(skills, self.pages[skills])}
         guides = {target for target, _ in links(start, self.pages[start])}
         indexed = {target for target, _ in links(index, self.pages[index])}
+        # The standalone template reference is indexed by the development
+        # guide for both entry points. All other pages use the docs index.
+        for entry in (
+            "crates/client/src/workspace/cli/template.rs",
+            "mcp/src/ccp_mcp_server/workspace_template.py",
+        ):
+            references = {
+                ROOT / area.guide.split("#")[0]
+                for area in guide.suggest([entry])
+                if area.title == "Workspace templates"
+            }
+            self.assertEqual(references, {ROOT / "templates/README.md"})
+            indexed.update(references)
         for path, tokens in self.pages.items():
             if not path.relative_to(ROOT).parts[0].startswith("."):
                 with self.subTest(page=path):
@@ -215,4 +231,8 @@ class ToolReferenceTests(unittest.IsolatedAsyncioTestCase):
                 registered = {tool.name for tool in await client.list_tools()}
         reference = (ROOT / "docs/workspace-mcp.md").read_text()
         names = set(re.findall(r"`(workspace_[a-z_]+)`", reference))
-        self.assertEqual(names - {"workspace_id", "workspace_ids"}, registered)
+        templates = (ROOT / "templates/README.md").read_text()
+        additions = set(re.findall(r"^### `(workspace_[a-z_]+)`$", templates, re.M))
+        self.assertEqual(additions, {"workspace_templates", "workspace_apply_template"})
+        self.assertTrue(additions <= registered)
+        self.assertEqual(names - {"workspace_id", "workspace_ids"}, registered - additions)

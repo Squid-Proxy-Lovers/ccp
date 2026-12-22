@@ -99,6 +99,20 @@ AREAS = (
         ("test-server", "integration"),
     ),
     Area(
+        "Workspace templates",
+        (
+            "crates/client/src/workspace/cli/template.rs",
+            "crates/client/src/workspace/cli/template/*",
+            "crates/client/tests/workspace/content/template.rs",
+            "mcp/src/ccp_mcp_server/workspace_template.py",
+            "tests/workspace_template_tests.py",
+            "tests/workspace_mcp_template_smoke.py",
+        ),
+        "templates/README.md#manifest-schema-version-1",
+        "crates/client/src/workspace/cli/template.rs",
+        ("test-client", "test-mcp", "mcp-smoke", "check-guides"),
+    ),
+    Area(
         "Status messages",
         (
             "*work_status*",

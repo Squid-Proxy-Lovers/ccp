@@ -309,7 +309,7 @@ async def check():
         )
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert len(tools) == 32
+            assert len(tools) == 34
             names = {tool.name for tool in tools}
             assert {
                 "workspace_shelves",

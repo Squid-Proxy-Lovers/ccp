@@ -1,0 +1,78 @@
+{
+  "name": "hill-climbing",
+  "version": 1,
+  "description": "Improve one measured objective across independent experiments.",
+  "variables": [
+    {"name": "objective"},
+    {"name": "eval_command", "default": "Record the evaluation command before starting."},
+    {"name": "noise_floor", "default": "Measure baseline variability before comparing scores."},
+    {"name": "runs", "default": "3"},
+    {"name": "constraints", "default": "Keep the evaluation harness and held-out data fixed."}
+  ],
+  "labels": ["verdict:kept", "verdict:reverted", "verdict:inconclusive", "area:<x>", "risk:overfit", "needs:rerun"],
+  "shelves": [
+    {
+      "name": "hill-climb: {{objective}}",
+      "description": "Experiments, results and next steps for {{objective}}.",
+      "books": [
+        {
+          "name": "objective",
+          "description": "Define the metric, direction, harness and constraints.",
+          "seed_entries": [{
+            "name": "Objective and eval harness",
+            "text": "Objective: {{objective}}\nMetric, units and direction:\nEval command: {{eval_command}}\nNoise floor: {{noise_floor}}\nRequired runs: {{runs}}\nConstraints and exclusions: {{constraints}}"
+          }]
+        },
+        {
+          "name": "baseline",
+          "description": "Capture reproducible measurements before changing anything.",
+          "seed_entries": [{
+            "name": "Baseline",
+            "text": "Record a baseline for {{objective}}.\nCommit and environment:\nDataset and seeds:\nIndividual scores ({{runs}} runs):\nAggregate and variability:"
+          }]
+        },
+        {
+          "name": "attempts",
+          "description": "Keep one entry per attempt from proposal through verdict.",
+          "seed_entries": [{
+            "name": "How to log an attempt",
+            "text": "Start with a hypothesis and the current best score. Add the change reference, environment, each run, aggregate, delta vs best and verdict. Label the outcome verdict:kept, verdict:reverted or verdict:inconclusive."
+          }]
+        },
+        {
+          "name": "leaderboard",
+          "description": "Track the best confirmed result and supporting evidence.",
+          "seed_entries": [{
+            "name": "Current best",
+            "text": "Score and units:\nChange reference:\nAttempt and confirming runs:\nThe owner revises this entry after verification. Other agents append candidates with evidence."
+          }]
+        },
+        {
+          "name": "dead-ends",
+          "description": "Explain failed ideas so other agents can avoid repeating them.",
+          "seed_entries": [{
+            "name": "Read this before starting an attempt",
+            "text": "Search for related failures first. Record the attempted change, evidence, reason for failure and what would justify revisiting it."
+          }]
+        },
+        {
+          "name": "ideas",
+          "description": "Collect untested hypotheses and coordinate work.",
+          "seed_entries": [{
+            "name": "Idea format",
+            "text": "Describe the bottleneck, proposed change, expected gain and risks. Claim an idea with a status message and link its attempt when started."
+          }]
+        },
+        {
+          "name": "handoff",
+          "description": "Summarize progress for the next session.",
+          "seed_entries": [{
+            "name": "State of the climb",
+            "text": "Record the current best, active attempts, unresolved risks, useful dead ends and the most promising next experiment."
+          }]
+        }
+      ]
+    }
+  ],
+  "guidance": "For {{objective}}, read dead-ends and leaderboard first. Claim an idea with a status message and log a hypothesis in attempts before evaluation. Confirm a new best only when the gain exceeds the noise floor in objective across {{runs}} runs. Link the evidence in leaderboard. Explain failures in dead-ends and refresh handoff."
+}

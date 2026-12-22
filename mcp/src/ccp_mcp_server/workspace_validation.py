@@ -14,6 +14,7 @@ from .workspace_entry_request import validate_entry_arguments
 from .workspace_guidance import validate_guidance_arguments
 from .workspace_native import validate_native_arguments
 from .workspace_status_request import validate_status_arguments
+from .workspace_template import validate_template_arguments
 from .workspace_write import validate_creation_arguments
 
 _PAGED_TOOLS = {
@@ -49,6 +50,7 @@ class WorkspaceValidationMiddleware(Middleware):
             validate_native_arguments(context.message.name, context.message.arguments)
             validate_guidance_arguments(context.message.name, context.message.arguments)
             validate_creation_arguments(context.message.name, context.message.arguments)
+            validate_template_arguments(context.message.name, context.message.arguments)
             validate_entry_arguments(context.message.name, context.message.arguments)
             validate_status_arguments(context.message.name, context.message.arguments)
             return await call_next(context)
