@@ -109,6 +109,7 @@ fn https(
         return public_certificate(state, store, &input, now);
     }
     if input.path != "/api/v1/admin/workspaces"
+        && input.path != super::discord::PATH
         && !invitations::handles(&input.path)
         && !super::invitation_link::handles(&input.path)
         && !management::handles(&input.path)
@@ -123,6 +124,9 @@ fn https(
         return Err(Error::NotFound);
     }
     let actor = browser::authenticate(state, store, &input, now)?;
+    if input.path == super::discord::PATH {
+        return super::discord::dispatch(state, store, actor, &input, now);
+    }
     if super::invitation_link::handles(&input.path) {
         return super::invitation_link::dispatch(state, store, actor, &input, now);
     }

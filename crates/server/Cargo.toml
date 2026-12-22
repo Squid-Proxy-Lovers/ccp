@@ -21,6 +21,7 @@ hyper-util = { version = "0.1.21", features = ["tokio"] }
 protocol = { version = "0.2.2", path = "../protocol" }
 rcgen = { version = "0.13", features = ["pem", "x509-parser"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+ring = "0.17"
 rustls = { version = "0.23.46", features = ["aws_lc_rs"] }
 rusqlite = { version = "0.41", features = ["bundled", "fallible_uint"] }
 serde = { version = "1.0", features = ["derive"] }

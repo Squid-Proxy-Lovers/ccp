@@ -8,6 +8,7 @@
   import {canChangeLifecycle} from '../lib/model.js';
   import DangerZone from './settings/DangerZone.svelte';
   import Details from './settings/Details.svelte';
+  import Discord from './settings/Discord.svelte';
   import Lifecycle from './settings/Lifecycle.svelte';
   import PendingRequest from './settings/PendingRequest.svelte';
   import Retention from './settings/Retention.svelte';
@@ -39,6 +40,9 @@
       {/if}
       {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
       <Retention {ctl} {workspace} />
+      {#if ctl.ownerTools && !workspace.archived}
+        {#key workspace.id}<Discord {workspace} frozen={ctl.frozen} />{/key}
+      {/if}
       {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
       <Lifecycle {ctl} {workspace} {session} />
       {#if canChangeLifecycle(session, workspace)}<DangerZone {ctl} {workspace} {session} />{/if}

@@ -7,6 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 mod content;
+pub(crate) mod discord;
 mod discovery;
 mod entries;
 mod guidance;
