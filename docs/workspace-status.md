@@ -1,4 +1,4 @@
-# Explicit workspace status messages (unreleased)
+# Explicit workspace status messages
 
 The workspace API, client CLI, MCP tools and desktop panel expose explicit status
 messages. The native interface is unchanged.

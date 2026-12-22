@@ -19,6 +19,7 @@ from typing import Any
 class WorkspaceConfig:
     binary: Path
     profiles: dict[str, Path]
+    source: Path | None = None
 
 
 def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -30,19 +31,56 @@ def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def load_config(path: Path, binary: Path) -> WorkspaceConfig:
-    if not path.is_absolute() or not binary.is_absolute():
-        raise ValueError("workspace config and client binary must use absolute paths")
+def _stamp(info: os.stat_result) -> tuple[int, ...]:
+    return info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def _same_file(path_info: os.stat_result, opened: os.stat_result) -> bool:
+    if os.name != "nt":
+        return _stamp(path_info) == _stamp(opened)
+    # Windows can report creation time for a path and change time for a
+    # handle. Compare full timestamps within each API across the read.
+    return (
+        os.path.samestat(path_info, opened)
+        and stat.S_ISREG(opened.st_mode)
+        and path_info.st_size == opened.st_size
+        and path_info.st_mtime_ns == opened.st_mtime_ns
+    )
+
+
+def _read_config(path: Path) -> bytes:
+    limit = 64 * 1024
     info = path.lstat()
-    if not stat.S_ISREG(info.st_mode) or info.st_size > 64 * 1024:
+    if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
         raise ValueError("workspace configuration must be a bounded regular file")
     if os.name == "posix" and stat.S_IMODE(info.st_mode) & 0o077:
         raise ValueError("workspace configuration must have owner-only permissions")
-    with path.open("rb") as stream:
-        payload = stream.read(64 * 1024 + 1)
-    if len(payload) > 64 * 1024:
-        raise ValueError("workspace configuration exceeds the size limit")
-    data = json.loads(payload, object_pairs_hook=unique_object)
+    # An editor can replace the file between the path check and open. Never
+    # accept a different descriptor, a short read, or a concurrent replacement.
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    if os.name == "posix":
+        flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not _same_file(info, opened):
+            raise ValueError("workspace configuration changed while opening it")
+        payload = stream.read(limit + 1)
+        if (
+            len(payload) != info.st_size
+            or _stamp(os.fstat(stream.fileno())) != _stamp(opened)
+            or _stamp(path.lstat()) != _stamp(info)
+        ):
+            raise ValueError("workspace configuration changed while reading it")
+    return payload
+
+
+def load_config(path: Path, binary: Path) -> WorkspaceConfig:
+    if not path.is_absolute() or not binary.is_absolute():
+        raise ValueError("workspace config and client binary must use absolute paths")
+    try:
+        data = json.loads(_read_config(path), object_pairs_hook=unique_object)
+    except RecursionError:
+        raise ValueError("workspace configuration is too deeply nested") from None
     if (
         not isinstance(data, dict)
         or set(data) != {"format", "profiles"}
@@ -58,13 +96,16 @@ def load_config(path: Path, binary: Path) -> WorkspaceConfig:
         if (
             not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", alias)
             or not isinstance(directory, str)
+            or "\x00" in directory
             or not Path(directory).is_absolute()
         ):
             raise ValueError("profile aliases need simple names and absolute directories")
+        # Reject lone surrogate escapes before they reach subprocess encoding.
+        directory.encode("utf-8")
         result[alias] = Path(directory)
     if not binary.is_file():
         raise ValueError("configured workspace client binary is missing")
-    return WorkspaceConfig(binary, result)
+    return WorkspaceConfig(binary, result, path)
 
 
 def environment_config() -> WorkspaceConfig:

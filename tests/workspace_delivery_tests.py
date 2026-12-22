@@ -25,8 +25,9 @@ from workspace_guidance_tests import bundle
 
 class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        profile = Path("/configured/profile")
         self.runtime = WorkspaceRuntime(
-            WorkspaceConfig(Path(sys.executable), {"office": Path("/configured/profile")})
+            WorkspaceConfig(Path(sys.executable), {"office": profile, "recovered": profile})
         )
         self.addCleanup(self.runtime.__exit__, None, None, None)
         self.middleware = WorkspaceDeliveryMiddleware(self.runtime)
@@ -99,17 +100,24 @@ class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_independent_shared_stateless_and_unknown_handles_do_not_leak_suppression(self):
-        await self.invoke()
+        expected = await self.invoke()
+        self.assertEqual(len(expected["boards"]), 2)
         other_handle = self.runtime.open_selection()
         independent = {"profile": "office", "scope": {"selection_id": other_handle}}
         self.assertEqual(len((await self.invoke(arguments=independent))["boards"]), 2)
         self.assertEqual((await self.invoke())["boards"], [])
-        for handle in [None, str(uuid4())]:
-            args = {"profile": "office", "scope": {"workspace_id": self.workspace}}
-            if handle:
-                args["scope"]["selection_id"] = handle
-            for _repeat in range(2):
-                self.assertEqual(len((await self.invoke(arguments=args))["boards"]), 2)
+        before = list(self.middleware._stamps.items())
+        self.runtime.run.reset_mock()
+        with patch("ccp_mcp_server.workspace_delivery_values.hashlib") as hashes:
+            for handle in [None, str(uuid4())]:
+                args = {"profile": "office", "scope": {"workspace_id": self.workspace}}
+                if handle:
+                    args["scope"]["selection_id"] = handle
+                for _repeat in range(2):
+                    self.assertEqual(await self.invoke(arguments=args), expected)
+            hashes.sha256.assert_not_called()
+        self.assertEqual(list(self.middleware._stamps.items()), before)
+        self.assertEqual(self.runtime.run.await_count, 4)
         self.assertEqual(self.runtime._selections, {})
         self.assertEqual(len(self.runtime._handles), 2)
 
@@ -233,38 +241,74 @@ class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
         warning = await self.invoke()
         self.assertEqual(warning["status"], "unavailable")
         self.assertEqual(self.middleware._stamps, {})
-        lock = self.middleware._locks[Path("/configured/profile")]
+        lock = self.runtime.binding("office").delivery_lock
         async with lock:
             self.assertEqual((await self.invoke())["status"], "unavailable")
         self.assertFalse(lock.locked())
 
-    async def test_whole_board_budget_and_inconsistent_global_or_identity_warn_without_partial_delivery(
-        self,
-    ):
+    async def test_whole_board_budget_warns_without_partial_delivery(self):
         self.middleware.budget = 256
         warning = await self.invoke()
         self.assertEqual(warning["boards"], [])
         self.assertEqual(warning["status"], "unavailable")
         self.assertEqual(self.middleware._stamps, {})
-        self.middleware.budget = 256 * 1024
-        for field in ["global", "credential_id"]:
+
+    async def test_stateless_guidance_is_independent_of_handle_delivery(self):
+        self.middleware.timeout = 0.5
+        args = {"profile": "office", "scope": {"workspace_id": self.workspace}}
+        async with self.runtime.binding("office").delivery_lock:
+            result = await self.invoke(arguments=args)
+        self.assertEqual(result["status"], "current")
+        self.assertEqual(len(result["boards"]), 2)
+        self.assertEqual(self.middleware._stamps, {})
+        self.runtime.run.assert_awaited_once()
+        self.assertEqual(len((await self.invoke())["boards"]), 2)
+
+    async def test_inconsistent_snapshot_stops_reads_and_preserves_existing_stamps(self):
+        await self.invoke()
+        before = list(self.middleware._stamps.items())
+        self.assertEqual(len(before), 2)
+        self.base["workspace"]["text"] = "not yet delivered"
+        workspaces = [self.workspace, self.other, str(uuid4())]
+        for field in ["global", "publisher", "instance_id", "client_id", "credential_id"]:
 
             async def inconsistent(profile, *args, field=field):
                 value = await self.read(profile, *args)
                 if args[-1] == self.other:
                     if field == "global":
                         value["guidance"]["global"]["text"] = "racing global"
+                    elif field == "publisher":
+                        value["guidance"]["global"]["publisher"]["recorded_at"] += 1
                     else:
-                        value["context"]["credential_id"] = str(uuid4())
+                        value["context"][field] = str(uuid4())
                 return value
 
+            self.runtime.run.reset_mock()
             self.runtime.run.side_effect = inconsistent
             warning = await self.invoke(
-                name="workspace_selection", payload={"workspace_ids": [self.workspace, self.other]}
+                name="workspace_selection", payload={"workspace_ids": workspaces}
             )
+            self.assertEqual(self.runtime.run.await_count, 2)
             self.assertEqual(warning["status"], "unavailable")
+            self.assertEqual(warning["workspace_ids"], workspaces)
             self.assertEqual(warning["boards"], [])
-            self.assertEqual(self.middleware._stamps, {})
+            self.assertEqual(list(self.middleware._stamps.items()), before)
+        self.runtime.run.side_effect = self.read
+        self.assertEqual((await self.invoke())["boards"][0]["board"]["text"], "not yet delivered")
+
+    async def test_different_workspace_grants_share_one_global_board(self):
+        first = await self.read("office", "--workspace-id", self.workspace)
+        second = await self.read("office", "--workspace-id", self.other)
+        second["context"]["workspace_grant_id"] = str(uuid4())
+        self.runtime.run.side_effect = [first, second]
+        result = await self.invoke(
+            name="workspace_selection", payload={"workspace_ids": [self.workspace, self.other]}
+        )
+        self.assertEqual(result["status"], "current")
+        self.assertEqual(
+            [row["context"]["workspace_grant_id"] for row in result["boards"]],
+            [None, first["context"]["workspace_grant_id"], second["context"]["workspace_grant_id"]],
+        )
 
     async def test_scope_failure_prevents_partial_advancement_and_recovery_alias_is_used(self):
         async def partial(profile, *args):
@@ -279,7 +323,10 @@ class WorkspaceDeliveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(warning["workspace_ids"], [self.workspace, self.other])
         self.assertEqual(warning["boards"], [])
         self.assertEqual(self.middleware._stamps, {})
-        self.runtime._profiles["recovered"] = Path("/configured/profile")
+        self.assertIs(
+            self.runtime.binding("recovered").delivery_lock,
+            self.runtime.binding("office").delivery_lock,
+        )
         self.runtime.run.side_effect = self.read
         result = await self.invoke(
             name="workspace_entry_resolve",

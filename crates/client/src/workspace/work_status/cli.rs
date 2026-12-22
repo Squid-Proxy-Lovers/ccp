@@ -70,6 +70,12 @@ impl Expected {
         }
     }
 }
+impl StatusArgs {
+    pub(crate) fn is_read_for(&self, path: &std::path::Path) -> bool {
+        self.profile == path && matches!(self.command, Command::Get { .. } | Command::List { .. })
+    }
+}
+
 pub(crate) async fn run(args: StatusArgs) -> anyhow::Result<()> {
     match args.command {
         Command::Get {

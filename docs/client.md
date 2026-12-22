@@ -26,11 +26,12 @@ The installer selects the first real Python application on PATH and checks its
 minimum version. Microsoft Store aliases under `%LOCALAPPDATA%\Microsoft\WindowsApps`
 are ignored; install Python 3.10 or newer if no real interpreter is available.
 
-Use the following command once v0.2.1 is published. Until then, run
-`.\install.ps1` from the checkout to install the current stable assets.
+Check the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
+for v0.2.2 before using its installer URL. From a checkout you can also run
+`.\install.ps1` to install the current stable assets.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
 ```
 
 The versioned URL pins the bootstrap bytes to a release tag, signed and immutable
@@ -38,7 +39,7 @@ by project policy. Fetching and running that script trusts GitHub transport and
 the repository content at that tag; the bootstrap itself is not
 attestation-verified before it runs. The script then authenticates every installed
 release component as described below.
-Review a replacement release before changing this URL. The v0.2.1 installer
+Review a replacement release before changing this URL. The v0.2.2 installer
 registers the native `ccp` entry by default and supports `-WorkspaceMcp`
 and `-Uninstall`.
 
@@ -47,7 +48,7 @@ To select the latest published nightly, or pin a dated nightly, invoke the same
 script with parameters:
 
 ```powershell
-$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.1/install.ps1
+$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1
 & ([scriptblock]::Create($installer)) -Channel nightly
 # Pinning also requires -Channel nightly:
 # & ([scriptblock]::Create($installer)) -Channel nightly -Version nightly-YYYY-MM-DD-<12-character-SHA>
@@ -124,7 +125,7 @@ Windows console through `rpassword`.
 
 ### Register the workspace bridge on Windows
 
-Use the v0.2.1 script assigned to `$installer` above to add `ccp-workspace`
+Use the v0.2.2 script assigned to `$installer` above to add `ccp-workspace`
 alongside `ccp` for detected Claude, Cursor and Codex hosts. From a checkout,
 you can also run `.\install.ps1 -WorkspaceMcp`.
 
@@ -158,7 +159,7 @@ workspace ownership record.
 
 ### Uninstall on Windows
 
-Use the same v0.2.1 installer or run `.\install.ps1 -Uninstall` from the
+Use the same v0.2.2 installer or run `.\install.ps1 -Uninstall` from the
 checkout. If you chose a custom directory, pass the same `-InstallDir`.
 
 ```powershell

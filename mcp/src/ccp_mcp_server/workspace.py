@@ -120,6 +120,7 @@ class WorkspaceTools:
 def build_server(runtime: WorkspaceRuntime) -> FastMCP:
     mcp = FastMCP(
         "ccp-workspace",
+        lifespan=runtime.process.lifespan,
         middleware=[WorkspaceValidationMiddleware(), WorkspaceDeliveryMiddleware(runtime)],
         instructions=(
             "Use configured profile aliases to discover accessible workspaces. "

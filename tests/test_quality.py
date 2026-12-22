@@ -13,6 +13,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -23,8 +24,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import dependency_compat
+from ccp_mcp_server import server
 from ccp_mcp_server.server import mcp
 from fastmcp import Client
+from mcp_smoke import data
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +70,87 @@ class NativeMCPDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             [("help_resource", "ccp://help"), ("sessions_resource", "ccp://sessions")],
         )
         self.assertEqual(templates, [])
+
+
+class NativeMCPStatusTests(unittest.IsolatedAsyncioTestCase):
+    def test_expiry_warning_matches_client_window(self):
+        with patch.object(server, "_current_unix_timestamp", return_value=100):
+            for value in ("", "invalid", "-1", " 10", "1_0", str(2**64), "9" * 5000):
+                with (
+                    self.subTest(value=value),
+                    patch.dict(os.environ, CCP_CERT_WARNING_WINDOW_SECONDS=value),
+                ):
+                    self.assertIsNone(server._cert_warning_for_expiry(101))
+                    self.assertIn("expired", server._cert_warning_for_expiry(100))
+            with patch.dict(os.environ, CCP_CERT_WARNING_WINDOW_SECONDS="+0010"):
+                self.assertIn("expires soon", server._cert_warning_for_expiry(110))
+                self.assertIsNone(server._cert_warning_for_expiry(111))
+
+    def test_session_lookup_closes_database(self):
+        with contextlib.closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE sessions(id INTEGER, name TEXT)")
+            db.execute("INSERT INTO sessions VALUES (42, 'demo')")
+            with patch.object(sqlite3, "connect", return_value=db):
+                self.assertEqual(server._query_session_id(Path("unused"), "demo"), 42)
+            with self.assertRaises(sqlite3.ProgrammingError):
+                db.execute("SELECT 1")
+
+    async def test_status_refreshes_once_and_writes_only_changes(self):
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(
+                os.environ,
+                CCP_CLIENT_HOME=home,
+                CCP_SERVER_HOME=home,
+                CCP_CLIENT_BIN="client",
+                CCP_SERVER_BIN="server",
+                CCP_CERT_WARNING_WINDOW_SECONDS="invalid",
+            ),
+            patch.object(
+                server, "_load_runtime_auth_info", return_value={"session_id": 42}
+            ) as lookup,
+            patch.object(
+                server, "_write_runtime_record", wraps=server._write_runtime_record
+            ) as write,
+        ):
+            runtime = Path(home) / "servers" / "demo"
+            runtime.mkdir(parents=True)
+            path = runtime / "runtime.json"
+            record = dict(
+                session_name="demo",
+                session_slug="demo",
+                status="running",
+                auth_port=80,
+                mtls_port=443,
+                auth_base_url="http://localhost",
+                mtls_base_url="https://localhost",
+                runtime_dir=str(runtime),
+                data_dir=home,
+                log_path=str(runtime / "log"),
+                metadata_path=str(path),
+            )
+            path.write_text(json.dumps(record), encoding="utf-8")
+            async with Client(mcp) as client:
+                result = data(await client.call_tool("server_status", {}))
+                lookup.assert_called_once()
+                write.assert_called_once()
+                self.assertEqual(result["managed_servers"], result["managed_sessions"])
+                self.assertEqual(
+                    result["managed_servers"][0]["cert_policy"]["warning_window_seconds"], 0
+                )
+                saved = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual(saved["session_id"], 42)
+                self.assertEqual(saved["status"], "stopped")
+                self.assertIn("stopped_at", saved)
+                await client.call_tool("server_status", {})
+                write.assert_called_once()
+                path.write_text(
+                    json.dumps(dict(saved, initial_tokens=["temporary"])), encoding="utf-8"
+                )
+                await client.call_tool("server_status", {})
+                self.assertEqual(write.call_count, 2)
+                self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+                self.assertEqual(lookup.call_count, 3)
 
 
 def load_script(filename):

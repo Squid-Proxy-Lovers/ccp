@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
+from contextlib import nullcontext
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -16,10 +17,10 @@ from mcp.types import TextContent
 
 from .workspace_delivery_values import (
     DeliveryTarget,
+    append_source_rows,
     caller_handle,
     delivery,
     encoded,
-    source_rows,
     stamp,
     targets,
 )
@@ -40,12 +41,15 @@ class WorkspaceDeliveryMiddleware(Middleware):
         self.runtime = runtime
         self.timeout = timeout
         self.budget = budget
-        self._locks = {runtime.profile(alias): asyncio.Lock() for alias in runtime.aliases()}
         self._stamps: OrderedDict[tuple[str, ...], str] = OrderedDict()
 
     async def on_call_tool(
         self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]
     ) -> Any:
+        async with self.runtime.request(context.message.name):
+            return await self._call(context, call_next)
+
+    async def _call(self, context: MiddlewareContext[Any], call_next: CallNext[Any, Any]) -> Any:
         # Primary errors/cancellation propagate. Guidance must never retry or
         # turn a successfully committed primary operation into a tool error.
         result = await call_next(context)
@@ -70,8 +74,10 @@ class WorkspaceDeliveryMiddleware(Middleware):
         return result
 
     async def _deliver(self, target: DeliveryTarget, result: Any) -> Any:
-        path = self.runtime.profile(target.profile)
-        async with self._locks[path]:
+        # Calls without a handle always emit the full snapshot. They share no
+        # emission history and need not queue behind another caller's reads.
+        lock = self.runtime.binding(target.profile).delivery_lock
+        async with lock if target.handle is not None else nullcontext():
             text, updates = await self._prepare(target)
             result.content = [*result.content, text]
             self._remember(updates)
@@ -100,13 +106,12 @@ class WorkspaceDeliveryMiddleware(Middleware):
     async def _prepare(
         self, target: DeliveryTarget
     ) -> tuple[TextContent, list[tuple[tuple[str, ...], str]]]:
-        reads = []
+        rows: list[dict[str, Any]] = []
         scopes: list[str | None] = list(target.workspaces) or [None]
         for workspace in scopes:
             args = () if workspace is None else ("--workspace-id", workspace)
             value = await self.runtime.run(target.profile, "guidance", "--delivery-context", *args)
-            reads.append(delivery(value, workspace))
-        rows = source_rows(reads)
+            append_source_rows(rows, delivery(value, workspace))
         boards, updates = self._changes(target, rows)
         payload = self._envelope(target, "current", boards)
         text = encoded({"_ccp_guidance": payload})
@@ -116,13 +121,16 @@ class WorkspaceDeliveryMiddleware(Middleware):
     def _changes(
         self, target: DeliveryTarget, rows: list[dict[str, Any]]
     ) -> tuple[list[dict[str, Any]], list[tuple[tuple[str, ...], str]]]:
+        if not self.runtime.known_selection(target.handle):
+            return rows, []
+        generation = self.runtime.binding(target.profile).generation
         boards: list[dict[str, Any]] = []
         updates: list[tuple[tuple[str, ...], str]] = []
         for row in rows:
             context, board = row["context"], row["board"]
             key = (
                 target.handle or "",
-                target.profile,
+                generation,
                 context["instance_id"],
                 context["client_id"],
                 context["credential_id"],
@@ -130,9 +138,7 @@ class WorkspaceDeliveryMiddleware(Middleware):
                 context["workspace_grant_id"] or "",
             )
             value = stamp(board)
-            known = self.runtime.known_selection(target.handle)
-            if not known or self._stamps.get(key) != value:
+            if self._stamps.get(key) != value:
                 boards.append(row)
-            if known:
-                updates.append((key, value))
+            updates.append((key, value))
         return boards, updates

@@ -36,9 +36,8 @@ containing letters, numbers, underscores or hyphens:
 
 On Unix, set the configuration file to mode `0600`. It must be a regular file,
 not a symlink, at most 64 KiB, with one to 32 aliases. Duplicate or unknown JSON
-fields and unsupported formats are refused. Configuration is fixed for the bridge
-process; restart to change it. The profile paths remain local and are not returned
-by the tools.
+fields and unsupported formats are refused. The profile paths remain local and
+are never returned by tools.
 
 Configure only profiles this MCP host may use. Every participant using this local
 bridge can invoke its configured aliases; selection handles do not create
@@ -83,6 +82,30 @@ discovery, source build, enrollment or administrative tools. Tool arguments cann
 choose local paths or executables. The Rust client uses the profile's pinned
 CA/name/instance and actual mTLS credential; it never falls back to native access.
 
+### Change aliases without restarting
+
+This requires the v0.2.2 bridge or later. On v0.2.1, restart the bridge
+after editing its profile configuration.
+
+To add, remove or redirect an alias, update the file named by
+`CCP_WORKSPACE_CONFIG`. Write a complete private file beside the original,
+then rename it into place. Call `workspace_profiles` to confirm the aliases.
+The bridge validates the file before each tool call. Changing the config
+location or `CCP_CLIENT_BIN` still requires a restart.
+
+Each call uses one mapping through completion, including automatic guidance.
+Unchanged aliases retain their selections. When the bridge observes an
+alias removal or redirection, it resets that alias's selections and guidance
+stamps. If you plan to reuse a name, confirm its removal with
+`workspace_profiles` before adding it back. Edits between calls can go
+unobserved. Select a target again before using a default. Complete pending
+writes on the original profile before redirecting an alias.
+
+If a replacement is missing, unreadable or invalid, `workspace_profiles`
+reports a reload error. **Other tools continue using the last valid mappings.**
+Repair the file and call `workspace_profiles` again. To revoke access, use
+the server's grant controls. Removing a config file does not revoke access.
+
 ### Let the Linux and macOS installer register it
 
 Use the [pinned Unix installer](install.md#macos-and-linux) with
@@ -104,7 +127,8 @@ only the native `ccp` entry.
 
 The installer never creates, edits or replaces `workspace-mcp.json`. After
 `ccp enroll` prints `Profile: <path>`, add that path to the private JSON file
-shown above and restart the MCP host. The bridge requires at least one alias
+shown above. Restart the host if the bridge failed to start, or
+[check the live aliases](#change-aliases-without-restarting). The bridge requires at least one alias
 to start. With the flag, the installer checks an existing file and warns
 if it is not a regular file or has group or other permission bits.
 
@@ -122,7 +146,7 @@ its environment table by hand.
 
 ### Let the Windows installer register it
 
-Pass `-WorkspaceMcp` to the v0.2.1 Windows installer or run
+Pass `-WorkspaceMcp` to the v0.2.2 Windows installer or run
 `.\install.ps1 -WorkspaceMcp` from a checkout to register
 `ccp-workspace` alongside `ccp` in detected Claude, Cursor and Codex
 configurations. The entry uses the installed generation's
@@ -147,7 +171,7 @@ Calling `workspace_list` discovers access without changing any choices.
 
 | Tool | Arguments and result |
 | --- | --- |
-| `workspace_profiles` | No arguments; returns configured aliases without paths |
+| `workspace_profiles` | No arguments. Lists aliases without paths or [reports a reload error](#change-aliases-without-restarting) |
 | `workspace_profile` | `profile`; returns public local trust/identity/expiry metadata, not current authority |
 | `workspace_list` | `profile`, optional `limit` (1–500) and `after`; returns current accessible metadata and cursor |
 | `workspace_selection_open` | No arguments; returns a new `selection_id` |
@@ -271,9 +295,11 @@ unavailability or response loss. Primary operation errors and cancellation remai
 errors/cancellation. Guidance failures never turn a committed mutation into a
 failed tool result.
 
-Collection has an extra 10-second deadline, including waiting for its profile's
-collection lock, and a separate 256 KiB JSON budget. Up to 100 relevant workspaces
-are checked serially. If any read fails, metadata is malformed, identity/global
+Collection has an extra 10-second deadline and a separate 256 KiB JSON budget.
+Calls with a selection handle serialize guidance delivery per profile, and the
+deadline includes time spent waiting for that lock. Calls without a handle
+can fetch guidance concurrently. Within a call, the bridge checks up to 100
+relevant workspaces serially. If any read fails, metadata is malformed, identity/global
 snapshots disagree, the deadline expires or whole boards exceed the budget, the
 entire guidance collection is unavailable and no emission stamps advance. Board
 text is never truncated. Workspace reads are individually authorized snapshots;
@@ -479,8 +505,10 @@ invalidates all old handles; open a fresh one and select deliberately. Unknown
 handles used for choices or default resolution fail without creating state.
 There are at most 64 handles per process.
 The bridge does not infer caller identity from SDK session objects or agent labels.
-If the first selection initialization is interrupted after its file commits,
-that handle/alias may require a fresh handle; the credential profile stays intact.
+If initialization is interrupted, call `workspace_selection` with the same
+handle and profile alias. The bridge can initialize the empty selection again.
+If an update was interrupted, inspect the saved choices and revision before
+deciding whether to submit another update.
 
 Generated private caller directories contain preferences only. Normal shutdown
 removes them; an abrupt stop may leave a private directory that is never selected
@@ -497,6 +525,22 @@ An abrupt host stop or cleanup failure can leave private request files; they are
 never automatically resumed. Clearing a file does not promise secure erasure of
 disk pages or backups. The Rust profile and its durable entry intent are separate
 and are never removed with these temporary files.
+
+### Repeated reads
+
+With a matching client, the bridge reuses a private Rust child and its mTLS
+connection for successive discovery, guidance, selection resolution, content
+and status reads on the same profile. The child reopens the profile on every
+call. The server checks current access for each request. A change to the
+credential, key, trusted CA, endpoint or instance requires a new transport.
+
+At most two readers remain idle, with one per profile. They exit after four
+seconds of inactivity or when the bridge stops. Busy connections rotate after
+one minute. Concurrent calls can still use separate children. Write commands,
+pending-operation controls and standalone CLI invocations run separately.
+Older clients that lack the reader use the one-shot path. The bridge never
+replays a request after sending it to a reader. A read can still trigger
+credential renewal under the profile lease.
 
 The [process runner](../mcp/src/ccp_mcp_server/workspace_process.py) sets
 concurrency, time and output limits. Callers cannot raise those limits.

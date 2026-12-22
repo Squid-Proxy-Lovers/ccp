@@ -10,14 +10,40 @@ private until the first administrator finishes setup. Anyone who can reach
 an unclaimed instance can become its owner. Existing instances keep their
 owners and keys.
 
+## [0.2.2] - 2026-12-20
+
+Upgrade the workspace client and MCP bridge together to enable connection
+reuse. Restart the host once to load the updated bridge. After that, you can
+edit profile aliases without restarting. The wire protocol, workspace API,
+profile format and database schema are unchanged from v0.2.1.
+
+### Added
+
+- The workspace MCP bridge reloads profile aliases between tool calls.
+  Invalid edits leave the last valid mapping in use. Call
+  `workspace_profiles` to check for configuration errors.
+
 ### Changed
 
+- Workspace MCP calls without a selection handle can collect guidance
+  concurrently. Collection stops when the identity or global guidance
+  differs across workspace reads.
+- Native MCP status reads refresh managed servers once per call and skip
+  writes to unchanged runtime records.
 - `make guide` suggests source files, guides and checks for a change. The
   same suggestions appear in pull request summaries.
 - The admin panel builds with Vite 8.3.8.
+- Repeated workspace MCP reads reuse short-lived connections to reduce
+  remote latency. Each read reloads the profile and checks current access.
+  Standalone CLI calls and writes keep their existing behavior.
 
 ### Fixed
 
+- A blank or invalid `CCP_CERT_WARNING_WINDOW_SECONDS` no longer makes
+  the native MCP bridge report a successful append as failed.
+- Cancelling workspace selection initialization no longer leaves the
+  handle unusable. After an interrupted update, inspect the selection
+  to see which revision was saved.
 - Workspace MCP now rejects blank status messages and agent labels on input
   and readback. It preserves valid text exactly, including control characters
   that the Rust client accepts as nonblank.
