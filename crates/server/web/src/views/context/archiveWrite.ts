@@ -2,6 +2,7 @@
 // Shelf archive/restore and archived-entry purge. Each carries an operation ID
 // and exact revision; the original stays in app.pending until a verified receipt.
 import type {ViewApp} from '../../lib/app.svelte';
+import {canManageInvitations, hasPermission} from '../../lib/model.js';
 import {message, type HeldIntent} from './content';
 
 export interface AdminIntent extends HeldIntent {
@@ -10,9 +11,21 @@ export interface AdminIntent extends HeldIntent {
 }
 export type ArchiveOutcome = {state: 'confirmed'; text: string; receipt: string} | {state: 'unconfirmed'; error: string};
 
+export function canManageArchive(app: ViewApp, action: 'purge_entry' | 'archive_shelf' | 'restore_shelf'): boolean {
+  const {session, workspace} = app;
+  return Boolean(session && workspace && canManageInvitations(session, workspace)
+    && (action === 'purge_entry' || !workspace.archived) && hasPermission(session, workspace, action));
+}
+
+export function canSendArchive(app: ViewApp, intent: AdminIntent): boolean {
+  return app.workspace?.id === intent.workspace_id && canManageArchive(app, intent.action === 'purge'
+    ? 'purge_entry' : JSON.parse(intent.body).archived ? 'archive_shelf' : 'restore_shelf');
+}
+
 /** Sends (or exactly re-sends) the operation. `null` means the session locked. */
 export async function sendArchive(app: ViewApp, intent: AdminIntent): Promise<ArchiveOutcome | null> {
   await app.verify();
+  if (!canSendArchive(app, intent)) throw new Error('Your current access doesn’t allow this archive action.');
   app.pending = intent;
   let receipt: unknown;
   try {

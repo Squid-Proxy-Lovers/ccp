@@ -33,6 +33,9 @@
         <p class="text-sm text-muted-foreground" role="status">Use <strong class="font-semibold text-foreground">Refresh</strong> to check the latest settings before making another change.</p>
       {/if}
       <Details {workspace} {session} />
+      {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
+        <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
+      {/if}
       <Retention {ctl} {workspace} />
       {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
       <Lifecycle {ctl} {workspace} {session} />

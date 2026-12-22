@@ -6,8 +6,8 @@ import {mountedView} from '../../lib/viewLifecycle.js';
 // any acknowledged or unconfirmed write the cards freeze until a fresh read.
 import {ReadTask} from '../../lib/readTask.js';
 import {app as panelApp} from '../../lib/app.svelte';
-import {LifecycleAttempt, RetentionIntent, TransferAttempt, WorkspaceDeletionIntent, canManageTeam, canTransferOwnership,
-  deletionPreview, retentionPolicy, retentionSeconds, workspaceSnapshot} from '../../lib/model.js';
+import {LifecycleAttempt, RetentionIntent, TransferAttempt, WorkspaceDeletionIntent, canChangeLifecycle, canDeleteWorkspace,
+  canManageTeam, canTransferOwnership, deletionPreview, hasPermission, retentionPolicy, retentionSeconds, workspaceSnapshot} from '../../lib/model.js';
 import type {Session, Workspace} from '../../lib/types';
 import {DELETION, startDeletion, tracked} from './deletion';
 
@@ -63,6 +63,7 @@ export class SettingsState {
   get session(): Session { return this.#app.session as Session; }
   get workspace(): Workspace { return this.#app.workspace as Workspace; }
   get ownerTools(): boolean { return Boolean(this.#app.session && canManageTeam(this.#app.session, this.#app.workspace)); }
+  get canManageRetention(): boolean { return this.#app.writable() && hasPermission(this.session, this.workspace, 'manage_retention'); }
 
   async init(): Promise<void> {
     await Promise.all([this.loadPolicy(), this.loadRoster(null)]);
@@ -141,12 +142,12 @@ export class SettingsState {
     if (!await this.#app.confirmAction({title: 'Discard this local draft?', body: 'Any forgotten server request remains uncancelled.',
       confirm: 'Discard draft', destructive: true})) return;
     this.#app.clean();
-    this.#app.notice('Local configuration draft discarded. Current policy is still unavailable.');
+    this.#app.notice(this.policy ? 'Local configuration draft discarded.' : 'Local configuration draft discarded. Current policy is still unavailable.');
   }
 
   // ---- lifecycle -------------------------------------------------------------
   async toggleLifecycle(): Promise<void> {
-    if (!this.#app.mayLeave()) return;
+    if (!canChangeLifecycle(this.session, this.workspace) || !this.#app.mayLeave()) return;
     const workspace = this.workspace;
     const ok = await this.#app.confirmAction(workspace.archived
       ? {title: 'Reactivate workspace?', confirm: 'Reactivate workspace',
@@ -155,6 +156,7 @@ export class SettingsState {
         body: `Archive ${workspace.name}? Context stays readable; content writes and new admission stop, and timed cleanup pauses.`});
     if (!ok) return;
     await this.#app.verify();
+    if (!canChangeLifecycle(this.session, this.workspace) || this.workspace.archived !== workspace.archived) return;
     const attempt = new LifecycleAttempt(this.session, workspace);
     this.#app.pending = attempt;
     try {
@@ -182,6 +184,7 @@ export class SettingsState {
   }
 
   async enableRetention(): Promise<void> {
+    if (!this.canManageRetention) return;
     if (this.#app.pending) throw new Error('Resolve or explicitly forget the original request first.');
     const policy = this.policy;
     if (!policy) return;
@@ -191,7 +194,7 @@ export class SettingsState {
 
   async disableRetention(): Promise<void> {
     const policy = this.policy;
-    if (!policy || !this.#app.mayLeave()) return;
+    if (!policy || !this.canManageRetention || !this.#app.mayLeave()) return;
     if (!await this.#app.confirmAction({title: 'Disable timed cleanup?', confirm: 'Disable timed cleanup', destructive: true,
       body: 'Archive clocks are removed and entries return to manual retention.'})) return;
     await this.changeRetention(new RetentionIntent(this.session, policy, null, false));
@@ -201,6 +204,7 @@ export class SettingsState {
   async changeRetention(intent: RetentionIntent): Promise<void> {
     if (this.#app.pending && this.#app.pending !== intent) throw new Error('Resolve the original request first.');
     await this.#app.verify();
+    if (!this.canManageRetention || intent.workspace_id !== this.workspace.id) return;
     this.#app.pending = intent;
     let saved: Policy;
     try {
@@ -254,11 +258,12 @@ export class SettingsState {
   async submitTransfer(): Promise<void> {
     if (this.#app.pending) throw new Error('Resolve the original request before another transfer.');
     const workspace = this.workspace, admin = this.admin;
-    if (!admin) return;
+    if (!admin || !canTransferOwnership(this.session, workspace, admin)) return;
     const attempt = new TransferAttempt(this.session, workspace, admin, this.transfer.delivered, this.transfer.target.trim());
     if (!await this.#app.confirmAction({title: 'Transfer ownership?', confirm: 'Transfer ownership', destructive: true,
-      body: `Transfer ${workspace.name} (${workspace.id}) to ${admin.name} (${admin.id})? All former-owner workspace keys, including this login, will lose authority. The recipient’s existing key becomes the owner key.`})) return;
+      body: `Transfer ${workspace.name} (${workspace.id}) to ${admin.name} (${admin.id})? All former-owner workspace keys, including this login, will lose authority. Only the recipient’s unrestricted keys gain owner powers.`})) return;
     await this.#app.verify();
+    if (!canTransferOwnership(this.session, this.workspace, admin)) return;
     this.#app.pending = attempt;
     try {
       const request = attempt.request(this.session);
@@ -268,7 +273,7 @@ export class SettingsState {
     this.#app.pending = null;
     this.#app.clean();
     this.frozen = true;
-    this.#app.lock(`Ownership transfer confirmed for workspace ${workspace.name} (${workspace.id}). New owner: ${admin.name} (${admin.id}). All former-owner workspace keys have been revoked. Sign in using the new owner’s existing workspace key. No new secret was created. Other workspace/global roles and stored content are preserved.`);
+    this.#app.lock(`Ownership transfer confirmed for workspace ${workspace.name} (${workspace.id}). New owner: ${admin.name} (${admin.id}). All former-owner workspace keys have been revoked. Use an unrestricted key for the new owner to manage this workspace. No new secret was created. Other workspace/global roles and stored content are preserved.`);
   }
 
   // ---- unconfirmed writes ----------------------------------------------------
@@ -334,7 +339,7 @@ export class SettingsState {
 
   // ---- permanent deletion ----------------------------------------------------
   async prepareDeletion(): Promise<void> {
-    if (!this.#app.mayLeave()) return;
+    if (!canDeleteWorkspace(this.session, this.workspace) || !this.#app.mayLeave()) return;
     if (tracked(this.#app)) {
       this.#app.notice('Copy or explicitly forget the existing deletion tracking before preparing another deletion.', 'warning');
       return;

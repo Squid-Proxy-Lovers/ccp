@@ -12,7 +12,7 @@ import {verifySession} from '../../crates/server/web/src/lib/sessionRequests.js'
 const url = new URL('../../crates/server/web/src/views/access/actions.ts', import.meta.url);
 let source = await readFile(url, 'utf8');
 source = source.replace(/import \{app as panelApp, type ViewApp\} from '[^']+';/, 'let panelApp;');
-source = source.replace(/from '([^']+)'/g, (_, path) => `from '${new URL(path, url).href}'`);
+source = source.replace(/from '([^']+)'/g, (_, path) => `from '${new URL(path === '../../lib/permissions' ? path + '.ts' : path, url).href}'`);
 source = stripTypeScriptTypes(source, {mode: 'transform'}) + '\nexport function bindApp(app) { panelApp = app; }';
 const actions = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const id = '11111111-1111-4111-8111-111111111111';
@@ -30,7 +30,7 @@ function harness(kind) {
     clean() { this.dirty = false; this.draft = ''; }, lock(message) { this.locked = true; this.lockMessage = message; },
   };
   let verifies = 0, settleCount = 0, writes = 0;
-  const transport = {postflight: null, failure: null, reply: {invitation_id: id, key_id: id, principal_id: 'admin', secret, enrollment_link: 'unverified-extra-field'}};
+  const transport = {postflight: null, failure: null, writeFailure: null, reply: {invitation_id: id, key_id: id, principal_id: 'admin', secret, enrollment_link: 'unverified-extra-field'}};
   const wire = async path => {
     if (path === '/api/v1/admin/session') {
       if (++verifies === 2) { checking.resolve(); if (transport.postflight) return transport.postflight.promise; }
@@ -39,6 +39,7 @@ function harness(kind) {
     }
     writes++;
     await gate.promise;
+    if (transport.writeFailure) throw transport.writeFailure;
     if (transport.failure) throw transport.failure;
     return transport.reply;
   };
@@ -136,7 +137,7 @@ test('KeyForm refuses to open the key issuance dialog while a secret is retained
   let confirmations = 0;
   const app = {pending: null, workspace: h.state.workspace, run: action => { running = action(); }};
   await componentCallback('views/access/KeyForm.svelte', '  function submit(', '\n  const frozen', {
-    app, admin: {id: 'admin', name: 'Admin'}, form: {get: () => 'Key', drop() {}}, keyExpiry: () => null,
+    app, permissions: null, admin: {id: 'admin', name: 'Admin', permissions: null}, form: {get: () => 'Key', drop() {}}, keyExpiry: () => null,
     changeSecurity: (_, ...args) => actions.changeSecurity(h.app, ...args), onoutcome: () => {},
     confirmAction: async () => { confirmations++; return true; },
   }, 'submit({preventDefault() {}});');
@@ -176,4 +177,23 @@ test('ClientAccessForm refuses discard during its own write', async () => {
     form: {drop: () => calls.push('drop')}, onclose: () => calls.push('close'), notice: () => calls.push('notice'),
   }, 'discard();');
   assert.deepEqual(calls, []);
+});
+
+test('a verified permission conflict asks for a fresh roster and an uncertain response retains the request', async () => {
+  for (const code of ['content_conflict', undefined]) {
+    const h = harness('security');
+    h.state.mayLeave = () => true;
+    h.gate.resolve();
+    h.transport.writeFailure = Object.assign(new Error('Conflict'), {status:409, code});
+    const admin = {id: 'member', enabled: true, is_owner: false, permissions: null};
+    await actions.changePermissions(h.app, item => h.reports.push(item), admin, undefined, [], async () => true);
+    assert.equal(h.writes, 1);
+    if (code) {
+      assert.equal(h.state.pending, null);
+      assert.equal(h.reports[0].title, 'Permissions changed elsewhere');
+    } else {
+      assert.equal(h.state.pending.path, '/api/v1/admin/team/permissions');
+      assert.equal(h.reports[0].phase, 'pending');
+    }
+  }
 });

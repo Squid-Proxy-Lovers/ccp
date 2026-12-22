@@ -29,6 +29,7 @@
   let configuring = $state(false);
 
   async function configure() {
+    if (blocked || !ctl.canManageRetention) return;
     configuring = true;
     await tick();
     app.effect(() => document.getElementById('retention-duration')?.focus());
@@ -45,7 +46,7 @@
   }
   function enable(event: SubmitEvent) {
     event.preventDefault();
-    if (!blocked) void app.run(() => change(() => ctl.enableRetention()), 'retention-enable');
+    if (!blocked && ctl.canManageRetention) void app.run(() => change(() => ctl.enableRetention()), 'retention-enable');
   }
 
   async function close() {
@@ -107,10 +108,10 @@
             {/snippet}
           </Popover>
         </div>
-        {#if !app.writable()}
+        {#if !ctl.canManageRetention}
           <span class="inline-flex max-w-[calc(100%-2.5rem)] items-center gap-1.5 text-xs text-muted-foreground">
             <LockKeyhole class="size-3.5 shrink-0" aria-hidden="true" />
-            {workspace.archived ? 'Reactivate to edit' : 'Workspace key required'}
+            {workspace.archived ? 'Reactivate to edit' : app.instanceScope ? 'Workspace key required' : 'Retention permission required'}
           </span>
         {:else if policy.retention_seconds !== null}
           <Button variant="outline" size="sm" class="min-h-9" disabled={blocked} busy={app.working('retention-disable')}
@@ -129,8 +130,8 @@
     {#if ctl.retentionReceipt}
       <Alert tone="success" title="Retention change confirmed" live>{ctl.retentionReceipt}</Alert>
     {/if}
-    {#if !ctl.loading && !policy}
-      <p class="text-sm text-warning-text" role="alert">{ctl.policyError}</p>
+    {#if !ctl.loading && (!policy || !ctl.canManageRetention)}
+      {#if !policy}<p class="text-sm text-warning-text" role="alert">{ctl.policyError}</p>{/if}
       {#if app.dirty && app.draft && !ctl.admin && !ctl.preview && !ctl.uncertain}
         <Field id="settings-local-draft" label="Local configuration draft">
           <Textarea id="settings-local-draft" readonly value={app.draft} rows={6} class="font-mono text-xs" />
@@ -140,7 +141,7 @@
           <Button size="sm" variant="ghost" onclick={() => app.run(() => ctl.discardDraft(), 'retention-discard')}>Discard draft</Button>
         </div>
       {/if}
-    {:else if configuring && !ctl.loading && policy?.retention_seconds === null && app.writable() && !ctl.admin}
+    {:else if configuring && !ctl.loading && policy?.retention_seconds === null && ctl.canManageRetention && !ctl.admin}
       <form class="max-w-2xl space-y-4" onsubmit={enable} oninput={() => ctl.retentionDraft()} onchange={() => ctl.retentionDraft()}>
         <div class="grid max-w-sm grid-cols-2 gap-3">
           <Field id="retention-duration" label="Retention duration">

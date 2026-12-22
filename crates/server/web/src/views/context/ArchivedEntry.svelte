@@ -11,8 +11,8 @@
   import PendingWrite from './PendingWrite.svelte';
   import PurgeForm from './PurgeForm.svelte';
   import {focusId, type EntryReceipt, type EntrySummary, type HeldIntent} from './content';
-  import {actionOf, sendEntryWrite, startEntryWrite, type EntryChange} from './entryWrite';
-  import type {AdminIntent, ArchiveOutcome} from './archiveWrite';
+  import {actionOf, canWriteEntry, sendEntryWrite, startEntryWrite, type EntryChange} from './entryWrite';
+  import {canManageArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
@@ -23,12 +23,13 @@
     onarchive: (intent: AdminIntent, outcome: ArchiveOutcome) => void;
   } = $props();
 
-  const writable = $derived(app.writable());
-  const scoped = Boolean(app.session && canManageInvitations(app.session, app.workspace));
+  const canRestore = $derived(canWriteEntry(app, 'restore'));
+  const canPurge = $derived(canManageArchive(app, 'purge_entry'));
   let unconfirmed = $state.raw<{intent: HeldIntent; error: string} | null>(null);
   let forgotten = $state(false);
 
   async function send(intent: HeldIntent) {
+    if (!canRestore) return;
     const outcome = await sendEntryWrite(app, intent);
     if (!outcome) return;
     if (!outcome.ok) {
@@ -44,9 +45,9 @@
 
   function restore() {
     void app.run(async () => {
-      if (!app.mayLeave()) return;
+      if (!canRestore || !app.mayLeave()) return;
       const ok = await confirmAction({title: 'Restore this entry?', body: 'A name collision with an active entry will be refused.', confirm: 'Restore entry'});
-      if (!ok) return;
+      if (!ok || !canRestore) return;
       await send(await startEntryWrite(app, {action: 'restore', entry_id: entry.id, expected_revision: exactRevision(entry.revision)}));
     }, 'entry-restore');
   }
@@ -90,8 +91,16 @@
       <Button variant="ghost" size="sm" onclick={discardCopy}>Discard local copy</Button>
     </div>
   {/if}
-  {#if writable}
+  {#if canRestore}
     <Button busy={app.working('entry-restore')} onclick={restore}><ArchiveRestore /> Restore entry</Button>
   {/if}
-  {#if scoped && entry.archived}<PurgeForm {entry} {onarchive} />{/if}
+  {#if canPurge && entry.archived}<PurgeForm {entry} {onarchive} />{/if}
+  {#if canManageInvitations(app.session, app.workspace) && (!canRestore || !canPurge)}
+    <p class="text-xs text-muted-foreground">
+      {#if app.workspace?.archived}Restoring entries requires workspace reactivation.
+      {:else if !canRestore && !canPurge}You don’t have permission to restore or purge entries.
+      {:else if !canRestore}You don’t have permission to restore entries.
+      {:else}You don’t have permission to purge entries.{/if}
+    </p>
+  {/if}
 </article>

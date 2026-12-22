@@ -12,6 +12,7 @@
   import Textarea from '../lib/ui/Textarea.svelte';
   import {captureContextRecovery, discardContextRecovery, nextContextRecovery, focusAfterContextDiscard, announceContextRecovery, focusRetiredContext} from '../lib/contextRecovery.js';
   import {ReadTask} from '../lib/readTask.js';
+  import {hasPermission} from '../lib/model.js';
   import {reloadContextSelection} from '../lib/contextReload.js';
   import Button from '../lib/ui/Button.svelte';
   import {app as panelApp} from '../lib/app.svelte';
@@ -31,8 +32,8 @@
   import {savedEntryDraft, readEntryDraftTarget, type EntryDraft} from './context/entryDraft.js';
   import {contentPath, focusId, focusRow, message, outcomeUnknown,
     type Book, type EntryReceipt, type EntrySummary, type Shelf, type Snapshot} from './context/content';
-  import type {EntryChange} from './context/entryWrite';
-  import type {AdminIntent, ArchiveOutcome} from './context/archiveWrite';
+  import {canWriteEntry, type EntryChange} from './context/entryWrite';
+  import {canManageArchive, type AdminIntent, type ArchiveOutcome} from './context/archiveWrite';
 
   const app = mountedView(panelApp);
   const {notice} = app;
@@ -50,7 +51,13 @@
     | {kind: 'message'; title: string; text: string};
 
   const workspaceId = app.workspace?.id ?? '';
-  const writable = $derived(app.writable());
+  const canCreateShelf = $derived(app.writable() && hasPermission(app.session, app.workspace, 'create_shelf'));
+  const canCreateBook = $derived(app.writable() && hasPermission(app.session, app.workspace, 'create_book'));
+  const canCreateEntry = $derived(canWriteEntry(app, 'create'));
+  const canPurge = $derived(canManageArchive(app, 'purge_entry'));
+  const readOnly = $derived(!canPurge && !canCreateShelf && !canCreateBook && !canCreateEntry
+    && !canWriteEntry(app, 'revise') && !canWriteEntry(app, 'append') && !canWriteEntry(app, 'archive') && !canWriteEntry(app, 'restore')
+    && !canManageArchive(app, 'archive_shelf') && !canManageArchive(app, 'restore_shelf'));
 
   let shelf = $state.raw<Shelf | null>(null);
   let book = $state.raw<Book | null>(null);
@@ -157,7 +164,7 @@
   }
 
   function newEntry() {
-    if (!book) return;
+    if (!book || !canCreateEntry || archivedEntries) return;
     const bookId = book.id;
     void app.run(async () => {
       if (!app.mayLeave()) return;
@@ -185,7 +192,7 @@
   // flight is never the one dropped, and never the one claimed "kept".
   async function create<T extends Shelf>(kind: 'shelf' | 'book', path: string, body: Record<string, unknown>,
     draftKey: string, submitted: Record<string, string>, reveal: (item: T) => Promise<string>): Promise<boolean> {
-    if (!app.mayLeave()) return false;
+    if (!(kind === 'shelf' ? canCreateShelf : canCreateBook) || !app.mayLeave()) return false;
     const outcome = await submitDraftCreate({
       drafts: app.drafts, key: draftKey, submitted,
       request: confirmed => app.request<T>(contentPath(path), {workspace_id: workspaceId, ...body}, confirmed),
@@ -306,6 +313,14 @@
   }
 
   const selectionRead = new ReadTask(app);
+  // Leave a saved copy available for review if any part cannot be submitted.
+  // In particular, never restore only half of a combined edit and append.
+  const writable = $derived.by(() => {
+    const draft = savedEntryDraft(app.drafts, workspaceId)?.draft;
+    if (!draft || !app.writable()) return false;
+    if (!draft.entry_id) return canCreateEntry;
+    return (!draft.entry || canWriteEntry(app, 'revise')) && (!draft.append_note || canWriteEntry(app, 'append'));
+  });
   async function restoreEntry() {
     if (!writable || app.dirty || app.pending) return;
     const saved = savedEntryDraft(app.drafts, workspaceId);
@@ -369,8 +384,8 @@
   <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-3">
       <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Context</h1>
-      {#if app.workspace?.archived}<Badge tone="warning">Archived (read-only)</Badge>
-      {:else if !writable}<Badge tone="outline">Read-only</Badge>{/if}
+      {#if app.workspace?.archived}<Badge tone="warning">{canPurge ? 'Archived' : 'Archived (read-only)'}</Badge>
+      {:else if readOnly}<Badge tone="outline">Read-only</Badge>{/if}
     </div>
     <Button variant="ghost" size="sm" class="text-muted-foreground" busy={app.working('archived-shelves')} onclick={browseArchived}>
       <Archive /> Archived shelves
@@ -430,9 +445,10 @@
       label={item => item.name} detail={item => item.description} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
       emptyText="No active shelves" class={paneClass('shelves')}
       onretry={() => app.run(() => shelves.reload(), 'shelves-retry')}
-      draft={hasDraft(shelfDraftKey(workspaceId))} create={writable ? shelfForm : undefined} />
+      draft={hasDraft(shelfDraftKey(workspaceId))} create={canCreateShelf || hasDraft(shelfDraftKey(workspaceId)) ? shelfForm : undefined}
+      restricted={stage === 'shelves' && !readOnly && app.writable() && !canCreateShelf} />
     {#snippet shelfForm(done: () => void)}
-      <CreateNodeForm kind="shelf" draftKey={shelfDraftKey(workspaceId)} oncreate={createShelf} oncreated={done} />
+      <CreateNodeForm kind="shelf" draftKey={shelfDraftKey(workspaceId)} allowed={canCreateShelf} oncreate={createShelf} oncreated={done} />
     {/snippet}
 
     {#if shelf}
@@ -440,7 +456,9 @@
         <ListPane id="books" kind="book" title="Books" pager={books} selectedId={book?.id ?? null} pinned={book}
           label={item => item.name} detail={item => item.description} badge={isNew} onselect={selectBook} time={item => item.created_at}
           emptyText="No books yet" class={paneClass('books')} draft={hasDraft(bookDraftKey(workspaceId, shelf.id))}
-          onretry={() => app.run(() => books.reload(), 'books-retry')} create={writable ? bookForm : undefined}>
+          onretry={() => app.run(() => books.reload(), 'books-retry')}
+          restricted={stage === 'books' && !readOnly && app.writable() && !canCreateBook}
+          create={canCreateBook || hasDraft(bookDraftKey(workspaceId, shelf.id)) ? bookForm : undefined}>
           {#snippet actions()}
             {@const shelfId = shelf?.id ?? ''}
             <Button variant="ghost" size="sm" class="text-muted-foreground" title="Shelf status" aria-label="Shelf status"
@@ -450,7 +468,7 @@
           {/snippet}
         </ListPane>
         {#snippet bookForm(done: () => void)}
-          <CreateNodeForm kind="book" draftKey={bookDraftKey(workspaceId, shelf?.id ?? '')} oncreate={createBook} oncreated={done} />
+          <CreateNodeForm kind="book" draftKey={bookDraftKey(workspaceId, shelf?.id ?? '')} allowed={canCreateBook} oncreate={createBook} oncreated={done} />
         {/snippet}
       {/key}
     {/if}
@@ -461,7 +479,8 @@
           pager={entries} selectedId={entry?.id ?? null} pinned={pinnedEntry}
           label={item => item.name} detail={item => `Revision ${item.revision}`} badge={isNew} onselect={selectEntry} time={item => item.updated_at}
           emptyText={archivedEntries ? 'No archived entries' : 'No entries yet'}
-          class={paneClass('entries')} onnew={writable && !archivedEntries ? newEntry : undefined}
+          class={paneClass('entries')} onnew={canCreateEntry && !archivedEntries ? newEntry : undefined}
+          restricted={stage === 'entries' && !archivedEntries && !readOnly && app.writable() && !canCreateEntry}
           onretry={() => app.run(() => entries.reload(), 'entries-retry')}>
           {#snippet actions()}
             <Button variant={archivedEntries ? 'secondary' : 'ghost'} size="sm" aria-label="Archived entries" aria-pressed={archivedEntries}

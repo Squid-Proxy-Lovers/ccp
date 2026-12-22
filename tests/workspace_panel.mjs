@@ -32,6 +32,8 @@ import {filterGrants} from '../crates/server/web/src/views/access/grants.ts';
 import {freshnessWindow, reportList} from '../crates/server/web/src/views/reported/reports.ts';
 import {workspaceAvatar} from '../crates/server/web/src/components/workspaceAvatar.js';
 import './helpers/rareAvatars.mjs';
+import './helpers/workspacePermissions.mjs';
+import {accountGrant, describePermissions, effectiveDetails, ownerAccess} from '../crates/server/web/src/lib/permissions.ts';
 import './server_updates_panel.mjs';
 import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';
 
@@ -504,13 +506,14 @@ test('optional expiry defaults to until revoked and refuses past, invalid or fra
 });
 
 test('key expiry is explicit in both confirmations and clears both parts of a custom date', async () => {
-  for (const admin of [null, {id: 'admin', name: 'Admin'}]) {
+  for (const admin of [null, {id: 'admin', name: 'Admin', permissions: null}]) {
     const fields = {name: 'Laptop', principal: 'Jordan', mode: 'new_principal', expiry: 'never'};
     const form = {get: key => fields[key] ?? '', set: (key, value) => { fields[key] = value; }};
     const requests = [], prompts = [];
     let running;
     const app = {workspace: {id: 'w', name: 'Studio'}, run: fn => { running = fn(); }};
     const view = await componentCallback('views/access/KeyForm.svelte', '  function chooseExpiry(', '\n  const frozen', {
+      permissions: ['append_entry'], accountGrant, describePermissions, effectiveDetails, ownerAccess,
       admin, form, app, principalIdentity, keyExpiry, stamp: seconds => new Date(seconds * 1000).toISOString(),
       onoutcome() {}, confirmAction: options => { prompts.push(options); return false; },
       changeSecurity: (_, report, action, body, drop, confirm) => { requests.push({action, body}); return confirm(); },
@@ -520,6 +523,8 @@ test('key expiry is explicit in both confirmations and clears both parts of a cu
     await submit();
     assert.equal(requests[0].action, admin ? 'keys/issue' : 'team/appoint');
     assert.equal(requests[0].body[field], null);
+    assert.deepEqual(Array.from(requests[0].body.permissions), ['append_entry']);
+    assert.equal(prompts[0].details.find(item => item.label === (admin ? 'Key permissions' : 'Administrator permissions')).value, 'Append to entries');
     assert.equal(prompts[0].details.at(-1).value, 'No expiry');
     view.chooseExpiry('custom');
     fields.date = '2099-06-16';

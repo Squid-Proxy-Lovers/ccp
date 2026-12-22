@@ -19,7 +19,7 @@
   import EntryHistory from './EntryHistory.svelte';
   import NativeHistory from './NativeHistory.svelte';
   import {contentPath, focusId, type EntryReceipt, type HeldIntent, type Snapshot} from './content';
-  import {actionOf, sendEntryWrite, startEntryWrite, type EntryChange} from './entryWrite';
+  import {actionOf, canWriteEntry, sendEntryWrite, startEntryWrite, type EntryChange} from './entryWrite';
   import type {EntryDraft} from './entryDraft.js';
 
   const app = mountedView(panelApp);
@@ -38,7 +38,9 @@
     labels: (initial?.content.labels ?? []).join('\n'),
     text: initial?.content.text ?? '',
   });
-  const writable = $derived(app.writable());
+  const canSave = $derived(canWriteEntry(app, entry ? 'revise' : 'create'));
+  const canAppend = $derived(canWriteEntry(app, 'append'));
+  const canArchive = $derived(canWriteEntry(app, 'archive'));
 
   // Keep the fresh server snapshot as the baseline for edits and discards.
   const draft = untrack(() => restored);
@@ -70,7 +72,7 @@
   }
   reloadView(app, reloadMounted);
 
-  const frozen = $derived(!writable || app.pending !== null || app.working('entry-save') || app.working('entry-append')
+  const frozen = $derived(app.pending !== null || app.working('entry-save') || app.working('entry-append')
     || app.working('entry-reload') || app.working('entry-pending-retry') || app.working('entry-archive'));
   const entryChanged = $derived(entry
     ? description !== original.description || labels !== original.labels || text !== original.text
@@ -94,6 +96,7 @@
   }
 
   async function send(intent: HeldIntent) {
+    if (!canWriteEntry(app, actionOf(intent))) return;
     const outcome = await sendEntryWrite(app, intent);
     if (!outcome) return;
     if (!outcome.ok) {
@@ -110,7 +113,7 @@
 
   function save(event: SubmitEvent) {
     event.preventDefault();
-    if (frozen || (entry && !entryChanged)) return;
+    if (!canSave || frozen || (entry && !entryChanged)) return;
     void app.run(async () => {
       if (note.trim()) throw new Error('Append or discard your separate note before saving entry edits.');
       const content = {description, labels: labels.split('\n').filter(Boolean), text};
@@ -123,7 +126,7 @@
   function append(event: SubmitEvent) {
     event.preventDefault();
     const target = entry;
-    if (!target || frozen || !note.trim()) return;
+    if (!target || !canAppend || frozen || !note.trim()) return;
     void app.run(async () => {
       // A full edit and a separate append must not silently discard each other.
       if (entryChanged) throw new Error('Save or discard entry edits before appending.');
@@ -133,11 +136,11 @@
 
   function archive() {
     const target = entry;
-    if (!target || frozen) return;
+    if (!target || !canArchive || frozen) return;
     void app.run(async () => {
       if (!app.mayLeave()) return;
       const ok = await confirmAction({title: 'Archive this entry?', body: 'Its body and history become unavailable until it is restored.', confirm: 'Archive entry', destructive: true});
-      if (ok) await write({action: 'archive', entry_id: target.id, expected_revision: exactRevision(target.revision)});
+      if (ok && canArchive) await write({action: 'archive', entry_id: target.id, expected_revision: exactRevision(target.revision)});
     }, 'entry-archive');
   }
 
@@ -199,13 +202,13 @@
   }
 
   function edit() {
-    if (frozen) return;
+    if (!canSave || frozen) return;
     editing = true;
     void focusId(app, 'entry-text');
   }
 
   function toggleNote() {
-    if (frozen) return;
+    if (!canAppend || frozen) return;
     noteOpen = !noteOpen;
     if (noteOpen) void focusId(app, 'entry-note');
   }
@@ -267,22 +270,36 @@
         </ul>
       {/if}
     </div>
-    {#if entry && writable}
+    {#if entry && (canSave || canAppend)}
       <div class="flex flex-wrap items-center gap-2">
-        {#if !editing}
+        {#if !editing && canSave}
           <Button id="entry-edit" size="sm" class="min-h-9" onclick={edit} disabled={frozen}>
             <Pencil aria-hidden="true" /> Edit entry
           </Button>
         {/if}
-        <Button id="entry-note-summary" variant="ghost" size="sm" class="min-h-9" aria-expanded={noteOpen}
-          aria-controls={noteOpen ? 'entry-note-form' : undefined} onclick={toggleNote} disabled={frozen}>
-          <MessageSquarePlus aria-hidden="true" />
-          {note.trim() ? 'Unsaved note' : 'Append a note'}
-          <ChevronDown class={['size-3.5', noteOpen && 'rotate-180']} aria-hidden="true" />
-        </Button>
+        {#if canAppend}
+          <Button id="entry-note-summary" variant="ghost" size="sm" class="min-h-9" aria-expanded={noteOpen}
+            aria-controls={noteOpen ? 'entry-note-form' : undefined} onclick={toggleNote} disabled={frozen}>
+            <MessageSquarePlus aria-hidden="true" />
+            {note.trim() ? 'Unsaved note' : 'Append a note'}
+            <ChevronDown class={['size-3.5', noteOpen && 'rotate-180']} aria-hidden="true" />
+          </Button>
+        {/if}
       </div>
     {/if}
   </header>
+
+  {#if entry && app.writable() && (!canSave || !canAppend || !canArchive)}
+    <p class="text-xs text-muted-foreground">
+      {#if !canSave && !canAppend && !canArchive}
+        You have read-only access to this entry.
+      {:else}
+        You don’t have permission to {[
+          !canSave && 'revise this entry', !canAppend && 'append notes', !canArchive && 'archive this entry',
+        ].filter(Boolean).join(' or ')}.
+      {/if}
+    </p>
+  {/if}
 
   {#if unconfirmed}
     <PendingWrite id="entry-pending" intent={unconfirmed.intent} error={unconfirmed.error} onretry={retry} onforget={forget} />
@@ -299,14 +316,14 @@
   {#if entry && noteOpen}
     <form id="entry-note-form" class="grid grid-cols-1 gap-3" onsubmit={append} oninput={sync}>
       <Field id="entry-note" label="Note" hint="Appends exactly as typed. Start with a line break for a new paragraph.">
-        <Textarea id="entry-note" bind:value={note} required readonly={frozen} rows={4} aria-describedby="entry-note-hint" />
+        <Textarea id="entry-note" bind:value={note} required readonly={frozen || !canAppend} rows={4} aria-describedby="entry-note-hint" />
       </Field>
       {#if entryChanged}
         <p role="status" class="text-sm text-muted-foreground">{note.trim() ? 'Discard the entry edits to append this note.' : 'Save or discard your entry edits before appending.'}</p>
       {/if}
       <div class="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" onclick={discardNote} disabled={frozen}>{note.trim() ? 'Discard note' : 'Cancel note'}</Button>
-        {#if writable}
+        {#if canAppend}
           <Button type="submit" busy={app.working('entry-append')} disabled={frozen || entryChanged || !note.trim()}>
             <Send aria-hidden="true" /> Append note
           </Button>
@@ -320,11 +337,11 @@
     <form class="grid grid-cols-1 gap-4" onsubmit={save} oninput={sync}>
       {#if !entry}
         <Field id="entry-name" label="Entry name">
-          <Input id="entry-name" bind:value={name} required readonly={frozen} autocomplete="off" />
+          <Input id="entry-name" bind:value={name} required readonly={frozen || !canSave} autocomplete="off" />
         </Field>
       {/if}
       <Field id="entry-text" label="Entry text">
-        <Textarea id="entry-text" bind:value={text} readonly={frozen} rows={10} class="leading-relaxed" />
+        <Textarea id="entry-text" bind:value={text} readonly={frozen || !canSave} rows={10} class="leading-relaxed" />
       </Field>
       <details class="group" open={Boolean(draft?.entry && (draft.entry.labels || draft.entry.description))}>
         <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -332,26 +349,26 @@
         </summary>
         <div class="mt-3 grid grid-cols-1 gap-4">
           <Field id="entry-description" label="Description">
-            <Input id="entry-description" bind:value={description} readonly={frozen} autocomplete="off" />
+            <Input id="entry-description" bind:value={description} readonly={frozen || !canSave} autocomplete="off" />
           </Field>
           <Field id="entry-labels" label="Labels" hint="One label per line.">
-            <Textarea id="entry-labels" bind:value={labels} readonly={frozen} rows={2} class="min-h-0" aria-describedby="entry-labels-hint" />
+            <Textarea id="entry-labels" bind:value={labels} readonly={frozen || !canSave} rows={2} class="min-h-0" aria-describedby="entry-labels-hint" />
           </Field>
         </div>
       </details>
       {#if note.trim()}
         <p class="text-sm text-muted-foreground">Discard the separate note to save these edits.</p>
       {/if}
-      {#if writable}
-        <div class="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" busy={app.working('entry-reload')} disabled={frozen} onclick={discard}>
-            {#if !entry}{entryChanged ? 'Discard draft' : 'Cancel'}{:else if !entryChanged && !forgotten}Cancel{:else if note.trim()}Discard edits{:else}Discard edits and reload{/if}
-          </Button>
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <Button variant="ghost" busy={app.working('entry-reload')} disabled={frozen} onclick={discard}>
+          {#if !entry}{entryChanged ? 'Discard draft' : 'Cancel'}{:else if !entryChanged && !forgotten}Cancel{:else if note.trim()}Discard edits{:else}Discard edits and reload{/if}
+        </Button>
+        {#if canSave}
           <Button type="submit" busy={app.working('entry-save')} disabled={frozen || Boolean(note.trim()) || Boolean(entry && !entryChanged)}>
             {entry ? 'Save new revision' : 'Create entry'}
           </Button>
-        </div>
-      {/if}
+        {/if}
+      </div>
     </form>
   {:else if entry}
     <section class="space-y-4 rounded-2xl bg-muted/65 px-4 py-3 @min-[28rem]/entry:px-6 @min-[28rem]/entry:py-4 dark:bg-muted/50" aria-labelledby="entry-text-title">
@@ -384,7 +401,7 @@
         onclick={() => (history = history === 'source' ? null : 'source')}>
         <DatabaseZap aria-hidden="true" /> {@render actionLabel('Source history', 'Source')}
       </Button>
-      {#if writable}
+      {#if canArchive}
         <Button variant="ghost" size="sm" class="ml-auto min-h-9 px-2 text-muted-foreground hover:text-destructive" busy={app.working('entry-archive')} disabled={frozen} onclick={archive}>
           <Archive aria-hidden="true" /> {@render actionLabel('Archive entry', 'Archive')}
         </Button>

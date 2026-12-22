@@ -13,7 +13,7 @@ import {acquireDraft, dropDraft} from '../../crates/server/web/src/lib/drafts.js
 const url = new URL('../../crates/server/web/src/views/access/actions.ts', import.meta.url);
 let source = await readFile(url, 'utf8');
 source = source.replace(/import \{app as panelApp, type ViewApp\} from '[^']+';/, 'let panelApp;');
-source = source.replace(/from '([^']+)'/g, (_, path) => `from '${new URL(path, url).href}'`);
+source = source.replace(/from '([^']+)'/g, (_, path) => `from '${new URL(path === '../../lib/permissions' ? path + '.ts' : path, url).href}'`);
 source = stripTypeScriptTypes(source, {mode: 'transform'}) + '\nexport function bindApp(app) { panelApp = app; }';
 const {changeLink, FormDraft, bindApp} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const vectors = JSON.parse(await readFile(new URL('../../crates/protocol/testdata/enrollment_links.json', import.meta.url)));

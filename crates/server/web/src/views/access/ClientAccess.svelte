@@ -15,27 +15,34 @@
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
   import {stamp} from '../../lib/notify.svelte';
-  import {canManageInvitations, clientRecoveryScope} from '../../lib/model.js';
+  import {clientRecoveryScope, hasPermission} from '../../lib/model.js';
+  import {invitationRoles} from './InviteForm.svelte';
   import ClientAccessForm from './ClientAccessForm.svelte';
   import {changeClientAccess, readRecovery, readmissionWindow, FormDraft, type Grant, type RecoveryItem, type RecoveryScope, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {confirmAction} = app;
 
-  let {client, onback, onoutcome}: {client: Grant; onback: () => Promise<void>; onoutcome: Report} = $props();
+  let {client, initialOpen, onback, onoutcome}: {client: Grant; initialOpen: boolean; onback: () => Promise<void>; onoutcome: Report} = $props();
 
   const workspace = $derived(app.workspace!);
   const scope = $derived(clientRecoveryScope(app.session, app.workspace) as RecoveryScope);
+  const canRecover = $derived(!client.client_disabled && (scope.kind === 'instance'
+    || (client.revoked_at === null && hasPermission(app.session, workspace, 'recover_client'))));
+  const canRevoke = $derived(scope.kind === 'instance' || hasPermission(app.session, workspace, 'revoke_recovery'));
+  const canReadmit = $derived(!initialOpen && !client.client_disabled && client.revoked_at !== null
+    && invitationRoles(app, 'readmit_client').length > 0);
   let page = $state.raw<{invitations: RecoveryItem[]; next_cursor: string | null} | null>(null);
   let after = $state<string | null>(null);
   let error = $state('');
-  let editor = $state<'recover' | 'readmit' | null>(null);
+  let selected = $state<'recover' | 'readmit' | null>(null);
+  const editor = $derived((selected === 'recover' ? canRecover : canReadmit) ? selected : null);
 
   let unused = $state(false);
   const recoverDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:recover`));
   const readmitDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:readmit`));
   async function closeEditor() {
-    editor = null;
+    selected = null;
     await tick();
     app.effect(() => document.getElementById('recovery-open')?.focus());
   }
@@ -64,8 +71,8 @@
 
   function revoke(item: RecoveryItem) {
     void app.run(async () => {
-      if (!app.mayLeave()) return;
-      await changeClientAccess(app, onoutcome, workspace, client, {action: 'revoke_recovery', invitation_id: item.invitation_id}, () => confirmAction({
+      if (!canRevoke || item.status.revoked || !app.mayLeave()) return;
+      await changeClientAccess(app, onoutcome, workspace, client, {action: 'revoke_recovery', invitation_id: item.invitation_id}, async () => await confirmAction({
         title: 'Revoke recovery invitation?', confirm: 'Revoke invitation', destructive: true,
         body: 'The client can no longer redeem this invitation or retrieve its receipt. Credentials and access already issued stay valid.',
         details: [
@@ -73,19 +80,20 @@
           {label: 'Client ID', value: client.client_id, identifier: true},
           {label: 'Invitation ID', value: item.invitation_id, identifier: true},
         ],
-      }));
+      }) && canRevoke);
     }, `revoke-recovery:${item.invitation_id}`);
   }
 
   function edit(action: 'recover' | 'readmit') {
     void app.run(async () => {
+      if (action === 'recover' ? !canRecover : !canReadmit) return;
       if (!app.mayLeave()) return;
       if (action === 'readmit') {
         const enrollment = await readmissionWindow(app, workspace.id);
-        if (!enrollment) return;
+        if (!enrollment || !canReadmit) return;
         unused = enrollment.phase === 'unused';
       }
-      editor = action;
+      selected = action;
     }, `client-edit:${action}`);
   }
 </script>
@@ -122,11 +130,11 @@
       </div>
     </div>
     {#if !client.client_disabled}
-      {#if scope.kind === 'instance' || client.revoked_at === null}
+      {#if canRecover}
         <Button id="recovery-open" size="sm" busy={app.working('client-edit:recover')} onclick={() => edit('recover')}>
           <KeyRound aria-hidden="true" /> {recoverDraft.touched ? 'Resume recovery' : 'Recover credentials'}
         </Button>
-      {:else if canManageInvitations(app.session, workspace) && !workspace.archived}
+      {:else if canReadmit}
         <Button id="recovery-open" size="sm" busy={app.working('client-edit:readmit')} onclick={() => edit('readmit')}>
           <UserPlus aria-hidden="true" /> {readmitDraft.touched ? 'Resume readmission' : 'Readmit client'}
         </Button>
@@ -143,9 +151,16 @@
     </dl>
   </details>
   {#if client.client_disabled}
-    <p class="text-sm">This client is disabled in <strong class="font-semibold">every workspace</strong>. You can still revoke recovery invitations.</p>
+    <p class="text-sm">This client is disabled in <strong class="font-semibold">every workspace</strong>. {canRevoke ? 'You can still revoke recovery invitations.' : ''}</p>
   {:else if scope.kind === 'workspace' && client.revoked_at !== null}
-    <p class="text-sm text-muted-foreground">Recovery can’t restore a revoked grant. {workspace.archived ? 'Reactivate the workspace before issuing a new grant.' : 'Readmit the client to issue a new grant.'}</p>
+    <p class="text-sm text-muted-foreground">Recovery can’t restore a revoked grant.
+      {#if workspace.archived}Reactivate the workspace before issuing a new grant.
+      {:else if initialOpen}Readmission is paused during group enrollment.
+      {:else if canReadmit}Readmit the client to issue a new grant.
+      {:else}You need permission to readmit clients and invite them with a workspace role.{/if}
+    </p>
+  {:else if !canRecover}
+    <p class="text-sm text-muted-foreground">You don’t have permission to issue recovery invitations.</p>
   {:else if workspace.archived && scope.kind === 'workspace'}
     <p class="text-sm text-muted-foreground">Archived workspaces allow recovery of existing read access.</p>
   {/if}
@@ -203,9 +218,11 @@
                   <div><dt>Revoked</dt><dd>{status.revoked ? 'Yes' : 'No'}</dd></div>
                   <div><dt>Issuer authorized</dt><dd>{status.issuer_authorized ? 'Yes' : 'No'}</dd></div>
                 </dl>
-                {#if !status.revoked}
+                {#if !status.revoked && canRevoke}
                   <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-recovery:${item.invitation_id}`)}
                     onclick={() => revoke(item)} aria-label={`Revoke recovery invitation ${item.invitation_id}`}>Revoke invitation</Button>
+                {:else if !status.revoked}
+                  <p class="text-xs text-muted-foreground">You don’t have permission to revoke recovery invitations.</p>
                 {/if}
               </div>
             </details>

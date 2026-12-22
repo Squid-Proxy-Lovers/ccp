@@ -39,6 +39,7 @@
   });
 
   function retry() {
+    if (!ctl.canManageRetention || uncertain.attempt.kind !== 'retention') return;
     void app.run(() => ctl.changeRetention(uncertain.attempt as RetentionIntent), 'settings-retry');
   }
 </script>
@@ -82,7 +83,7 @@
         <Eye aria-hidden="true" /> {transfer ? 'Read current ownership' : 'Read current state'}
       </Button>
       {#if uncertain.attempt.kind === 'retention'}
-        <Button size="sm" variant="outline" busy={app.working('settings-retry')} onclick={retry}><Send aria-hidden="true" /> Retry exact policy change</Button>
+        <Button size="sm" variant="outline" disabled={!ctl.canManageRetention} busy={app.working('settings-retry')} onclick={retry}><Send aria-hidden="true" /> Retry exact policy change</Button>
       {/if}
       <Button size="sm" variant="outline" onclick={() => copyText(body)}><Copy aria-hidden="true" /> Copy request</Button>
       <Button size="sm" variant="ghost" busy={app.working('settings-forget')} onclick={() => app.run(() => ctl.forget(), 'settings-forget')}>Forget locally</Button>
