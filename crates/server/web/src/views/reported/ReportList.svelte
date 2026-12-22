@@ -16,7 +16,6 @@
   let search = $state('');
   let filter = $state<ReportFilter>('all');
   const list = $derived(reportList(page.items, filter, search));
-  const columns = 'gap-x-4 px-3 @min-[41rem]:grid-cols-[minmax(10rem,25%)_minmax(0,1fr)_7rem_1rem]';
 
   function reset() {
     search = '';
@@ -25,7 +24,7 @@
   }
 </script>
 
-<div class="space-y-5">
+<div class="space-y-3">
   <div class="flex flex-wrap items-center justify-between gap-3">
     <Tabs label="Report freshness" bind:value={filter} items={[
       {value: 'all', label: 'All', count: list.counts.all},
@@ -45,54 +44,51 @@
   </div>
   <span role="status" class="sr-only">{list.rows.length} matching reports on this page</span>
   {#if list.rows.length}
-    <div class="space-y-1">
-      <div aria-hidden="true" class={[columns, 'hidden py-2 text-xs font-medium text-muted-foreground @min-[41rem]:grid']}>
-        <span>Client</span><span>Message</span><span>Reported</span>
-      </div>
-      <ul aria-label="Status messages" class="grid min-w-0 grid-cols-1 gap-1">
-        {#each list.rows as report (report.status_id)}
-          <li class="min-w-0">
-            <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
-              <summary class={[columns, 'grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-y-2 rounded-xl py-3 outline-none hover:bg-muted/60 group-open:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden']}>
-                <span class="flex min-w-0 items-center gap-3">
-                  <ClientMark id={report.client_id} />
-                  <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
-                    <bdi class="block truncate font-semibold group-open:whitespace-normal">{report.client_name}</bdi>
-                    {#if report.agent}
-                      <span class="block truncate text-xs text-muted-foreground group-open:whitespace-normal" title="Agent label supplied by the client">
-                        <span class="sr-only">Client-reported agent label </span><bdi>{report.agent}</bdi>
-                      </span>
-                    {/if}
-                    {#if report.client_disabled}<Badge tone="destructive">Disabled<span class="sr-only"> instance-wide</span></Badge>{/if}
-                  </span>
+    <ul aria-label="Status messages" class="grid min-w-0 grid-cols-1 gap-1">
+      {#each list.rows as report (report.status_id)}
+        <li class="min-w-0">
+          <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
+            <summary class="grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 rounded-xl p-3 outline-none hover:bg-muted/60 group-open:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring @min-[41rem]:grid-cols-[minmax(10rem,25%)_minmax(0,1fr)_7rem_1rem] @min-[41rem]:gap-x-4 [&::-webkit-details-marker]:hidden">
+              <span class="flex min-w-0 items-center gap-3">
+                <ClientMark id={report.client_id} />
+                <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
+                  <bdi class="block truncate font-semibold group-open:whitespace-normal">{report.client_name}</bdi>
+                  {#if report.agent}
+                    <span class="block truncate text-xs text-muted-foreground group-open:whitespace-normal" title="Agent label supplied by the client">
+                      <span class="sr-only">Client-reported agent label </span><bdi>{report.agent}</bdi>
+                    </span>
+                  {/if}
+                  {#if report.client_disabled}<Badge tone="destructive">Disabled<span class="sr-only"> instance-wide</span></Badge>{/if}
                 </span>
-                <span dir="auto" class="col-span-full row-start-2 line-clamp-3 min-w-0 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] group-open:line-clamp-none @min-[41rem]:col-span-1 @min-[41rem]:row-start-1 @min-[41rem]:col-start-2">{report.message}</span>
-                <span class="grid justify-items-end gap-0.5 @min-[41rem]:justify-items-start">
-                  <Badge tone={report.stale ? 'warning' : 'success'}>{report.stale ? 'Stale' : 'Fresh'}<span class="sr-only">at last check</span></Badge>
-                  <time class="text-xs text-muted-foreground" datetime={new Date(report.updated_at * 1000).toISOString()} title={stamp(report.updated_at)}>
-                    {report.updated_at > page.observed_at ? 'Clock mismatch' : relative(report.updated_at, page.observed_at * 1000)}
-                  </time>
+              </span>
+              <span dir="auto" class="col-span-full row-start-2 line-clamp-3 min-w-0 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] group-open:line-clamp-none @min-[41rem]:col-span-1 @min-[41rem]:row-start-1 @min-[41rem]:col-start-2">{report.message}</span>
+              <span class="grid max-w-28 gap-0.5 text-right text-xs text-muted-foreground">
+                <span class={report.stale ? 'font-semibold text-warning-text' : 'font-medium'}>
+                  {report.stale ? 'Stale' : 'Fresh'}<span class="sr-only"> at last check</span>
                 </span>
-                <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
-              </summary>
-              <div class="space-y-4 px-3 pt-2 pb-4 @min-[41rem]:pl-14">
-                <dl class="grid min-w-0 grid-cols-1 gap-x-5 gap-y-3 text-xs [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-muted-foreground @min-[36rem]:grid-cols-2">
-                  <div><dt>Reported</dt><dd>{stamp(report.updated_at)}</dd></div>
-                  <div><dt>Revision</dt><dd>{report.revision}</dd></div>
-                  <div><dt>Client ID</dt><dd class="font-mono text-[11px] break-all">{report.client_id}</dd></div>
-                  <div><dt>Status ID</dt><dd class="font-mono text-[11px] break-all">{report.status_id}</dd></div>
-                </dl>
-                {#if onclear}
-                  <Button variant="ghost" size="sm" class="-ml-3 text-destructive" disabled={frozen} onclick={() => onclear?.(report)}>
-                    <Eraser aria-hidden="true" /> Clear status message<span class="sr-only"> from {report.client_name}</span>
-                  </Button>
-                {/if}
-              </div>
-            </details>
-          </li>
-        {/each}
-      </ul>
-    </div>
+                <time datetime={new Date(report.updated_at * 1000).toISOString()} title={stamp(report.updated_at)}>
+                  {report.updated_at > page.observed_at ? 'Clock mismatch' : relative(report.updated_at, page.observed_at * 1000)}
+                </time>
+              </span>
+              <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div class="space-y-4 px-3 pt-2 pb-4 @min-[41rem]:pl-14">
+              <dl class="grid min-w-0 grid-cols-1 gap-x-5 gap-y-3 text-xs [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-muted-foreground @min-[36rem]:grid-cols-2">
+                <div><dt>Reported</dt><dd>{stamp(report.updated_at)}</dd></div>
+                <div><dt>Revision</dt><dd>{report.revision}</dd></div>
+                <div><dt>Client ID</dt><dd class="font-mono text-[11px] break-all">{report.client_id}</dd></div>
+                <div><dt>Status ID</dt><dd class="font-mono text-[11px] break-all">{report.status_id}</dd></div>
+              </dl>
+              {#if onclear}
+                <Button variant="ghost" size="sm" class="-ml-3 text-destructive" disabled={frozen} onclick={() => onclear?.(report)}>
+                  <Eraser aria-hidden="true" /> Clear status message<span class="sr-only"> from {report.client_name}</span>
+                </Button>
+              {/if}
+            </div>
+          </details>
+        </li>
+      {/each}
+    </ul>
   {:else}
     <Empty art="search" title={paged ? 'No matches on this page' : 'No matching reports'}>
       <Button size="sm" variant="outline" onclick={reset}>Clear filters</Button>

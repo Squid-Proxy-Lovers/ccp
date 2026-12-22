@@ -3,15 +3,23 @@ import {fish} from './creatures/fish.js';
 import {coast} from './creatures/coast.js';
 import {reef} from './creatures/reef.js';
 import {deep} from './creatures/deep.js';
+import {rare} from './creatures/rare.js';
 
 // Draw each 12 × 12 creature once. # is solid ink, + is the lighter shade.
 // Each path is reused across the workspace list, picker and detail views.
-function sprite(name, rows) {
-  const path = pixel => rows.map((row, y) =>
+function pixels(rows, pixel) {
+  return rows.map((row, y) =>
     [...row].map((cell, x) => cell === pixel ? `M${x} ${y}h1v1h-1z` : '').join(''),
   ).join('');
-  return {name, path: path('#'), shade: path('+')};
 }
+
+function sprite(name, rows) {
+  return {name, path: pixels(rows, '#'), shade: pixels(rows, '+')};
+}
+
+export const rareAvatars = rare.map(({name, rows, ...ink}) => ({
+  ...sprite(name, rows), ...ink, glint: pixels(rows, '*'),
+}));
 
 const creatures = [
   sprite('starfish', [
@@ -213,5 +221,10 @@ export function workspaceAvatar(id) {
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
   hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35);
   const code = (hash ^ (hash >>> 16)) >>> 0;
+  // Use 13 independent high bits so the original 64 × 16 mapping stays
+  // unchanged outside the rare slots. Renaming never rerolls the glyph.
+  const slot = code >>> 19;
+  const special = rareAvatars.find(art => slot < art.below);
+  if (special) return special;
   return {...creatures[code % creatures.length], color: colors[(code >>> 9) % colors.length]};
 }

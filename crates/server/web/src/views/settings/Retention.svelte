@@ -66,7 +66,7 @@
       {:else if !policy}
         The current retention policy is unavailable.
       {:else if policy.retention_seconds === null}
-        Keep archived entries until an owner or admin deletes them manually.
+        Keep entries until an owner or admin deletes them.
       {:else}
         Permanently delete archived entries and their history after <strong>{duration(policy.retention_seconds)}</strong>.
         {#if workspace.archived}<strong>Cleanup is paused.</strong>{/if}
@@ -76,17 +76,32 @@
       {#if !ctl.loading && policy}
         <div class="@max-[39rem]:order-last @max-[39rem]:ml-auto">
           <Popover label="Retention policy details"
-            class="max-h-[60dvh] w-72 max-w-[calc(100vw-5rem)] overflow-y-auto"
+            class="max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
             triggerClass="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent">
             {#snippet trigger()}<Info class="size-4" aria-hidden="true" />{/snippet}
             {#snippet children()}
-              <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
-                <h3 class="font-semibold">Policy revision {policy.revision}</h3>
-                <p>{policy.changed_at === null ? 'Default manual policy' : `Changed ${stamp(policy.changed_at)}`}</p>
-                <p>Timed cleanup removes entry content and revision history. Audit records and operation receipts remain. Backups follow a separate policy.</p>
-                <p>Revoking an admin key <strong>doesn’t stop cleanup</strong>. Archiving the workspace pauses its timers.</p>
+              <div class="space-y-3 text-sm leading-5 text-muted-foreground [&_strong]:font-semibold [&_strong]:text-popover-foreground">
+                <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <h3 class="font-semibold text-popover-foreground">Timed cleanup</h3>
+                  <span class="text-xs">
+                    {#if policy.retention_seconds === null}
+                      {policy.changed_at === null ? 'Off by default' : 'Off'}
+                    {:else}
+                      {workspace.archived ? 'Paused' : `After ${duration(policy.retention_seconds)}`}
+                    {/if}
+                  </span>
+                </div>
+                <p><strong>Permanently deletes</strong> archived entries and their revision history.</p>
+                <p><strong>Keeps</strong> audit records and operation receipts. Backups have their own policy.</p>
+                <p><strong>Pauses</strong> when you archive the workspace. Revoking an admin key doesn’t stop cleanup.</p>
                 {#if policy.retention_seconds !== null}
-                  <p>To change the duration, disable cleanup first. Re-enabling starts a <strong>full new period</strong> for all archived entries.</p>
+                  <p>To change the duration, disable cleanup first. Turning it back on <strong>resets the timer</strong> for every archived entry.</p>
+                {/if}
+                {#if policy.changed_at !== null}
+                  <p class="flex flex-wrap justify-between gap-x-3 text-xs">
+                    <span>Revision {policy.revision}</span>
+                    <span>{stamp(policy.changed_at)}</span>
+                  </p>
                 {/if}
               </div>
             {/snippet}

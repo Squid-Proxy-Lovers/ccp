@@ -2,7 +2,7 @@
   // Owner/admin invitation inventory plus the three ways to admit a client:
   // the single initial group, an individual invitation, or targeted readmission.
   import {onDestroy, onMount, tick} from 'svelte';
-  import {Ban, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, UserRoundPlus, UsersRound, X} from '@lucide/svelte';
+  import {ArrowLeft, Ban, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Plus, RefreshCw, UserRoundPlus, UsersRound} from '@lucide/svelte';
   import ClientMark from '../../components/ClientMark.svelte';
   import PixelArt from '../../components/PixelArt.svelte';
   import Alert from '../../lib/ui/Alert.svelte';
@@ -81,7 +81,13 @@
     void app.run(async () => {
       if (!app.mayLeave()) return;
       if (!await confirmAction({title: 'Revoke invitation?', confirm: 'Revoke invitation', destructive: true,
-        body: `Revoke invitation ${id} in ${workspace.name}? Existing client grants and content are preserved. Revoking an initial-group invitation also closes its initial window.`})) return;
+        body: item.kind === 'initial_group' && !item.status.initial_closed
+          ? 'This permanently closes group enrollment. Existing clients keep their access and content.'
+          : 'This link stops working. Existing access and content stay intact.',
+        details: [
+          {label: 'Workspace', value: workspace.name},
+          {label: kindLabel(item) + ' invitation ID', value: id, identifier: true},
+        ]})) return;
       await changeAdmission(app, onoutcome, workspace, 'revoke', {workspace_id: workspace.id, invitation_id: id});
     }, `revoke-invitation:${id}`);
   }
@@ -99,30 +105,35 @@
 </script>
 
 <div class="@container/inventory space-y-5 [overflow-wrap:anywhere]">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <div class="flex items-center gap-1.5">
-      <h2 id="invitations-title" tabindex="-1" class="scroll-mt-20 text-base font-semibold tracking-tight outline-none">Invitations</h2>
-      <Popover label="About invitations" align="start" class="max-h-[60dvh] w-72 max-w-[calc(100vw-4rem)] -translate-x-16 overflow-y-auto"
-        triggerClass="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
-        {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
-        {#snippet children()}
-          <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
-            <p>Copy new links <strong>when you create them</strong>. You can’t retrieve them here. Retrying the same enrollment doesn’t use another admission.</p>
-            <p>These records show the last check. They don’t confirm a specific request succeeded or guarantee a link still works.</p>
-            <p>An <strong>inactive issuer</strong> can reflect an archived workspace or lost permissions. Revocation is permanent.</p>
-            <p>To restore a revoked client’s access, find it in <strong>Clients</strong>. Only enabled clients from the current page appear here.</p>
-          </div>
-        {/snippet}
-      </Popover>
-      <Button variant="ghost" size="icon-sm" class="text-muted-foreground" aria-label="Read current invitations" title="Read current invitations"
-        busy={app.working('invitations-read')} onclick={() => turn(null, 'invitations-read')}><RefreshCw aria-hidden="true" /></Button>
-    </div>
-    <div class="flex flex-wrap items-center gap-2">
-      {#if form}
-        <Button size="sm" variant="ghost" disabled={app.busy} onclick={closeForm}>
-          <X aria-hidden="true" /> Close
-        </Button>
-      {:else}
+  {#if form}
+    <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" disabled={app.busy} onclick={closeForm}>
+      <ArrowLeft aria-hidden="true" /> Back to invitations
+    </Button>
+    {#if form === 'group' && enrollment?.can_open}
+      <InitialGroupForm {enrollment} onclose={closeForm} {onoutcome} />
+    {:else if form === 'individual'}
+      <InviteForm unused={!enrollment || enrollment.phase === 'unused'} onclose={closeForm} {onoutcome} />
+    {:else if form === 'readmit'}
+      <ReadmitCard {grants} {onoutcome} />
+    {/if}
+  {:else}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-1.5">
+        <h2 id="invitations-title" tabindex="-1" class="scroll-mt-20 text-base font-semibold tracking-tight outline-none">Invitations</h2>
+        <Popover label="About invitations" align="start" class="max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] -translate-x-20 overflow-y-auto"
+          triggerClass="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
+          {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
+          {#snippet children()}
+            <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
+              <p>Copy each link <strong>when you create it</strong>. You can’t retrieve it later.</p>
+              <p><strong>Last check</strong> shows the last known state. The link may have changed since then.</p>
+              <p>An <strong>inactive issuer</strong> may have lost access, or the workspace may be archived.</p>
+              <p>Retrying the same enrollment doesn’t use another admission. Revoking a link is permanent.</p>
+            </div>
+          {/snippet}
+        </Popover>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
         {#if canReadmit}
           <Button id="invite-readmit" size="sm" variant="ghost" onclick={() => (readmitting = true)}>
             <UserRoundPlus aria-hidden="true" /> Readmit client
@@ -138,117 +149,112 @@
             <Plus aria-hidden="true" /> {inviteDraft.touched ? 'Resume invitation' : 'Invite client'}
           </Button>
         {/if}
-      {/if}
-    </div>
-  </div>
-
-  {#if form === 'group' && enrollment?.can_open}
-    <InitialGroupForm {enrollment} onclose={closeForm} {onoutcome} />
-  {:else if form === 'individual'}
-    <InviteForm unused={!enrollment || enrollment.phase === 'unused'} onclose={closeForm} {onoutcome} />
-  {:else if form === 'readmit'}
-    <ReadmitCard {grants} {onoutcome} />
-  {:else if workspace.archived}
-    <p class="text-sm text-muted-foreground">This workspace is <strong class="font-semibold text-foreground">archived</strong>. You can still revoke invitations.</p>
-  {:else if initialOpen}
-    <p class="text-sm text-muted-foreground">Close the initial group in <strong class="font-semibold text-foreground">Enrollment</strong> before inviting individual clients.</p>
-  {/if}
-
-  {#if error}
-    <Alert tone="destructive" title="Couldn’t load invitations" live>
-      <p>{error}</p>
-      {#if page}<p>Showing the previous list.</p>{/if}
-      <Button class="mt-2" variant="outline" size="sm" busy={app.working('invitations-retry')} onclick={() => turn(after, 'invitations-retry')}>
-        <RefreshCw aria-hidden="true" /> Try again
-      </Button>
-    </Alert>
-  {/if}
-  {#if !page && !error}
-    <Delayed>
-      <div role="status" class="space-y-4">
-        <span class="sr-only">Loading invitations</span>
-        {#each [0, 1, 2] as index (index)}
-          <div class="flex items-center gap-3 px-3 py-2">
-            <Skeleton class="size-8 shrink-0" /><Skeleton class="h-3 w-1/3" /><Skeleton class="ml-auto h-3 w-16" />
-          </div>
-        {/each}
       </div>
-    </Delayed>
-  {:else if page && !page.invitations.length}
-    {#if !form && !error}
-      <Empty art="letter" title={after ? 'No invitations on this page' : 'No invitations yet'} />
+    </div>
+
+    {#if workspace.archived}
+      <p class="text-sm text-muted-foreground">This workspace is <strong class="font-semibold text-foreground">archived</strong>. You can still revoke invitations.</p>
+    {:else if initialOpen}
+      <p class="text-sm text-muted-foreground">Close the initial group in <strong class="font-semibold text-foreground">Enrollment</strong> before inviting individual clients.</p>
     {/if}
-  {:else if page}
-    <div class="space-y-1">
-      <div aria-hidden="true" class={[columns, 'hidden py-2 text-xs font-medium text-muted-foreground @min-[44rem]:grid']}>
-        <span>Invitation</span><span>Access requested</span><span>Uses</span><span>Expires</span><span>Last check</span>
-      </div>
-      <ul aria-label="Invitations" class="grid grid-cols-1 gap-1">
-        {#each page.invitations as item (item.status.invitation_id)}
-          {@const status = item.status}
-          {@const target = status.target_client_id}
-          {@const name = target && grants.find(g => g.client_id === target)?.client_name}
-          {@const label = stateLabel(item)}
-          <li class="min-w-0">
-            <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
-              <summary class={[columns, 'grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-y-2 rounded-xl py-3 outline-none hover:bg-muted/60 group-open:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden']}>
-                <span class="flex min-w-0 items-center gap-3">
-                  {#if target}
-                    <ClientMark id={target} />
-                  {:else}
-                    <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
-                      {#if item.kind === 'initial_group'}<UsersRound class="size-4" aria-hidden="true" />
-                      {:else}<PixelArt icon="letter" class="size-4" />{/if}
+
+    {#if error}
+      <Alert tone="destructive" title="Couldn’t load invitations" live>
+        <p>{error}</p>
+        {#if page}<p>Showing the previous list.</p>{/if}
+        <Button class="mt-2" variant="outline" size="sm" busy={app.working('invitations-retry')} onclick={() => turn(after, 'invitations-retry')}>
+          <RefreshCw aria-hidden="true" /> Try again
+        </Button>
+      </Alert>
+    {/if}
+    {#if !page && !error}
+      <Delayed>
+        <div role="status" class="space-y-4">
+          <span class="sr-only">Loading invitations</span>
+          {#each [0, 1, 2] as index (index)}
+            <div class="flex items-center gap-3 px-3 py-2">
+              <Skeleton class="size-8 shrink-0" /><Skeleton class="h-3 w-1/3" /><Skeleton class="ml-auto h-3 w-16" />
+            </div>
+          {/each}
+        </div>
+      </Delayed>
+    {:else if page && !page.invitations.length}
+      {#if !form && !error}
+        <Empty art="letter" title={after ? 'No invitations on this page' : 'No invitations yet'} />
+      {/if}
+    {:else if page}
+      <div class="space-y-1">
+        <div aria-hidden="true" class={[columns, 'hidden py-2 text-xs font-medium text-muted-foreground @min-[44rem]:grid']}>
+          <span>Invitation</span><span>Access requested</span><span>Uses</span><span>Expires</span><span>Last check</span>
+        </div>
+        <ul aria-label="Invitations" class="grid grid-cols-1 gap-1">
+          {#each page.invitations as item (item.status.invitation_id)}
+            {@const status = item.status}
+            {@const target = status.target_client_id}
+            {@const name = target && grants.find(g => g.client_id === target)?.client_name}
+            {@const label = stateLabel(item)}
+            <li class="min-w-0">
+              <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
+                <summary class={[columns, 'grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-y-2 rounded-xl py-3 outline-none hover:bg-muted/60 group-open:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden']}>
+                  <span class="flex min-w-0 items-center gap-3">
+                    {#if target}
+                      <ClientMark id={target} />
+                    {:else}
+                      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+                        {#if item.kind === 'initial_group'}<UsersRound class="size-4" aria-hidden="true" />
+                        {:else}<PixelArt icon="letter" class="size-4" />{/if}
+                      </span>
+                    {/if}
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold">{kindLabel(item)}</span>
+                      <span class="block truncate font-mono text-[11px] text-muted-foreground" title={status.invitation_id}>…{status.invitation_id.slice(-8)}</span>
                     </span>
-                  {/if}
-                  <span class="min-w-0">
-                    <span class="block text-sm font-semibold">{kindLabel(item)}</span>
-                    <span class="block truncate font-mono text-[11px] text-muted-foreground" title={status.invitation_id}>…{status.invitation_id.slice(-8)}</span>
                   </span>
-                </span>
-                <span class="hidden text-sm @min-[44rem]:block">{roleLabel(item.role)}</span>
-                <span class="hidden text-sm tabular @min-[44rem]:block">{@render uses(item)}</span>
-                <span class="hidden text-sm @min-[44rem]:block">{status.expires_at === null ? 'No expiry' : stamp(status.expires_at)}</span>
-                <Badge tone={status.revoked ? 'destructive' : status.expired || !status.issuer_authorized ? 'warning' : 'neutral'}>{label}</Badge>
-                <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
-                <span class="col-span-full flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground @min-[44rem]:hidden">
-                  <span><span class="sr-only">Access requested </span>{roleLabel(item.role)}</span>
-                  <span>{status.expires_at === null ? 'No expiry' : 'Deadline ' + stamp(status.expires_at)}</span>
-                </span>
-              </summary>
-              <div class="space-y-3 px-3 pt-2 pb-4 @min-[44rem]:pl-14">
-                <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-xs @min-[38rem]:grid-cols-2 [&_dt]:mb-1 [&_dt]:text-muted-foreground">
-                  <div><dt>Invitation ID</dt><dd class="font-mono text-[11px] break-all">{status.invitation_id}</dd></div>
-                  {#if target}<div><dt>Target client</dt><dd>{#if name}<bdi>{name}</bdi>{/if}<code class="block text-[11px] break-all">{target}</code></dd></div>{/if}
-                  <div class="@min-[44rem]:hidden"><dt>Uses</dt><dd>{@render uses(item)}</dd></div>
-                  <div><dt>Issuer</dt><dd>{status.issuer_authorized ? 'Currently authorized' : 'Currently unauthorized'}</dd></div>
-                  <div><dt>Revocation</dt><dd>{status.revoked ? 'Revoked' : 'Not revoked'}</dd></div>
-                  <div><dt>Expiry</dt><dd>{status.expired ? 'Expired' : 'Expiry not observed'}</dd></div>
-                  {#if item.kind === 'initial_group'}
-                    <div><dt>Initial enrollment</dt><dd>{status.initial_closed ? 'Closed' : 'Closure not observed'}</dd></div>
+                  <span class="hidden text-sm @min-[44rem]:block">{roleLabel(item.role)}</span>
+                  <span class="hidden text-sm tabular @min-[44rem]:block">{@render uses(item)}</span>
+                  <span class="hidden text-sm @min-[44rem]:block">{status.expires_at === null ? 'No expiry' : stamp(status.expires_at)}</span>
+                  <Badge tone={status.revoked ? 'destructive' : status.expired || !status.issuer_authorized ? 'warning' : 'neutral'}>{label}</Badge>
+                  <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                  <span class="col-span-full flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground @min-[44rem]:hidden">
+                    <span><span class="sr-only">Access requested </span>{roleLabel(item.role)}</span>
+                    <span>{status.expires_at === null ? 'No expiry' : 'Deadline ' + stamp(status.expires_at)}</span>
+                  </span>
+                </summary>
+                <div class="space-y-3 px-3 pt-2 pb-4 @min-[44rem]:pl-14">
+                  <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-xs @min-[38rem]:grid-cols-2 [&_dt]:mb-1 [&_dt]:text-muted-foreground">
+                    <div><dt>Invitation ID</dt><dd class="font-mono text-[11px] break-all">{status.invitation_id}</dd></div>
+                    {#if target}<div><dt>Target client</dt><dd>{#if name}<bdi>{name}</bdi>{/if}<code class="block text-[11px] break-all">{target}</code></dd></div>{/if}
+                    <div class="@min-[44rem]:hidden"><dt>Uses</dt><dd>{@render uses(item)}</dd></div>
+                    <div><dt>Issuer</dt><dd>{status.issuer_authorized ? 'Currently authorized' : 'Currently unauthorized'}</dd></div>
+                    <div><dt>Revocation</dt><dd>{status.revoked ? 'Revoked' : 'Not revoked'}</dd></div>
+                    <div><dt>Expiry</dt><dd>{status.expired ? 'Expired' : 'Expiry not observed'}</dd></div>
+                    {#if item.kind === 'initial_group'}
+                      <div><dt>Initial enrollment</dt><dd>{status.initial_closed ? 'Closed' : 'Closure not observed'}</dd></div>
+                    {/if}
+                  </dl>
+                  {#if !status.revoked}
+                    <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-invitation:${status.invitation_id}`)}
+                      onclick={() => revoke(item)} aria-label={`Revoke invitation ${status.invitation_id}`}>
+                    {#if !app.working(`revoke-invitation:${status.invitation_id}`)}<Ban aria-hidden="true" />{/if}
+                    Revoke invitation
+                    </Button>
                   {/if}
-                </dl>
-                {#if !status.revoked}
-                  <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-invitation:${status.invitation_id}`)}
-                    onclick={() => revoke(item)} aria-label={`Revoke invitation ${status.invitation_id}`}>
-                    <Ban aria-hidden="true" /> Revoke invitation
-                  </Button>
-                {/if}
-              </div>
-            </details>
-          </li>
-        {/each}
-      </ul>
-    </div>
-  {/if}
-  {#if page && (page.next_cursor || after)}
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs text-muted-foreground">{page.invitations.length} {page.invitations.length === 1 ? 'invitation' : 'invitations'} on this page</span>
-      <div class="flex gap-1">
-        <Button size="sm" variant="ghost" aria-label="First invitations" disabled={!after} busy={app.working('invitations-first')} onclick={() => turn(null, 'invitations-first')}><ChevronLeft /> First</Button>
-        <Button size="sm" variant="ghost" aria-label="Next invitations" disabled={!page.next_cursor} busy={app.working('invitations-next')} onclick={() => turn(page?.next_cursor ?? null, 'invitations-next')}>Next <ChevronRight /></Button>
+                </div>
+              </details>
+            </li>
+          {/each}
+        </ul>
       </div>
-    </div>
+    {/if}
+    {#if page && (page.next_cursor || after)}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs text-muted-foreground">{page.invitations.length} {page.invitations.length === 1 ? 'invitation' : 'invitations'} on this page</span>
+        <div class="flex gap-1">
+          <Button size="sm" variant="ghost" aria-label="First invitations" disabled={!after} busy={app.working('invitations-first')} onclick={() => turn(null, 'invitations-first')}><ChevronLeft /> First</Button>
+          <Button size="sm" variant="ghost" aria-label="Next invitations" disabled={!page.next_cursor} busy={app.working('invitations-next')} onclick={() => turn(page?.next_cursor ?? null, 'invitations-next')}>Next <ChevronRight /></Button>
+        </div>
+      </div>
+    {/if}
   {/if}
 </div>
 

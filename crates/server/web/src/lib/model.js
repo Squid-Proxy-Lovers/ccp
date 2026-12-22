@@ -254,7 +254,7 @@ export function canManageTeam(session, workspace) {
 export function keyExpiry(value, now = Date.now()) {
   if (!value) return null;
   const seconds = new Date(value).getTime() / 1000;
-  if (!Number.isSafeInteger(seconds) || seconds <= now / 1000) throw new Error('Choose a valid future expiry, or leave it empty for valid until revoked.');
+  if (!Number.isSafeInteger(seconds) || seconds <= now / 1000) throw new Error('Choose a future date and time or select No expiry.');
   return seconds;
 }
 

@@ -31,6 +31,7 @@ import {workspaceList} from '../crates/server/web/src/views/workspaceList.ts';
 import {filterGrants} from '../crates/server/web/src/views/access/grants.ts';
 import {freshnessWindow, reportList} from '../crates/server/web/src/views/reported/reports.ts';
 import {workspaceAvatar} from '../crates/server/web/src/components/workspaceAvatar.js';
+import './helpers/rareAvatars.mjs';
 import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';
 
 const activityDays = count => Array.from({length: count}, (_, i) => ({
@@ -45,22 +46,29 @@ test('workspace art is deterministic for the same ID across list order and name 
   const firstSet = original.filter(icon => originals.includes(icon.name));
   assert.equal(new Set(firstSet.map(icon => icon.path)).size, 12);
   assert.equal(new Set(firstSet.map(icon => icon.name)).size, 12);
-  assert.equal(new Set(original.map(icon => icon.path)).size, 64);
-  assert.equal(new Set(original.map(icon => icon.name)).size, 64);
-  assert.equal(new Set(original.map(icon => icon.color)).size, 16);
+  const ordinary = original.filter(icon => !icon.rarity);
+  assert.equal(new Set(ordinary.map(icon => icon.path)).size, 64);
+  assert.equal(new Set(ordinary.map(icon => icon.name)).size, 64);
+  assert.equal(new Set(ordinary.map(icon => icon.color)).size, 16);
+  assert.equal(new Set(original.map(icon => icon.path)).size, 66);
+  assert.equal(new Set(original.map(icon => icon.name)).size, 66);
+  assert.equal(new Set(original.map(icon => icon.color)).size, 18);
   for (const icon of original) {
     assert.match(icon.path, /^(M(?:\d|1[01]) (?:\d|1[01])h1v1h-1z)+$/);
-    assert.match(icon.color, /^text-\w+-700 dark:text-\w+-300$/);
+    if (icon.rarity) assert.match(icon.color, /^text-\[#[a-f0-9]{6}\] dark:text-\[#[a-f0-9]{6}\]$/);
+    else assert.match(icon.color, /^text-\w+-700 dark:text-\w+-300$/);
   }
 });
 
 test('the workspace icon pool reaches every creature and colour pairing', () => {
-  const pairs = new Set();
+  const pairs = new Set(), specials = new Set();
   for (let i = 100; i < 25100; i++) {
     const icon = workspaceAvatar('5a31cfe3-b9ed-47f3-951d-' + String(i).padStart(12, '0'));
-    pairs.add(icon.name + ':' + icon.color);
+    (icon.rarity ? specials : pairs).add(icon.name + ':' + icon.color);
   }
   assert.equal(pairs.size, 1024);
+  assert.equal(specials.size, 3);
+  assert.equal(new Set([...pairs, ...specials]).size, 1027);
 });
 
 test('Context breadcrumbs guard edits and pending writes before closing the detail pane', async () => {
@@ -494,6 +502,43 @@ test('optional expiry defaults to until revoked and refuses past, invalid or fra
   for (const value of ['invalid', '2026-10-19T12:00:00Z', '2026-10-20T12:00:00Z', '2026-10-21T12:00:00.001Z']) assert.throws(() => keyExpiry(value, now));
 });
 
+test('key expiry is explicit in both confirmations and clears both parts of a custom date', async () => {
+  for (const admin of [null, {id: 'admin', name: 'Admin'}]) {
+    const fields = {name: 'Laptop', principal: 'Jordan', mode: 'new_principal', expiry: 'never'};
+    const form = {get: key => fields[key] ?? '', set: (key, value) => { fields[key] = value; }};
+    const requests = [], prompts = [];
+    let running;
+    const app = {workspace: {id: 'w', name: 'Studio'}, run: fn => { running = fn(); }};
+    const view = await componentCallback('views/access/KeyForm.svelte', '  function chooseExpiry(', '\n  const frozen', {
+      admin, form, app, principalIdentity, keyExpiry, stamp: seconds => new Date(seconds * 1000).toISOString(),
+      onoutcome() {}, confirmAction: options => { prompts.push(options); return false; },
+      changeSecurity: (_, report, action, body, drop, confirm) => { requests.push({action, body}); return confirm(); },
+    }, '({chooseExpiry, submit});');
+    const submit = () => { view.submit({preventDefault() {}}); return running; };
+    const field = admin ? 'expires_at' : 'key_expires_at';
+    await submit();
+    assert.equal(requests[0].action, admin ? 'keys/issue' : 'team/appoint');
+    assert.equal(requests[0].body[field], null);
+    assert.equal(prompts[0].details.at(-1).value, 'No expiry');
+    view.chooseExpiry('custom');
+    fields.date = '2099-06-16';
+    await assert.rejects(submit(), /future date and time/);
+    assert.equal(requests.length, 1);
+    fields.time = '12:30';
+    await submit();
+    const date = new Date(2099, 5, 16, 12, 30);
+    assert.equal(requests[1].body[field], date.getTime() / 1000);
+    assert.equal(prompts[1].details.at(-1).value, date.toISOString());
+    view.chooseExpiry('never');
+    assert.equal(fields.date, '');
+    assert.equal(fields.time, '');
+    assert.equal(fields.mode, 'new_principal');
+    await submit();
+    assert.equal(requests[2].body[field], null);
+    assert.equal(prompts[2].details.at(-1).value, 'No expiry');
+  }
+});
+
 test('security action is frozen and one-shot without an invented operation ID or safe retry', () => {
   const s = session();
   for (const action of ['team/appoint', 'team/revoke', 'keys/issue', 'keys/revoke']) {
@@ -693,6 +738,43 @@ test('recovery metadata binds the exact client and scope without unsafe or dupli
   assert.equal(recoveryPage({invitations: [row], next_cursor: 'token'}, 'client', scope).invitations.length, 1);
   assert.throws(() => recoveryPage({invitations: [row, row], next_cursor: null}, 'client', scope));
   assert.throws(() => recoveryPage({invitations: [], next_cursor: 'missing'}, 'client', scope));
+});
+
+test('revocation identifies the invitation separately and only warns about closing an open group', async () => {
+  const workspace = {id: 'w', name: 'Studio'};
+  const prompts = [];
+  const app = {mayLeave: () => true, run: callback => callback()};
+  const revoke = await componentCallback('views/access/InvitationsTab.svelte', '  function revoke(item:', '\n  function stateLabel(',
+    {app, workspace, confirmAction: options => { prompts.push(options); return false; }}, 'revoke;');
+  for (const [kind, closed, target, label, warns] of [
+    ['individual', false, null, 'Individual', false],
+    ['individual', false, 'client', 'Readmission', false],
+    ['initial_group', false, null, 'Initial group', true],
+    ['initial_group', true, null, 'Initial group', false],
+  ]) {
+    const id = 'invitation-' + label;
+    revoke({kind, status: {initial_closed: closed, target_client_id: target, invitation_id: id}});
+    const prompt = prompts.shift();
+    assert.equal(prompt.destructive, true);
+    assert.equal(prompt.body.includes(id), false);
+    assert.equal(prompt.body.includes('closes group enrollment'), warns);
+    assert.equal(prompt.details[0].value, workspace.name);
+    assert.equal(prompt.details[1].value, id);
+    assert.equal(prompt.details[1].identifier, true);
+    assert.match(prompt.details[1].label, new RegExp(label));
+  }
+});
+
+test('readmission rechecks enrollment and only blocks an open group', async () => {
+  const notices = [];
+  const app = {notice: message => notices.push(message)};
+  const check = await componentCallback('views/access/actions.ts', 'async function readmissionWindow(', '\ntype ClientChange',
+    {readEnrollment: async (_app, workspaceId) => ({phase: workspaceId})}, 'readmissionWindow;');
+  assert.equal(await check(app, 'open'), null);
+  assert.equal((await check(app, 'unused')).phase, 'unused');
+  assert.equal((await check(app, 'closed')).phase, 'closed');
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /Close initial group enrollment/);
 });
 
 test('recovery and readmission are distinct explicit requests with archive and disable boundaries', () => {

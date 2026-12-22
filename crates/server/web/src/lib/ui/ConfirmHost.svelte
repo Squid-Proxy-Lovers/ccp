@@ -16,13 +16,13 @@
   }
 </script>
 <Dialog bind:open title={confirmState.current?.title ?? ''} onclose={() => { if (confirmState.current) settle(false); }}>
-  <p class="text-sm leading-relaxed text-muted-foreground">{confirmState.current?.body}</p>
+  <p class="text-sm leading-relaxed text-pretty text-muted-foreground">{confirmState.current?.body}</p>
   {#if confirmState.current?.details}
     <dl class="grid min-w-0 gap-3 text-sm">
       {#each confirmState.current.details as item (item.label)}
         <div>
           <dt class="text-xs text-muted-foreground">{item.label}</dt>
-          <dd class={item.identifier ? 'font-mono text-xs break-all' : 'font-semibold'}><bdi>{item.value}</bdi></dd>
+          <dd class={item.identifier ? 'font-mono text-[11px] leading-5 select-all sm:text-xs' : 'font-semibold'}><bdi>{item.value}</bdi></dd>
         </div>
       {/each}
     </dl>

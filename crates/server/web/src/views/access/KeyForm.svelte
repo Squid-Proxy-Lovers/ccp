@@ -10,6 +10,7 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {formFrozen} from '../../lib/identitySwitch.js';
   import {mountedView} from '../../lib/viewLifecycle.js';
+  import {stamp} from '../../lib/notify.svelte';
   import {keyExpiry, principalIdentity} from '../../lib/model.js';
   import {changeSecurity, FormDraft, type Admin, type Report} from './actions';
 
@@ -17,12 +18,23 @@
   const {notice, confirmAction} = app;
 
   let {admin = null, onclose, onoutcome}: {admin?: Admin | null; onclose: () => void; onoutcome: Report} = $props();
-  const form = $derived(new FormDraft(admin ? `team-key:${app.workspace?.id}:${admin.id}` : `team-appoint:${app.workspace?.id}`, {mode: 'new_principal'}));
+  const form = $derived(new FormDraft(admin ? `team-key:${app.workspace?.id}:${admin.id}` : `team-appoint:${app.workspace?.id}`,
+    {mode: 'new_principal', expiry: 'never'}));
+  const expiryOptions = [{value: 'never', label: 'No expiry'}, {value: 'custom', label: 'Set date'}];
+  const picker = 'relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-3 [&::-webkit-calendar-picker-indicator]:cursor-pointer';
   const identities = [{value: 'new_principal', label: 'Create a new identity'}, {value: 'existing', label: 'Use an existing principal ID'}];
   const existing = $derived(form.get('mode') === 'existing');
   const paused = $derived(!admin && app.workspace?.archived);
   let first: HTMLInputElement | null = $state(null);
   onMount(() => first?.focus());
+
+  function chooseExpiry(value: string) {
+    form.set('expiry', value);
+    if (value === 'never') {
+      form.set('date', '');
+      form.set('time', '');
+    }
+  }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -31,7 +43,10 @@
       if (app.pending) throw new Error('Resolve the original security action first.');
       const workspace = app.workspace!;
       if (!admin && workspace.archived) throw new Error('Reactivate this workspace before appointing an administrator.');
-      const expiry = keyExpiry(submitted.get('expires'));
+      const expiry = submitted.get('expiry') === 'custom'
+        ? keyExpiry(`${submitted.get('date')}T${submitted.get('time')}`)
+        : null;
+      const expiryDetail = {label: 'Key expiry', value: expiry === null ? 'No expiry' : stamp(expiry)};
       let body: Record<string, unknown>;
       if (admin) body = {workspace_id: workspace.id, principal_id: admin.id, name: submitted.get('name'), expires_at: expiry};
       else {
@@ -41,10 +56,11 @@
         ? {title: 'Create an additional key?', confirm: 'Create key',
           body: 'Existing keys stay unchanged.', details: [
             {label: 'Administrator', value: admin.name}, {label: 'Workspace', value: workspace.name},
-            {label: 'Principal ID', value: admin.id, identifier: true},
+            {label: 'Principal ID', value: admin.id, identifier: true}, expiryDetail,
           ]}
         : {title: 'Appoint workspace administrator?', confirm: 'Appoint and create key',
-          body: `Appoint ${submitted.get('principal').trim()} and create their first key for ${workspace.name}? They will be able to admit clients and manage workspace data.`}));
+          body: `Appoint ${submitted.get('principal').trim()} and create their first key for ${workspace.name}? They will be able to admit clients and manage workspace data.`,
+          details: [expiryDetail]}));
     }, 'key-form-submit');
   }
 
@@ -91,11 +107,30 @@
             autocomplete="off" spellcheck={false} bind:value={() => form.get('principal'), value => form.set('principal', value)} />
         </Field>
       {/if}
-      <Field id="key-expires" label="Key expiry (optional)"
-        hint="Use local time. Leave blank for a key with no expiry.">
-        <Input id="key-expires" type="datetime-local" step="1" aria-describedby="key-expires-hint"
-          bind:value={() => form.get('expires'), value => form.set('expires', value)} />
-      </Field>
+      <fieldset class="min-w-0">
+        <legend class="mb-2 text-sm leading-none font-medium">Key expiry</legend>
+        <div class="inline-flex h-9 items-center rounded-lg bg-muted p-[3px]">
+          {#each expiryOptions as option (option.value)}
+            <label class="h-full">
+              <input type="radio" name="key-expiry" value={option.value} checked={form.get('expiry') === option.value}
+                class="peer sr-only" onchange={() => chooseExpiry(option.value)} />
+              <span class="flex h-full cursor-pointer items-center rounded-md px-3 text-sm font-medium text-muted-foreground peer-checked:bg-background peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring dark:peer-checked:bg-input/40">
+                {option.label}
+              </span>
+            </label>
+          {/each}
+        </div>
+        {#if form.get('expiry') === 'custom'}
+          <div class="mt-4 grid min-w-0 gap-4 @min-[24rem]:grid-cols-[3fr_2fr]">
+            <Field id="key-date" label="Expiry date" class="min-w-0">
+              <Input id="key-date" type="date" class={picker} required bind:value={() => form.get('date'), value => form.set('date', value)} />
+            </Field>
+            <Field id="key-time" label="Local time" class="min-w-0">
+              <Input id="key-time" type="time" class={picker} required bind:value={() => form.get('time'), value => form.set('time', value)} />
+            </Field>
+          </div>
+        {/if}
+      </fieldset>
       <div class="space-y-1 text-sm leading-relaxed text-muted-foreground [&_strong]:font-semibold [&_strong]:text-foreground">
         {#if paused}
           <p><strong>Reactivate the workspace</strong> to appoint administrators.</p>

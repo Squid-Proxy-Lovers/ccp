@@ -9,7 +9,7 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import ClientAccessForm from './ClientAccessForm.svelte';
-  import {readmissionBlocked, type Grant, type Report} from './actions';
+  import {readmissionWindow, type Grant, type Report} from './actions';
 
   const app = mountedView(panelApp);
 
@@ -17,6 +17,7 @@
   const candidates = $derived(grants.filter(grant => grant.revoked_at !== null && !grant.client_disabled));
   let choice = $state('');
   let target = $state.raw<Grant | null>(null);
+  let unused = $state(false);
   const focus = () => document.getElementById('readmit-client')?.focus();
   onMount(focus);
 
@@ -30,7 +31,9 @@
     void app.run(async () => {
       const grant = candidates.find(item => item.id === choice);
       if (!grant || !app.mayLeave()) return;
-      if (await readmissionBlocked(app, app.workspace!.id)) return;
+      const enrollment = await readmissionWindow(app, app.workspace!.id);
+      if (!enrollment) return;
+      unused = enrollment.phase === 'unused';
       target = grant;
     }, 'readmit-start');
   }
@@ -38,14 +41,11 @@
 
 {#if target}
   {#key target.id}
-    <ClientAccessForm client={target} action="readmit" onclose={back} {onoutcome} />
+    <ClientAccessForm client={target} action="readmit" {unused} onclose={back} onchangeclient={back} {onoutcome} />
   {/key}
 {:else}
   <section class="max-w-2xl space-y-4" aria-labelledby="readmit-title">
-    <div class="space-y-1">
-      <h3 id="readmit-title" class="font-semibold tracking-tight">Readmit a client</h3>
-      <p class="text-sm leading-relaxed text-muted-foreground">Readmission creates a <strong class="font-semibold text-foreground">new grant</strong> once all earlier grants here have been revoked.</p>
-    </div>
+    <h2 id="readmit-title" class="text-lg font-semibold tracking-tight">Readmit client</h2>
     {#if candidates.length}
       <div class="flex flex-wrap items-end gap-3">
         <Field id="readmit-client" label="Revoked client" class="min-w-0 flex-1 basis-64">

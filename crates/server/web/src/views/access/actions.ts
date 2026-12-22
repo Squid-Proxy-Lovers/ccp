@@ -271,11 +271,11 @@ export async function readRecovery(app: ViewApp, clientId: string, scope: Recove
 }
 
 /** Targeted readmission is refused while the initial group window is open. */
-export async function readmissionBlocked(app: ViewApp, workspaceId: string): Promise<boolean> {
+export async function readmissionWindow(app: ViewApp, workspaceId: string): Promise<Enrollment | null> {
   const window = await readEnrollment(app, workspaceId);
-  if (window.phase !== 'open') return false;
+  if (window.phase !== 'open') return window;
   app.notice('Close initial group enrollment before targeted readmission. Use the Enrollment tab to manage that window.', 'warning');
-  return true;
+  return null;
 }
 
 type ClientChange = {action: 'recover' | 'readmit'; expires_at: number; role?: string} | {action: 'revoke_recovery'; invitation_id: string};

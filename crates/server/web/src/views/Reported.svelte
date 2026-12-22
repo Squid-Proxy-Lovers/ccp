@@ -4,7 +4,7 @@
   // revision-bound, operation-ID intent. An unconfirmed clear is kept verbatim
   // and never retried automatically.
   import {onMount, tick} from 'svelte';
-  import {ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Clock3, Copy, LockKeyhole, RefreshCw} from '@lucide/svelte';
+  import {ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, Copy, LockKeyhole, RefreshCw} from '@lucide/svelte';
   import Alert from '../lib/ui/Alert.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
@@ -181,19 +181,19 @@
 </script>
 
 <div class="@container space-y-6 [overflow-wrap:anywhere]">
-  <div class="flex items-center justify-between gap-3">
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+  <div class="flex items-start gap-3">
+    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
       <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Reported work</h1>
-      {#if page && mode === 'list'}
-        <time class="flex items-center gap-1.5 text-xs text-muted-foreground" datetime={new Date(page.observed_at * 1000).toISOString()} title={stamp(page.observed_at)}>
-          <Clock3 class="size-3.5" aria-hidden="true" />
-          Checked {new Date(page.observed_at * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit', second: '2-digit'})}
-        </time>
-      {/if}
       {#if !canClear}
         <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <LockKeyhole class="size-3.5" aria-hidden="true" />{app.workspace?.archived ? 'Archived' : 'Read-only'}
         </span>
+      {/if}
+      {#if page && mode === 'list'}
+        <time class="tabular basis-full text-xs text-muted-foreground @min-[30rem]:ml-auto @min-[30rem]:basis-auto"
+          datetime={new Date(page.observed_at * 1000).toISOString()} title={stamp(page.observed_at)}>
+          Checked {new Date(page.observed_at * 1000).toLocaleTimeString()}
+        </time>
       {/if}
     </div>
     <Popover label="How reports work" class="max-h-[65dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"

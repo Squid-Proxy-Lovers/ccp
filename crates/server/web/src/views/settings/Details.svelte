@@ -24,7 +24,7 @@
     <span class="min-w-0 flex-1 space-y-0.5">
       <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <bdi class="text-lg font-semibold tracking-tight">{workspace.name}</bdi>
-        <Badge tone={workspace.archived ? 'warning' : 'success'}>{workspace.archived ? 'Archived' : 'Active'}</Badge>
+        {#if workspace.archived}<Badge tone="warning">Archived</Badge>{/if}
       </span>
       <span class="block text-sm text-muted-foreground">{scope.kind === 'instance' ? 'Instance admin' : `Workspace ${scope.role}`}</span>
     </span>
@@ -33,7 +33,7 @@
       <ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
     </span>
   </summary>
-  <dl class="grid min-w-0 grid-cols-1 gap-4 px-4 pb-4 text-sm @min-[39rem]:grid-cols-2 @min-[39rem]:px-5 @min-[39rem]:pb-5 [&_dt]:text-muted-foreground">
+  <dl class="grid min-w-0 grid-cols-1 gap-4 px-4 pb-4 text-sm @min-[39rem]:px-5 @min-[39rem]:pb-5 @min-[46rem]:grid-cols-[1fr_1fr_auto] [&_dt]:text-muted-foreground">
     <div class="min-w-0">
       <dt>Workspace ID</dt>
       <dd class="flex items-center gap-1">
@@ -57,6 +57,10 @@
           Not appointed
         {/if}
       </dd>
+    </div>
+    <div>
+      <dt>Status</dt>
+      <dd class="flex min-h-8 items-center">{workspace.archived ? 'Archived' : 'Active'}</dd>
     </div>
   </dl>
 </details>

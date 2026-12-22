@@ -502,6 +502,41 @@ test('[source] the client shortcut only offers individual invitations in the rig
   assert.match(clients, /!grant\.client_disabled && scopeKind === 'instance'/);
 });
 
+test('[source] access forms keep unrelated lists out of the editing flow', async () => {
+  const client = await read('views/access/ClientAccess.svelte');
+  const invitations = await read('views/access/InvitationsTab.svelte');
+  const form = await read('views/access/ClientAccessForm.svelte');
+  const editor = slice(client, '{#if editor && !client.client_disabled}', '{:else}');
+  assert.match(editor, /onclick=\{closeEditor\}/);
+  assert.match(editor, /<ClientAccessForm/);
+  assert.doesNotMatch(editor, /@render (history|clientDetails)\(/);
+  const composer = slice(invitations, '  {#if form}\n', '  {:else}\n');
+  assert.match(composer, /onclick=\{closeForm\}/);
+  assert.match(composer, /<ReadmitCard/);
+  assert.doesNotMatch(composer, /<ul|<Popover/);
+  assert.match(invitations, /reloadView\(app, \(\) => read\(after\)\)/);
+  assert.match(form, /\{#if unused\}[\s\S]*permanently closes group enrollment/);
+  assert.match(form, /min="1" max="168" step="1" required/);
+});
+
+test('[source] enrollment limits progress segments and respects archived and read-only workspaces', async () => {
+  const group = await read('views/access/EnrollmentTab.svelte');
+  assert.match(group, /invitation\.max_uses !== null[\s\S]*invitation\.max_uses <= 24[\s\S]*Array\(invitation\.max_uses\)/);
+  assert.match(group, /individualOnly && !current\.workspace_archived && app\.writable\(\)[\s\S]*onclick=\{oninvite\}/);
+  assert.match(await read('views/Access.svelte'), /<EnrollmentTab [^>]*oninvite=\{invite\}/);
+});
+
+test('[source] settings flag archives up front and keep default policy metadata quiet', async () => {
+  const details = await read('views/settings/Details.svelte');
+  const summary = slice(details, '<summary', '</summary>');
+  assert.match(summary, /workspace\.archived[\s\S]*>Archived<\/Badge>/);
+  assert.doesNotMatch(summary, /Active/);
+  assert.match(details, /<dt>Status<\/dt>[\s\S]*workspace\.archived \? 'Archived' : 'Active'/);
+  assert.doesNotMatch(await read('lib/ui/Badge.svelte'), /bg-success/);
+  const retention = await read('views/settings/Retention.svelte');
+  assert.match(retention, /\{#if policy\.changed_at !== null\}[\s\S]*Revision \{policy\.revision\}/);
+});
+
 test('[source] settings keep deletion preparation separate from confirmation and only retry retention', async () => {
   const danger = await read('views/settings/DangerZone.svelte');
   const pending = await read('views/settings/PendingRequest.svelte');

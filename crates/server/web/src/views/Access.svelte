@@ -136,7 +136,7 @@
         {:else if section === 'invitations'}
           <InvitationsTab {enrollment} grants={grants?.grants ?? []} bind:configuring bind:composing onoutcome={report} />
         {:else if section === 'enrollment'}
-          <EnrollmentTab {enrollment} error={enrollmentError} onread={readWindow}
+          <EnrollmentTab {enrollment} error={enrollmentError} onread={readWindow} oninvite={invite}
             onconfigure={() => { configuring = true; chosen = 'invitations'; }} onoutcome={report} />
         {:else}
           <TeamTab onoutcome={report} />

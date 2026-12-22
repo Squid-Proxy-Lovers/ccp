@@ -2,7 +2,7 @@
   // One client's recovery history in the key's explicit scope (instance-wide or
   // this workspace), with recovery issuance, revocation and targeted readmission.
   import {onMount, tick} from 'svelte';
-  import {ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, Mail, UserPlus, X} from '@lucide/svelte';
+  import {ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, Mail, UserPlus} from '@lucide/svelte';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -17,7 +17,7 @@
   import {stamp} from '../../lib/notify.svelte';
   import {canManageInvitations, clientRecoveryScope} from '../../lib/model.js';
   import ClientAccessForm from './ClientAccessForm.svelte';
-  import {changeClientAccess, readRecovery, readmissionBlocked, FormDraft, type Grant, type RecoveryItem, type RecoveryScope, type Report} from './actions';
+  import {changeClientAccess, readRecovery, readmissionWindow, FormDraft, type Grant, type RecoveryItem, type RecoveryScope, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {confirmAction} = app;
@@ -31,6 +31,7 @@
   let error = $state('');
   let editor = $state<'recover' | 'readmit' | null>(null);
 
+  let unused = $state(false);
   const recoverDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:recover`));
   const readmitDraft = $derived(new FormDraft(`client-access:${workspace.id}:${client.client_id}:readmit`));
   async function closeEditor() {
@@ -66,7 +67,12 @@
       if (!app.mayLeave()) return;
       await changeClientAccess(app, onoutcome, workspace, client, {action: 'revoke_recovery', invitation_id: item.invitation_id}, () => confirmAction({
         title: 'Revoke recovery invitation?', confirm: 'Revoke invitation', destructive: true,
-        body: `Revoke recovery invitation ${item.invitation_id} for client ${client.client_id}? This blocks redemption and receipt retrieval. It does not revoke an already-issued credential or membership.`,
+        body: 'The client can no longer redeem this invitation or retrieve its receipt. Credentials and access already issued stay valid.',
+        details: [
+          {label: 'Client', value: client.client_name},
+          {label: 'Client ID', value: client.client_id, identifier: true},
+          {label: 'Invitation ID', value: item.invitation_id, identifier: true},
+        ],
       }));
     }, `revoke-recovery:${item.invitation_id}`);
   }
@@ -74,13 +80,31 @@
   function edit(action: 'recover' | 'readmit') {
     void app.run(async () => {
       if (!app.mayLeave()) return;
-      if (action === 'readmit' && await readmissionBlocked(app, workspace.id)) return;
+      if (action === 'readmit') {
+        const enrollment = await readmissionWindow(app, workspace.id);
+        if (!enrollment) return;
+        unused = enrollment.phase === 'unused';
+      }
       editor = action;
     }, `client-edit:${action}`);
   }
 </script>
 
-<div class="space-y-6">
+{#if editor && !client.client_disabled}
+  <div class="space-y-5">
+    <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" onclick={closeEditor} disabled={app.busy}>
+      <ArrowLeft aria-hidden="true" /> Back to client
+    </Button>
+    <ClientAccessForm {client} action={editor} {unused} onclose={closeEditor} {onoutcome} />
+  </div>
+{:else}
+  <div class="space-y-6">
+    {@render clientDetails()}
+    {@render history()}
+  </div>
+{/if}
+
+{#snippet clientDetails()}
   <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" busy={app.working('client-back')} onclick={leave}>
     <ArrowLeft aria-hidden="true" /> Back to clients
   </Button>
@@ -97,9 +121,7 @@
         </div>
       </div>
     </div>
-    {#if editor}
-      <Button variant="ghost" size="sm" onclick={closeEditor} disabled={app.busy}><X aria-hidden="true" /> Close</Button>
-    {:else if !client.client_disabled}
+    {#if !client.client_disabled}
       {#if scope.kind === 'instance' || client.revoked_at === null}
         <Button id="recovery-open" size="sm" busy={app.working('client-edit:recover')} onclick={() => edit('recover')}>
           <KeyRound aria-hidden="true" /> {recoverDraft.touched ? 'Resume recovery' : 'Recover credentials'}
@@ -122,14 +144,15 @@
   </details>
   {#if client.client_disabled}
     <p class="text-sm">This client is disabled in <strong class="font-semibold">every workspace</strong>. You can still revoke recovery invitations.</p>
-  {:else if editor}
-    <ClientAccessForm {client} action={editor} onclose={closeEditor} {onoutcome} />
   {:else if scope.kind === 'workspace' && client.revoked_at !== null}
     <p class="text-sm text-muted-foreground">Recovery can’t restore a revoked grant. {workspace.archived ? 'Reactivate the workspace before issuing a new grant.' : 'Readmit the client to issue a new grant.'}</p>
   {:else if workspace.archived && scope.kind === 'workspace'}
     <p class="text-sm text-muted-foreground">Archived workspaces allow recovery of existing read access.</p>
   {/if}
 
+{/snippet}
+
+{#snippet history()}
   <section aria-labelledby="recovery-title" class="space-y-3">
     <div class="flex items-center justify-between gap-2">
       <h3 id="recovery-title" tabindex="-1" class="scroll-mt-20 font-semibold tracking-tight outline-none">Recovery invitations</h3>
@@ -197,4 +220,4 @@
       </div>
     {/if}
   </section>
-</div>
+{/snippet}
