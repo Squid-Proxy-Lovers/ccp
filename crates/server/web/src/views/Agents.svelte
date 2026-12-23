@@ -149,7 +149,7 @@
             <div class="grid grid-cols-2 items-center gap-3 lg:grid-cols-[1.2fr_1fr_2fr_1.3fr_1fr_7rem]">
               <div class="flex min-w-0 items-center gap-2 font-medium"><Bot class="size-4 shrink-0 text-muted-foreground"/><bdi class="break-all">{row.name}</bdi></div>
               <div class="flex items-center gap-2"><span class={'size-2 rounded-full ' + colors[row.state]}></span>{labels[row.state]}</div>
-              <div class="col-span-2 break-words [overflow-wrap:anywhere] lg:col-span-1">{row.task ?? (row.state === 'working' ? 'Processing a request' : '—')}</div>
+              <div class="col-span-2 break-words [overflow-wrap:anywhere] lg:col-span-1">{row.task ?? (row.state === 'working' ? 'Processing a request' : 'No reported task')}</div>
               <span class="text-xs text-muted-foreground"><span class="lg:hidden">Last seen · </span>{row.last_seen === null ? 'Never' : stamp(row.last_seen)}</span>
               <span class="flex items-center gap-2 tabular-nums"><Inbox class="size-4 text-muted-foreground"/>{row.pending}<span class="lg:hidden">pending</span></span>
               <Button size="sm" variant="outline" disabled={frozen || app.busy}
@@ -164,10 +164,10 @@
                 <dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg bg-muted/50 p-3 [overflow-wrap:anywhere]">
                   {#if groups?.length}<dt class="text-muted-foreground">Groups</dt><dd>{groups.join(', ')}</dd>{/if}
                   {#if cap}
-                    <dt class="text-muted-foreground">Model</dt><dd>{cap.model || '—'}</dd>
-                    <dt class="text-muted-foreground">Repository</dt><dd>{cap.repo || '—'}</dd>
-                    <dt class="text-muted-foreground">Skills</dt><dd>{cap.skills.join(', ') || '—'}</dd>
-                    <dt class="text-muted-foreground">Tools</dt><dd>{cap.tools.join(', ') || '—'}</dd>
+                    <dt class="text-muted-foreground">Model</dt><dd>{cap.model || 'Not reported'}</dd>
+                    <dt class="text-muted-foreground">Repository</dt><dd>{cap.repo || 'Not reported'}</dd>
+                    <dt class="text-muted-foreground">Skills</dt><dd>{cap.skills.join(', ') || 'Not reported'}</dd>
+                    <dt class="text-muted-foreground">Tools</dt><dd>{cap.tools.join(', ') || 'Not reported'}</dd>
                   {/if}
                 </dl>
               </details>
