@@ -108,6 +108,9 @@ fn https(
     if matches!(input.path.as_str(), "/api/v1/enroll" | "/api/v1/recover") {
         return public_certificate(state, store, &input, now);
     }
+    if input.path == super::swarm_chat::PATH {
+        return super::swarm_chat::dispatch(state, store, &input, now);
+    }
     if input.path != "/api/v1/admin/workspaces"
         && !invitations::handles(&input.path)
         && !super::invitation_link::handles(&input.path)

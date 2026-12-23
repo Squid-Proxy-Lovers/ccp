@@ -209,3 +209,30 @@ async fn mtls_ignores_browser_authority(f: &Fixture, client: &Client, cookie: &s
         .send().await.unwrap();
     code(&json_reply(response, 403).await, "forbidden");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn swarm_chat_requires_browser_proof_and_workspace_scope_even_for_availability() {
+    const CHAT: &str = "/api/v1/admin/swarm-chat";
+    let f = Fixture::new().await;
+    let second = f.second();
+    let key = f.setup.owner_key.secret();
+    let (cookie, session) = login(&f, key, None).await;
+    let csrf = session["csrf_token"].as_str().unwrap();
+    let mut request = json!({"workspace_id": f.setup.workspace_id.to_string(), "model": "claude-opus-5-6", "turns":[]});
+    let response = f
+        .public_client()
+        .post(f.url(CHAT))
+        .bearer_auth(key)
+        .json(&request)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 403);
+    post(&f, &cookie, "wrong", CHAT, &request, 403).await;
+    let status = post(&f, &cookie, csrf, CHAT, &request, 200).await;
+    assert!(status["data"]["available"].is_boolean());
+    request["workspace_id"] = json!(second.workspace_id.to_string());
+    post(&f, &cookie, csrf, CHAT, &request, 403).await;
+    request["principal_id"] = json!("cannot-choose-another-login");
+    post(&f, &cookie, csrf, CHAT, &request, 400).await;
+}

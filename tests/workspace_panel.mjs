@@ -2804,3 +2804,24 @@ import './workspace_panel_wiring.mjs';
 import './helpers/accessLink.mjs';
 import './helpers/accessSettlement.mjs';
 import './helpers/retainedLink.mjs';
+
+import {revisionDiff} from '../crates/server/web/src/lib/revisionDiff.js';
+
+test('revision comparisons retain line numbers, newlines, blanks and repeated lines', () => {
+  assert.deepEqual(revisionDiff('same', 'same').rows, []);
+  assert.equal(revisionDiff('', 'new\n\n').added, 2);
+  assert.equal(revisionDiff('old', '').removed, 1);
+  assert.deepEqual(revisionDiff('a\nb\na\n', 'a\nc\na\n').rows.map(r => [r.sign, r.old, r.next]),
+    [[' ', 1, 1], ['-', 2, null], ['+', null, 2], [' ', 3, 3]]);
+  assert.equal(revisionDiff('a', 'a\n').removed, 1);
+  assert.equal(revisionDiff('a\r\n', 'a\n').added, 1);
+});
+
+test('large revision comparisons cap the table and rendered rows', () => {
+  const result = revisionDiff('old\n'.repeat(3000), 'new\n'.repeat(4000));
+  assert.equal(result.block, true);
+  assert.equal(result.added, 4000);
+  assert.equal(result.removed, 3000);
+  assert.equal(result.rows.length, 500);
+  assert.equal(result.omitted, 6500);
+});

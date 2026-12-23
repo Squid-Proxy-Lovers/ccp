@@ -50,3 +50,5 @@ export function suggest(text: string, directory: Directory, board: Board) {
     return {agent, matches, open, load};
   }).sort((a, b) => b.matches.length - a.matches.length || a.load - b.load || a.agent.name.localeCompare(b.agent.name))[0];
 }
+
+export type Recipient = {kind: 'direct'; name: string} | {kind: 'broadcast'; group?: Group};

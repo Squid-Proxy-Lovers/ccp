@@ -1,5 +1,6 @@
 <script lang="ts">
   // Recorded workspace revisions for one entry, 32 per page.
+  import RevisionDiff from './RevisionDiff.svelte';
   import {onMount} from 'svelte';
   import {RotateCcw} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -24,21 +25,33 @@
   let loading = $state(false);
   let opened = $state.raw<Record<number, Snapshot>>({});
 
+  let comparison = $state.raw<{before: Snapshot | null; after: Snapshot} | null>(null);
   const reader = new ReadTask(app);
   async function load(cursor: number | null, focus = true) {
     const data = await reader.run(readApp => readApp.read<HistoryPage>(contentPath('entries/history'),
       {workspace_id: app.workspace?.id, entry_id: entryId, after: cursor, limit: PAGE_SIZE}), {
       start: () => { loading = true; error = ''; },
-      receive: value => { page = value; if (cursor !== after) opened = {}; after = cursor; },
+      receive: value => { page = value; if (cursor !== after) { opened = {}; comparison = null; } after = cursor; },
       error: failure => { if (!app.locked) error = message(failure); }, finish: () => { loading = false; },
     });
     if (data && focus) void focusId(app, 'entry-history-title');
   }
   reloadView(app, () => load(after, false));
 
-  async function read(revision: number) {
+  async function fetchRevision(revision: number) {
+    if (opened[revision]) return opened[revision];
     const snapshot = await app.read<Snapshot>(contentPath('entries/get'), {workspace_id: app.workspace?.id, entry_id: entryId, revision: exactRevision(revision)});
+    if (snapshot.entry.id !== entryId || snapshot.revision.revision !== revision) throw new Error('Unexpected revision.');
+    return snapshot;
+  }
+  async function read(revision: number) {
+    const snapshot = await fetchRevision(revision);
     opened = {...opened, [revision]: snapshot};
+  }
+  async function compare(revision: number) {
+    if (comparison?.after.revision.revision === revision) { comparison = null; return; }
+    const [before, after] = await Promise.all([revision > 1 ? fetchRevision(revision - 1) : null, fetchRevision(revision)]);
+    comparison = {before, after};
   }
 
   onMount(() => { void load(null); });
@@ -65,11 +78,21 @@
                 <span class="text-sm font-medium tabular">Revision {revision.revision}</span>
                 <Badge tone="neutral">{revision.action}</Badge>
               </div>
-              <Button variant="ghost" size="sm" busy={app.working(`revision-${revision.revision}`)}
+              <div class="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" aria-expanded={comparison?.after.revision.revision === revision.revision}
+                  busy={app.working(`diff-${revision.revision}`)}
+                  onclick={() => app.run(() => compare(revision.revision), `diff-${revision.revision}`)}>
+                  {comparison?.after.revision.revision === revision.revision ? 'Hide diff' : '± Diff'}
+                </Button>
+                <Button variant="ghost" size="sm" busy={app.working(`revision-${revision.revision}`)}
                 onclick={() => app.run(() => read(revision.revision), `revision-${revision.revision}`)}>Read this revision</Button>
+              </div>
             </div>
             <p class="text-xs text-muted-foreground">{stamp(revision.recorded_at)} · <span class="break-all">{actorText(revision)}</span></p>
             {#if revision.agent}<p class="text-xs text-muted-foreground">Agent label (self-reported): {revision.agent}</p>{/if}
+            {#if comparison && comparison.after.revision.revision === revision.revision}
+              <RevisionDiff before={comparison.before} after={comparison.after} />
+            {/if}
             {#if opened[revision.revision]}
               {@const content = opened[revision.revision]!.content}
               <Field id={`revision-${revision.revision}-content`} label={`Revision ${revision.revision} content`}>

@@ -20,6 +20,7 @@ mod retention;
 mod retention_worker;
 mod session;
 mod setup;
+mod swarm_chat;
 mod up;
 pub use up::UpConfig;
 mod team;

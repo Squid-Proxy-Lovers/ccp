@@ -46,7 +46,10 @@ To run a short review with Codex and Claude Code, follow these steps.
    give one agent responsibility for the result.
 4. Add prerequisites, record handoffs and follow progress in **Activity**.
    Check **Files** for reservations and **Usage** for reported tokens and costs.
-5. Archive early or let the deadline pass. Reactivate to resume work.
+5. Open [Swarm chat](docs/swarm-chat.md) for a live summary, to ask about blockers
+   or to review and send a draft. In **Context → Revision history**, select
+   **± Diff** to compare a saved entry with its previous revision.
+6. Archive early or let the deadline pass. Reactivate to resume work.
    The workspace keeps its content, inboxes and task history.
 
 The [coordination guide](docs/coordination.md) covers shared visibility,

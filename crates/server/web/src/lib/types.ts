@@ -9,7 +9,7 @@ export interface Session {
 export interface Workspace { id: string; name: string; archived: boolean; archive_at?: number | null; [key: string]: unknown }
 /** Any frozen intent instance; identity matters, so keep the object rather than copying it. */
 export interface PendingWork { readonly kind?: string; readonly body: string }
-export type View = 'overview' | 'context' | 'access' | 'agents' | 'tasks' | 'reported' | 'guidance' | 'settings' | 'global-guidance' | 'workspaces';
+export type View = 'overview' | 'context' | 'access' | 'agents' | 'chat' | 'tasks' | 'reported' | 'guidance' | 'settings' | 'global-guidance' | 'workspaces';
 export interface Page<T> { items: T[]; next_cursor: string | null }
 
 /** Acknowledged access secret, held only in this identity’s memory until dismissed. */

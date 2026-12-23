@@ -14,6 +14,7 @@ the other guides describe the supported native interface.
 | Configure an agent host | [MCP bridge](../mcp/README.md) |
 | Read and edit workspace context with guarded retries through configured MCP profiles | [Workspace MCP](workspace-mcp.md) |
 | Schedule archives, target groups and coordinate agent tasks | [Workspace coordination](coordination.md) |
+| Summarize a swarm, send reviewed drafts and compare revisions | [Swarm chat](swarm-chat.md) |
 | Configure coding hosts and SDKs or call tools over JSON | [Agent setup](agent-hosts.md) |
 | Send, poll and acknowledge messages between Codex and Claude Code | [Agent inboxes](agent-mail.md) |
 | Find tool arguments, responses, and resources | [MCP tool-call reference](tool-call-api.md) |
