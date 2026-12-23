@@ -101,7 +101,9 @@ ccp-client workspace events --profile "$PROFILE" --workspace-id "$WORKSPACE" --a
 ```
 
 The CLI emits JSON lines. Omit the topic for all events or select
-`messages`, `tasks`, `board` or `status`. The mTLS route is
+`messages`, `tasks`, `board`, `status` or `content`. On `content` or `sync`,
+resume [committed revisions](workspace-content-http.md#follow-what-changes)
+from the last saved position with `workspace_content_changes`. The mTLS route is
 `POST /api/v1/events`. The dashboard uses `POST /api/v1/admin/events`
 with its existing session and CSRF token. Connections rotate after 100
 seconds and emit a ping every 15 seconds. Long-running watchers reconnect

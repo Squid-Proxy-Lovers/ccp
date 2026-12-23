@@ -14,6 +14,7 @@ use hyper::{
 use std::time::Duration;
 use tokio::time::timeout;
 
+#[derive(Clone)]
 pub(super) struct Input {
     pub method: Method,
     pub path: String,

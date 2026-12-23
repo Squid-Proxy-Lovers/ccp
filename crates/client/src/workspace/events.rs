@@ -12,6 +12,7 @@ pub(super) enum Topic {
     Tasks,
     Status,
     Board,
+    Content,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -64,7 +65,7 @@ pub(super) async fn listen(
                     let item: Notice = serde_json::from_slice(data)?;
                     if !matches!(
                         item.kind.as_str(),
-                        "sync" | "messages" | "tasks" | "status" | "board" | "ping"
+                        "sync" | "messages" | "tasks" | "status" | "board" | "content" | "ping"
                     ) {
                         bail!("unknown event")
                     }

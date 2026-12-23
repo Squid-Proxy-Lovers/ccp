@@ -4,11 +4,11 @@
 
 //! Explicit workspace content reads and durable entry intents over pinned mTLS.
 pub use protocol::workspace::content::{
-    ArchivedShelf, Book, BookPage, ContentActor, CreateBook, CreateShelf, EntryChange,
-    EntryContent, EntryMutation, EntryOperationOutcome, EntryOperationResolution, EntryPage,
-    EntryReceipt, EntryRevision, EntrySnapshot, EntrySummary, EntryTarget, History, HistoryPage,
-    NativeHistory, NativeRecord, NativeRow, NativeSource, NativeValue, NodeTarget, Page, Shelf,
-    ShelfPage, ShelfState,
+    ArchivedShelf, Book, BookPage, Change, ChangePage, Changes, ContentActor, CreateBook,
+    CreateShelf, EntryChange, EntryContent, EntryMutation, EntryOperationOutcome,
+    EntryOperationResolution, EntryPage, EntryReceipt, EntryRevision, EntrySnapshot, EntrySummary,
+    EntryTarget, History, HistoryPage, MAX_WAIT_SECONDS, NativeHistory, NativeRecord, NativeRow,
+    NativeSource, NativeValue, NodeTarget, Page, Shelf, ShelfPage, ShelfState,
 };
 
 use super::*;
@@ -118,6 +118,21 @@ impl WorkspaceProfile {
         }
         self.content_read("entries/history", request, |value: &History| {
             validate::history(value, request)
+        })
+        .await
+    }
+
+    /// Committed revisions in the order in which they were made. With `wait_seconds`
+    /// the server holds the request while there is nothing after `after`.
+    pub async fn content_changes(&mut self, request: &ChangePage) -> anyhow::Result<Changes> {
+        validate::ids(&[&request.workspace_id])?;
+        validate::page_input(None, request.limit)?;
+        validate::position(request.after.as_deref().unwrap_or("0"))?;
+        if request.wait_seconds.unwrap_or(0) > MAX_WAIT_SECONDS {
+            bail!("a request for changes can wait at most {MAX_WAIT_SECONDS} seconds");
+        }
+        self.content_read("changes", request, |value: &Changes| {
+            validate::changes(value, request)
         })
         .await
     }

@@ -10,6 +10,7 @@ from ccp_mcp_server.workspace_config import WorkspaceConfig
 from ccp_mcp_server.workspace_events import EventFeed
 from ccp_mcp_server.workspace_mail import Inbox
 from ccp_mcp_server.workspace_runtime import WorkspaceRuntime
+from workspace_mcp_content_smoke import populate
 from workspace_mcp_fixture import WorkspaceFixture
 
 
@@ -66,6 +67,13 @@ async def main():
             assert [msg["body"] for msg in messages] == ["first", "offline"]
             await a.request("task_create", title="test", assignee="beta", operation_id=str(uuid4()))
             await notice(tasks, "tasks")
+            await tasks.close()
+            content = EventFeed(a, "content")
+            stack.push_async_callback(content.close)
+            await notice(content, "sync")
+            await asyncio.to_thread(populate, f)
+            await notice(content, "content")
+            print("PASS content revision event")
             await notice(mail, "messages")
             print(
                 "PASS event authorization, status, recipient filtering, reconnect, queued mail and assignment"

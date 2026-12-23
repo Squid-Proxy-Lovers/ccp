@@ -171,6 +171,25 @@ pub(super) fn history(value: &History, request: &HistoryPage) -> anyhow::Result<
     Ok(())
 }
 
+pub(super) fn changes(value: &Changes, request: &ChangePage) -> anyhow::Result<()> {
+    check(value.items.len() <= usize::from(request.limit.unwrap_or(32)))?;
+    check(request.after.is_some() || value.items.is_empty())?;
+    let mut previous = 0;
+    for item in &value.items {
+        ids(&[&item.entry_id, &item.book_id])?;
+        node(&item.name, "", 0)?;
+        revision(&item.revision)?;
+        check(item.sequence > previous)?;
+        previous = item.sequence;
+    }
+    position(&value.next)
+}
+
+/// The server decides what a position looks like.
+pub(super) fn position(value: &str) -> anyhow::Result<()> {
+    check((1..=64).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_graphic()))
+}
+
 pub(super) fn shelf_state(value: &ShelfState, request: &NodeTarget) -> anyhow::Result<()> {
     ids(&[&value.shelf_id, &value.workspace_id])?;
     same(&value.workspace_id, &request.workspace_id)?;

@@ -68,7 +68,10 @@ free slot. A waiting connection holds no slot. Its 120-second deadline starts
 at admission. If no slot frees in time, or the server shuts down,
 the server closes the connection without a response. Clients with long round
 trips hold slots longer, so a server with many distant clients may need more
-slots. Shutdown waits for every slot, so database jobs still drain first.
+slots. [Content waits](workspace-content-http.md#follow-what-changes)
+and [live streams](coordination.md#live-updates) share a limit of half the pool.
+Each holds one slot. Shutdown waits for every slot, so database jobs
+still drain first.
 
 ### Docker
 
@@ -137,7 +140,7 @@ Legacy table rebuilds run with foreign keys temporarily disabled on the private
 initialization connection; normal runtime/access-store connections enforce them.
 
 This phase supports the stable native database line through schema 2 and its
-own schemas 5 through 30. Versions 3 and 4 are reserved for the historical HTTP holding
+own schemas 5 through 31. Versions 3 and 4 are reserved for the historical HTTP holding
 draft, including its different journal/checkpoint recovery behavior. Those
 databases are explicitly refused before migration; this phase does not provide
 an automatic conversion from that implementation. Keep their database, journal
@@ -317,6 +320,15 @@ retrieval/trust instructions must compare the DER CA digest against the separate
 trusted host output before using it as an anchor. No OS trust installation or
 browser-warning bypass is performed by the server.
 
+
+## Content changes (schema 31, unreleased)
+
+The [change feed](workspace-content-http.md#follow-what-changes) numbers
+new entry revisions per workspace. Existing content stays in place. Purging
+an entry removes its revision metadata while retaining the sequence and
+random mark needed to validate a saved position. Workspace deletion clears
+these positions too. Back up the complete data directory before upgrading.
+An older binary cannot open a schema 31 database.
 
 ## Agent coordination and scheduled archives (schemas 28–30, unreleased)
 

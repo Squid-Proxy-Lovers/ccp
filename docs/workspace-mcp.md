@@ -333,6 +333,7 @@ Even empty pages and history are labeled with the resolved workspace UUID.
 | `workspace_book` | `node_id`; book metadata and parent |
 | `workspace_entries` | `query: {book_id, archived?, after?, limit?}`; entry summaries |
 | `workspace_entry` | `query: {entry_id, revision?}`; exact current or historical snapshot |
+| `workspace_content_changes` | Optional `query` with `after`, `limit` (1–32) and `wait_seconds` (0–25). Omit `after` to get the current position. Resume with `data.next` or use `"0"` to read from the [start of the feed](workspace-content-http.md#follow-what-changes). |
 | `workspace_history` | `query: {entry_id, after?, limit?}`; revision metadata without bodies |
 | `workspace_native_history` | `query: {entry_id, after?, limit?}`; original typed source records and ordinal cursor |
 
@@ -567,7 +568,7 @@ local errors. A timed-out renewal may have committed on the server. Preserve
 the profile and let the client's exact retry recover it.
 The underlying target resolution also has its documented page bounds.
 
-The bridge exposes 50 tools across metadata and selections, guidance, content,
+The bridge exposes 51 tools across metadata and selections, guidance, content,
 entry outcomes, status, [agent inboxes](agent-mail.md) and
 [workspace coordination](coordination.md). It does not publish guidance or
 start a server.

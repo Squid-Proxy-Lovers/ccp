@@ -5,6 +5,7 @@
 //! Direct TLS-only workspace HTTP with current scoped admin keys, ephemeral
 //! browser sessions, and verified mTLS client identity. Native mode is separate.
 mod browser;
+mod changes;
 mod content;
 mod dispatch;
 mod events;
@@ -80,6 +81,7 @@ struct State {
     browser_sessions: browser::Sessions,
     setup: Option<crate::setup_code::SetupCode>,
     mtls_port: u16,
+    changes: changes::Signals,
 }
 
 #[derive(Clone, Copy)]
@@ -128,6 +130,7 @@ impl WorkspaceServer {
             browser_sessions,
             setup: None,
             mtls_port: mtls.local_addr()?.port(),
+            changes: changes::Signals::new(session::admission_slots()),
         });
         Ok(Self {
             https,
@@ -160,8 +163,7 @@ impl WorkspaceServer {
         shutdown: impl Future<Output = anyhow::Result<()>>,
     ) -> anyhow::Result<Report> {
         tokio::pin!(shutdown);
-        let slots =
-            session::parse_admission_slots(std::env::var("CCP_MAX_CONNECTIONS").ok().as_deref());
+        let slots = session::admission_slots();
         let budget = Arc::new(Semaphore::new(usize::from(slots)));
         let (stop, receiver) = watch::channel(false);
         let mut tasks = JoinSet::new();

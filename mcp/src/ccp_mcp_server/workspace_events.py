@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 
 
 class EventFeed:
-    def __init__(self, inbox: Inbox, topic: Literal["tasks", "messages", "status", "board"]):
+    def __init__(
+        self, inbox: Inbox, topic: Literal["tasks", "messages", "status", "board", "content"]
+    ):
         self.inbox = inbox
         self.topic = topic
         self.child: asyncio.subprocess.Process | None = None

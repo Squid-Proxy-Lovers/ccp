@@ -100,6 +100,24 @@ def populate(fixture):
     return {"shelf": shelf["id"], "book": book["id"], "entry": entry["entry_id"]}
 
 
+async def follow_changes(client, scope):
+    args = {"profile": "office", "scope": scope}
+    tool = "workspace_content_changes"
+    current = (await call(client, tool, **args))["data"]
+    assert not current["items"]
+    first = (await call(client, tool, query={"after": "0", "limit": 1}, **args))["data"]
+    assert [i["sequence"] for i in first["items"]] == [1]
+    second = (await call(client, tool, query={"after": first["next"]}, **args))["data"]
+    assert [i["sequence"] for i in second["items"]] == [2]
+    assert second["next"] == current["next"]
+    assert "PRIVATE_BODY" not in json.dumps([first, second])
+    waiting = {"after": current["next"], "wait_seconds": 1}
+    assert (await call(client, tool, query=waiting, **args))["data"] == current
+    for query in [{"after": "--profile"}, {"wait_seconds": 26}, {"after": "999"}]:
+        await refused(client, tool, query=query, **args)
+    print("PASS MCP content cursors, pagination, empty wait and bad requests")
+
+
 async def browse(client, fixture, ids, scope):
     profile, workspace = "office", fixture.setup["workspace_id"]
     shelves = await call(client, "workspace_shelves", profile=profile, scope=scope)
@@ -309,7 +327,7 @@ async def check():
         )
         async with Client(transport) as client:
             tools = await client.list_tools()
-            assert len(tools) == 32
+            assert len(tools) == 51
             names = {tool.name for tool in tools}
             assert {
                 "workspace_shelves",
@@ -319,6 +337,7 @@ async def check():
                 "workspace_entries",
                 "workspace_entry",
                 "workspace_history",
+                "workspace_content_changes",
                 "workspace_native_history",
                 "workspace_shelf_state",
                 "workspace_archived_shelves",
@@ -336,6 +355,7 @@ async def check():
                 },
             )
             scope = {"selection_id": handle}
+            await follow_changes(client, scope)
             await browse(client, fixture, ids, scope)
             from workspace_mcp_native import check_native_reads
 

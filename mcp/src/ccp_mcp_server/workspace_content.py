@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Annotated, Any
 
@@ -135,6 +136,26 @@ class HistoryRead:
         )
 
 
+@dataclass(frozen=True)
+class ChangePage:
+    after: str | None = None
+    limit: PageLimit = 32
+    wait_seconds: Annotated[int, Field(ge=0, le=25)] = 0
+
+    def arguments(self) -> tuple[str, ...]:
+        validate_limit(self.limit, PAGE_LIMIT_MAX)
+        if type(self.wait_seconds) is not int or not 0 <= self.wait_seconds <= 25:
+            raise ToolError("wait_seconds must be between 0 and 25")
+        args = ("--limit", str(self.limit), "--wait-seconds", str(self.wait_seconds))
+        if self.after is None:
+            return args
+        if not isinstance(self.after, str) or not re.fullmatch(
+            r"[0-9]{1,20}(?:-[0-9a-f]{16})?", self.after
+        ):
+            raise ToolError("Use the last content change position or '0'")
+        return (*args, "--after", self.after)
+
+
 class WorkspaceContentTools:
     def __init__(self, runtime: WorkspaceRuntime):
         self.runtime = runtime
@@ -198,6 +219,12 @@ class WorkspaceContentTools:
     ) -> dict[str, Any]:
         """Read exact current/historical entry content and attribution; archived entries refuse."""
         return await self._read(profile, scope, "entry", query.arguments())
+
+    async def workspace_content_changes(
+        self, profile: str, scope: ContentScope, query: ChangePage | None = None
+    ) -> dict[str, Any]:
+        """List committed revisions without bodies. Omit after for the current position, or use '0' to start. Pass data.next back as query.after and optionally wait up to 25 seconds."""
+        return await self._read(profile, scope, "changes", (query or ChangePage()).arguments())
 
     async def workspace_history(
         self, profile: str, scope: ContentScope, query: HistoryRead

@@ -13,7 +13,7 @@ use hyper::{
 use rusqlite::{Connection, OpenFlags};
 use std::{convert::Infallible, sync::Arc, time::Duration};
 use tokio::{
-    sync::{OwnedSemaphorePermit, Semaphore, broadcast},
+    sync::{OwnedSemaphorePermit, broadcast},
     time::Instant,
 };
 use uuid::Uuid;
@@ -30,19 +30,16 @@ pub(super) enum Kind {
     Tasks,
     Status,
     Board,
+    Content,
 }
 
 pub(super) struct Hub {
     tx: broadcast::Sender<(Uuid, Kind)>,
-    slots: Arc<Semaphore>,
 }
 impl Hub {
     pub(super) fn new() -> Self {
-        let slots =
-            session::parse_admission_slots(std::env::var("CCP_MAX_CONNECTIONS").ok().as_deref());
         Self {
             tx: broadcast::channel(512).0,
-            slots: Arc::new(Semaphore::new(usize::from(slots / 2))),
         }
     }
     pub(super) fn publish(&self, workspace: Uuid, kind: Kind) {
@@ -156,6 +153,7 @@ impl Feed {
             }
             return Some(match kind {
                 Kind::Tasks => "tasks",
+                Kind::Content => "content",
                 Kind::Board => "board",
                 Kind::Status => "status",
                 Kind::Messages => "messages",
@@ -174,11 +172,7 @@ pub(super) async fn subscribe(
     let request: Request = dispatch::decode(&input.body)?;
     let workspace = dispatch::id(&request.workspace_id)?;
     let hub = &context.state.events;
-    let slot = hub
-        .slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_error| Error::Unavailable)?;
+    let slot = context.state.changes.try_wait().ok_or(Error::Unavailable)?;
     let rx = hub.tx.subscribe();
     let sub = Arc::new(Subscription {
         context,

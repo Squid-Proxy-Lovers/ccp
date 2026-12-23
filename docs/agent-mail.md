@@ -220,7 +220,7 @@ for direct client requests.
 
 ## Deployment and recovery
 
-This extension uses workspace schema 30 and the mutual TLS client route
+This extension uses workspace schema 31 and the mutual TLS client route
 `POST /api/v1/mail`. Administrators use the authenticated dashboard route
 `POST /api/v1/admin/agents` to manage groups, send messages and coordinate tasks. Only the recipient
 can poll or acknowledge mail over the mutual TLS client route.
@@ -230,11 +230,11 @@ complete data directory, credentials and deployment configuration, and save
 the matching old image. Rehearse the migration on an isolated copy. Verify
 the database, existing workspace contents and client access after the upgrade.
 
-The performance update keeps schema 30. The first start builds two partial
+Schema 31 starts numbering new content revisions. The first start builds two partial
 task indexes and replaces the overview time index with a covering index.
 Allow space and startup time for index construction on large instances.
 
-Keep the matching source and image for future upgrades. Schema 27 through 29
+Keep the matching source and image for future upgrades. Schema 27 through 30
 binaries reject this database. To roll back, stop writes, preserve the upgraded
 state, reconcile later writes and restore a matching pre-upgrade snapshot
 and its old image together. Never edit the schema marker manually.

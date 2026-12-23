@@ -6,6 +6,7 @@ use super::*;
 use client::workspace::content as api;
 use server::foundation::{Actor, EntryChange, EntryContent, EntryMutation, NodeDraft};
 
+mod changes;
 mod create;
 mod guidance;
 mod lifecycle;

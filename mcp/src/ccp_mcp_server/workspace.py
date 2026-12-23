@@ -174,6 +174,7 @@ def build_server(runtime: WorkspaceRuntime) -> FastMCP:
     mcp.tool(content.workspace_entries)
     mcp.tool(content.workspace_entry)
     mcp.tool(content.workspace_history)
+    mcp.tool(content.workspace_content_changes)
     mcp.tool(WorkspaceNativeTools(runtime).workspace_native_history)
     writes = WorkspaceWriteTools(runtime)
     mcp.tool(writes.workspace_create_shelf)

@@ -22,6 +22,7 @@ _PAGED_TOOLS = {
     "workspace_books",
     "workspace_entries",
     "workspace_history",
+    "workspace_content_changes",
     "workspace_native_history",
     "workspace_status_messages",
 }

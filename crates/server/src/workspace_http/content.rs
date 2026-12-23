@@ -24,6 +24,8 @@ pub(super) const ENTRY_PURGE_PATH: &str = "/api/v1/admin/content/entries/purge";
 
 pub(super) const MUTATION_PATH: &str = "/api/v1/content/entries/mutate";
 
+pub(super) const CHANGES_PATH: &str = "/api/v1/content/changes";
+
 pub(super) fn handles(path: &str) -> bool {
     matches!(
         path,
@@ -38,6 +40,7 @@ pub(super) fn handles(path: &str) -> bool {
             | "/api/v1/content/books/get"
             | "/api/v1/content/books/list"
             | MUTATION_PATH
+            | CHANGES_PATH
             | "/api/v1/content/entries/get"
             | "/api/v1/content/entries/list"
             | "/api/v1/content/entries/history"
@@ -65,6 +68,7 @@ pub(super) fn dispatch(
         "/api/v1/content/shelves/state" => shelves::state(store, actor, input, now),
         "/api/v1/content/shelves/archived" => shelves::archived(store, actor, input, now),
         MUTATION_PATH => entries::mutate(store, actor, input, now),
+        CHANGES_PATH => entries::changes(store, actor, input, now),
         "/api/v1/content/entries/get" => entries::get(store, actor, input, now),
         "/api/v1/content/entries/list" => entries::list(store, actor, input, now),
         "/api/v1/content/entries/history" => entries::history(store, actor, input, now),

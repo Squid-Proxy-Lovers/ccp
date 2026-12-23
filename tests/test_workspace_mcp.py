@@ -328,7 +328,7 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
         with WorkspaceRuntime(self.config()) as runtime:
             async with Client(build_server(runtime)) as client:
                 tools = await client.list_tools()
-                self.assertEqual(len(tools), 50)
+                self.assertEqual(len(tools), 51)
                 self.assertTrue(
                     {
                         "workspace_profiles",
@@ -353,6 +353,7 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
                         "workspace_board",
                         "workspace_create_task",
                         "workspace_update_task",
+                        "workspace_content_changes",
                         "workspace_claim_task",
                         "workspace_renew_task",
                         "workspace_set_capabilities",
@@ -431,6 +432,7 @@ class WorkspaceContentTests(unittest.IsolatedAsyncioTestCase):
             "workspace_archived_shelves": (32, {"scope": scope}, {}),
             "workspace_books": (32, {"scope": scope}, {"shelf_id": target}),
             "workspace_entries": (32, {"scope": scope}, {"book_id": target}),
+            "workspace_content_changes": (32, {"scope": scope}, {}),
             "workspace_history": (32, {"scope": scope}, {"entry_id": target}),
             "workspace_native_history": (32, {"scope": scope}, {"entry_id": target}),
             "workspace_status_messages": (32, {"scope": scope}, {}),

@@ -324,7 +324,7 @@ remaining wait. Waiters are not served in strict arrival order.
 Read-only commands normally release the lease after loading, before any request.
 These include `workspaces`, `remote-sessions`, `guidance`, the mail reads
 (`poll`, `presence`, `list`, `board`, `thread`), the content reads (`shelves`, `books`, `shelf`, `book`,
-`entry`, `entries`, `history`, `native-history`, `shelf-state`,
+`entry`, `entries`, `history`, `native-history`, `changes`, `shelf-state`,
 `archived-shelves`) and `status get` and `status list`. Reads that share one
 profile, for example several agents behind one MCP bridge, then overlap their
 network round trips with each other and with a writer. A read keeps the lease,

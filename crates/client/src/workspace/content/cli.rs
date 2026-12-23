@@ -91,6 +91,34 @@ enum Command {
         #[arg(long, default_value_t = 32, value_parser = crate::workspace::cli::page_limit)]
         limit: u16,
     },
+    /// List committed revisions in order, or wait for the next one.
+    Changes(ChangesArgs),
+}
+
+#[derive(clap::Args)]
+struct ChangesArgs {
+    #[command(flatten)]
+    scope: Scope,
+    /// `next` of the last answer, or 0 for the start of the list. Without it,
+    /// only `next` is returned.
+    #[arg(long)]
+    after: Option<String>,
+    #[arg(long, default_value_t = 32, value_parser = crate::workspace::cli::page_limit)]
+    limit: u16,
+    /// Let the server hold the request this long while nothing is new.
+    #[arg(long, default_value_t = 0, value_parser = clap::value_parser!(u16).range(0..=i64::from(MAX_WAIT_SECONDS)))]
+    wait_seconds: u16,
+}
+
+impl From<ChangesArgs> for ChangePage {
+    fn from(args: ChangesArgs) -> Self {
+        Self {
+            workspace_id: args.scope.workspace_id,
+            after: args.after,
+            limit: Some(args.limit),
+            wait_seconds: Some(args.wait_seconds),
+        }
+    }
 }
 
 impl ContentArgs {
@@ -107,6 +135,7 @@ impl ContentArgs {
                     | Command::Entry { .. }
                     | Command::Entries { .. }
                     | Command::History { .. }
+                    | Command::Changes(_)
             )
     }
 }
@@ -211,6 +240,7 @@ async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()
                 })
                 .await?,
         ),
+        Command::Changes(args) => output(&profile.content_changes(&args.into()).await?),
     }
 }
 

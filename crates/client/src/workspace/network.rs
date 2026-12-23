@@ -11,6 +11,8 @@ use rustls::{ClientConfig, RootCertStore};
 use serde::de::DeserializeOwned;
 use std::{sync::Arc, time::Duration};
 
+pub(super) const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
+
 mod pool;
 pub(super) use pool::{read_client, with_read_pool};
 
@@ -79,7 +81,7 @@ pub(super) fn client(
         .redirect(reqwest::redirect::Policy::none())
         .http1_only()
         .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(20))
+        .timeout(REQUEST_TIMEOUT)
         .use_preconfigured_tls(config)
         .build()
         .map_err(|_http| anyhow::anyhow!("cannot configure workspace HTTPS client"))

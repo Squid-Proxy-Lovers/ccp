@@ -67,7 +67,7 @@ export function live(app: ViewApp, workspace: string) {
           for (const frame of frames) {
             if (!frame.startsWith('data: ')) continue;
             connected = true;
-            if (JSON.parse(frame.slice(6)).kind !== 'ping') schedule();
+            if (!['ping', 'content'].includes(JSON.parse(frame.slice(6)).kind)) schedule();
           }
         }
       } catch {

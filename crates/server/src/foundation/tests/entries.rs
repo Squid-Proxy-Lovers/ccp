@@ -4,6 +4,7 @@
 
 use super::*;
 
+mod changes;
 mod ledger;
 mod lifecycle;
 mod native_provenance;

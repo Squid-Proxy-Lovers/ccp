@@ -153,7 +153,7 @@ fn failed_schema_marker_rolls_back_rebuild_and_preserves_old_constraint() {
     let original = schema(&f.connection);
     let objects = sql_objects(&f.connection);
     let audit = rows(&f.connection, "ccp_access_audit");
-    f.connection.execute_batch("CREATE TRIGGER fail_schema30 BEFORE INSERT ON schema_version WHEN NEW.version=30 BEGIN SELECT RAISE(ABORT,'injected schema failure');END;").unwrap();
+    f.connection.execute_batch(&format!("CREATE TRIGGER fail_schema BEFORE INSERT ON schema_version WHEN NEW.version={} BEGIN SELECT RAISE(ABORT,'injected schema failure');END;",crate::init::SCHEMA_VERSION)).unwrap();
     let path = path();
     saved(&f, &path);
     drop(f.connection);
@@ -178,7 +178,7 @@ fn failed_schema_marker_rolls_back_rebuild_and_preserves_old_constraint() {
             .is_err()
     );
     f.connection
-        .execute_batch("DROP TRIGGER fail_schema30")
+        .execute_batch("DROP TRIGGER fail_schema")
         .unwrap();
     drop(f.connection);
     crate::init::init_sqlite(&path).unwrap();

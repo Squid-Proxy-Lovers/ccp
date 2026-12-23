@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+use crate::workspace_http::changes::{Changed, Idle};
+use std::time::Duration;
 
 pub(super) fn resolve(
     store: &mut AccessStore<'_>,
@@ -71,10 +73,52 @@ pub(super) fn mutate(
     let result = store
         .mutate_entry(actor, workspace, &request, now)
         .map_err(operation)?;
-    response::success(api::EntryReceipt {
+    let mut reply = response::success(api::EntryReceipt {
         entry_id: result.entry_id.to_string(),
         revision: result.revision,
-    })
+    })?;
+    reply.extensions_mut().insert(Changed(workspace));
+    Ok(reply)
+}
+
+pub(super) fn changes(
+    store: &mut AccessStore<'_>,
+    actor: Actor,
+    input: &Input,
+    now: i64,
+) -> Result<Reply, Error> {
+    let body: api::ChangePage = decode(&input.body)?;
+    let workspace = id(&body.workspace_id)?;
+    let wait = body.wait_seconds.unwrap_or(0);
+    if wait > api::MAX_WAIT_SECONDS {
+        return Err(Error::BadRequest);
+    }
+    let after = body
+        .after
+        .as_deref()
+        .map(str::parse)
+        .transpose()
+        .map_err(|_invalid_position| Error::BadRequest)?;
+    let waits = after.is_some() && wait > 0;
+    let request = domain::EntryChangePageRequest {
+        after,
+        limit: limit(body.limit)?,
+    };
+    let result = store
+        .entry_changes(actor, workspace, &request, now)
+        .map_err(operation)?;
+    let idle = waits && result.items.is_empty();
+    let mut reply = response::success(api::Changes {
+        items: result.items.into_iter().map(project::change).collect(),
+        next: result.next.to_string(),
+    })?;
+    if idle {
+        reply.extensions_mut().insert(Idle {
+            workspace,
+            wait: Duration::from_secs(wait.into()),
+        });
+    }
+    Ok(reply)
 }
 
 fn content(value: api::EntryContent) -> domain::EntryContent {

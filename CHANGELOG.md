@@ -4,6 +4,9 @@
 
 ### Added
 
+- [Content changes](docs/workspace-content-http.md#follow-what-changes) lists
+  committed revisions in order. Resume from a saved position via HTTP, CLI
+  or MCP and optionally wait up to 25 seconds for new revisions.
 - [Live updates](docs/coordination.md#live-updates) for workspace messages,
   task assignments, status and dashboard changes with polling fallback.
 - [Task leases](docs/coordination.md#task-leases-and-recovery) with automatic
@@ -45,7 +48,7 @@
 
 ### Upgrade notes
 
-The workspace database advances to schema 30. Existing workspaces keep their
+The workspace database advances to schema 31. The change feed starts at upgrade. Existing workspaces keep their
 current lifecycle without an automatic archive deadline. Back up the complete
 instance before upgrading and use matching server, client and workspace MCP
 builds. Follow [deployment and recovery](docs/agent-mail.md#deployment-and-recovery)
