@@ -1,5 +1,6 @@
 """Offline runner tests. No host credentials, model calls or user workspace writes."""
 
+import asyncio
 import json
 import tempfile
 import unittest
@@ -32,6 +33,7 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
         for edit in [
             dict(creator="stranger"),
             dict(assigned_by="@admin"),
+            dict(assigned_by="@recovery", updated_by="@recovery"),
             dict(updated_by="third"),
             dict(state="blocked"),
             dict(assignee="other"),
@@ -39,6 +41,23 @@ class RunnerTests(unittest.IsolatedAsyncioTestCase):
             dict(state="working"),
         ]:
             assert not eligible({**TASK, **edit}, "codex")
+
+    async def test_renewal_uses_the_same_claim_after_a_transport_failure(self):
+        runner = Runner(Mock(), Path("/unused"), Path("/unused"), Path("/unused"))
+        runner.rpc = AsyncMock(side_effect=[TimeoutError(), {}])
+        with (
+            patch(
+                "ccp_mcp_server.runner.asyncio.sleep",
+                side_effect=[None, None, asyncio.CancelledError()],
+            ) as wait,
+            self.assertRaises(asyncio.CancelledError),
+        ):
+            await runner.renew({**TASK, "revision": 2})
+        assert wait.call_args.args == (30,)
+        assert runner.rpc.await_count == 2
+        for request in runner.rpc.await_args_list:
+            assert request.args == ("task_renew",)
+            assert request.kwargs == {"id": "task", "revision": 2}
 
     def test_group_and_online_filter(self):
         presence = {"agents": [{"name": n, "state": "online"} for n in ["a", "b", "c"]]}

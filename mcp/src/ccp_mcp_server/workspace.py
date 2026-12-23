@@ -207,6 +207,8 @@ def register_coordination(mcp: FastMCP, runtime: WorkspaceRuntime) -> None:
     mcp.tool(coordination.workspace_board)
     mcp.tool(coordination.workspace_create_task)
     mcp.tool(coordination.workspace_update_task)
+    mcp.tool(coordination.workspace_claim_task)
+    mcp.tool(coordination.workspace_renew_task)
     mcp.tool(coordination.workspace_set_capabilities)
     mcp.tool(coordination.workspace_reserve_file)
     mcp.tool(coordination.workspace_release_file)

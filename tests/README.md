@@ -46,6 +46,7 @@ export CCP_SERVER_BIN="$PWD/target/debug/server"
 export CCP_CLIENT_BIN="$PWD/target/debug/client"
 export PYTHONPATH="$PWD/mcp/src"
 python tests/workspace_mail_smoke.py
+python tests/workspace_events_smoke.py
 python tests/workspace_coordination_smoke.py
 ```
 

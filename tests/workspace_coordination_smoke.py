@@ -84,8 +84,7 @@ async def test_agents(f, a, b, peer):
         capabilities=dict(model="fixture", repo="ccp", skills=["review"], tools=["rust"]),
     )
     group = admin("group_create", name="Review", members=["claude"])["id"]
-    board = await use(a, "board")
-    assert board["groups"][0]["members"] == ["claude"]
+    assert (await use(a, "board"))["groups"][0]["members"] == ["claude"]
     lease = {"repo": "ccp", "path": "src/main.rs"}
     await use(a, "reserve_file", reservation=lease)
     await refused(b, "workspace_reserve_file", **target, reservation=lease)
@@ -127,6 +126,7 @@ async def test_agents(f, a, b, peer):
     update.update(assignee="claude", handoff="Check results")
     await use(a, "update_task", task=update)
     assert (await by_id(two))["handoff"] == "Check results"
+    await verify_claims(use, a, b, by_id, target)
     op = operation()
     for _ in range(2):
         await use(
@@ -141,6 +141,15 @@ async def test_agents(f, a, b, peer):
     print(
         "PASS capabilities, groups, reservations, broadcast, thread, task notifications, claims, dependencies, handoff, usage and feed"
     )
+
+
+async def verify_claims(use, a, b, by_id, target):
+    item = await use(a, "create_task", task={"title": "leased work", "assignee": "claude"})
+    claim = await use(b, "claim_task", task_id=item["id"], revision=1)
+    assert claim["revision"] == 2 and (await by_id(item))["lease_until"]
+    await refused(a, "workspace_renew_task", **target, task_id=item["id"], revision=2)
+    await use(b, "renew_task", task_id=item["id"], revision=2)
+    assert (await by_id(item))["revision"] == 2
 
 
 async def main():

@@ -30,6 +30,7 @@ class WorkspaceProcess:
         self.timeout = timeout
         self.output_limit = output_limit
         self.slots = asyncio.Semaphore(MAX_CHILDREN)
+        self.event_slots = asyncio.Semaphore(2)
         self._pool: ReadPool | None = None
         self._sessions = 0
 

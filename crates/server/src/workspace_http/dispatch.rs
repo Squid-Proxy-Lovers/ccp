@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use super::events::Kind;
 use super::{
     State, Surface, browser, content, guidance, invitations, management,
     request::Input,
@@ -133,10 +134,20 @@ fn https(
         let result = store
             .agent_dashboard(actor, id(&request.workspace_id)?, &request.command, now)
             .map_err(work_status::operation)?;
+        use api::mail::DashboardCommand as D;
+        let kind = match request.command {
+            D::Board | D::List => None,
+            D::TaskCreate(_) | D::TaskUpdate(_) => Some(Kind::Tasks),
+            D::Send { .. } | D::Broadcast { .. } => Some(Kind::Messages),
+            _ => Some(Kind::Board),
+        };
+        if let Some(kind) = kind {
+            state.events.publish(id(&request.workspace_id)?, kind);
+        }
         return response::success(result);
     }
     if work_status::admin_handles(&input.path) {
-        return work_status::dispatch(store, actor, &input, now);
+        return status(state, store, actor, &input, now);
     }
     if workspace_deletion::handles(&input.path) {
         return workspace_deletion::dispatch(store, actor, &input, now);
@@ -216,6 +227,21 @@ fn public_certificate(
     )
 }
 
+fn mail_event(command: &api::mail::Command) -> Option<Kind> {
+    use api::mail::Command as C;
+    match command {
+        C::Board | C::Thread { .. } | C::List | C::Presence | C::Poll { .. } => None,
+        C::TaskCreate(_) | C::TaskUpdate(_) | C::TaskClaim { .. } => Some(Kind::Tasks),
+        // Refresh lease deadlines without waking every idle task runner.
+        C::TaskRenew { .. } => Some(Kind::Board),
+        C::Send { .. } | C::Broadcast { .. } | C::Reply { .. } | C::Ack { .. } => {
+            Some(Kind::Messages)
+        }
+        C::Heartbeat { .. } | C::Register => Some(Kind::Status),
+        _ => Some(Kind::Board),
+    }
+}
+
 fn client(
     context: &Context,
     store: &mut AccessStore<'_>,
@@ -278,10 +304,13 @@ fn client(
         let result = store
             .mail(actor, workspace, &request, now)
             .map_err(work_status::operation)?;
+        if let Some(kind) = mail_event(&request.command) {
+            context.state.events.publish(workspace, kind);
+        }
         return response::success(result);
     }
     if work_status::handles(&input.path) {
-        return work_status::dispatch(store, actor, &input, now);
+        return status(&context.state, store, actor, &input, now);
     }
     if guidance::client_handles(&input.path) {
         return guidance::dispatch(store, actor, &input, now);
@@ -416,4 +445,25 @@ pub(super) fn role(role: api::Role) -> DataRole {
         api::Role::Read => DataRole::Read,
         api::Role::ReadWrite => DataRole::ReadWrite,
     }
+}
+
+fn status(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    actor: Actor,
+    input: &Input,
+    now: i64,
+) -> Result<Reply, Error> {
+    let reply = work_status::dispatch(store, actor, input, now)?;
+    if !work_status::reads(&input.path) {
+        #[derive(serde::Deserialize)]
+        struct Scope {
+            workspace_id: String,
+        }
+        state.events.publish(
+            id(&decode::<Scope>(&input.body)?.workspace_id)?,
+            Kind::Status,
+        );
+    }
+    Ok(reply)
 }

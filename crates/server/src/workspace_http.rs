@@ -7,6 +7,7 @@
 mod browser;
 mod content;
 mod dispatch;
+mod events;
 mod guidance;
 mod invitation_link;
 mod invitations;
@@ -73,6 +74,7 @@ pub struct WorkspaceServer {
 }
 
 struct State {
+    events: events::Hub,
     identity: InstanceTls,
     database: PathBuf,
     browser_sessions: browser::Sessions,
@@ -120,6 +122,7 @@ impl WorkspaceServer {
         let https_tls = TlsAcceptor::from(identity.https_config()?);
         let mtls_tls = TlsAcceptor::from(identity.client_mtls_config()?);
         let state = Arc::new(State {
+            events: events::Hub::new(),
             identity,
             database: lease.directory().join("ccp.sqlite3"),
             browser_sessions,

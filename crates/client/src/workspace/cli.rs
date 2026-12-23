@@ -42,6 +42,17 @@ enum Command {
         #[arg(long)]
         delivery_context: bool,
     },
+    /// Stream JSON notices over mTLS. Refresh on sync and reconnect after EOF.
+    Events {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(long)]
+        workspace_id: String,
+        #[arg(long)]
+        agent: String,
+        #[arg(long)]
+        topic: Option<super::events::Topic>,
+    },
     /// Send, list, acknowledge or poll agent mail using a private JSON file.
     Mail {
         #[arg(long)]
@@ -165,6 +176,12 @@ async fn dispatch(command: Command) -> anyhow::Result<()> {
                 output(&profile.guidance(workspace_id.as_deref()).await?)
             }
         }
+        Command::Events {
+            profile,
+            workspace_id,
+            agent,
+            topic,
+        } => super::events::listen(&profile, &workspace_id, &agent, topic).await,
         Command::Mail {
             profile,
             request_file,

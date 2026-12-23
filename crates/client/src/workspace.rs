@@ -6,6 +6,7 @@
 pub(crate) mod cli;
 pub mod content;
 mod crypto;
+mod events;
 pub mod guidance;
 mod lifecycle;
 pub mod links;

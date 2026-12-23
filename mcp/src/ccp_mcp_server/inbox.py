@@ -84,6 +84,7 @@ async def pending(args: argparse.Namespace) -> bool:
 async def monitor(args: argparse.Namespace) -> None:
     from fastmcp.exceptions import ToolError
 
+    from .workspace_events import EventFeed
     from .workspace_mail import Inbox, agent_name
     from .workspace_runtime import WorkspaceRuntime
     from .workspace_values import canonical_uuid
@@ -94,24 +95,28 @@ async def monitor(args: argparse.Namespace) -> None:
         with WorkspaceRuntime(environment_config()) as runtime:
             async with runtime.process.lifespan(None):
                 seen: set[str] = set()
-                while True:
-                    try:
-                        async with runtime.request("workspace_poll_messages"):
-                            inbox = Inbox(runtime, args.profile, args.workspace, name)
-                            items = (await inbox.poll(32, 0))["messages"]
-                    except (ToolError, TimeoutError):
+                inbox = Inbox(runtime, args.profile, args.workspace, name)
+                feed = EventFeed(inbox, "messages")
+                try:
+                    while True:
+                        try:
+                            async with runtime.request("workspace_poll_messages"):
+                                items = (await inbox.poll(32, 0))["messages"]
+                        except (ToolError, TimeoutError):
+                            if not args.watch:
+                                raise
+                            print("Inbox unavailable. Retrying.", file=sys.stderr)
+                            await asyncio.sleep(max(5, args.interval))
+                            continue
+                        for item in items:
+                            if item["message_id"] not in seen:
+                                print(json.dumps(item), flush=True)
                         if not args.watch:
-                            raise
-                        print("Inbox unavailable. Retrying.", file=sys.stderr)
-                        await asyncio.sleep(max(5, args.interval))
-                        continue
-                    for item in items:
-                        if item["message_id"] not in seen:
-                            print(json.dumps(item), flush=True)
-                    if not args.watch:
-                        return
-                    seen = {row["message_id"] for row in items}
-                    await asyncio.sleep(args.interval)
+                            return
+                        seen = {row["message_id"] for row in items}
+                        await feed.wait(args.interval)
+                finally:
+                    await feed.close()
     except ToolError as error:
         raise ValueError("inbox unavailable") from error
 

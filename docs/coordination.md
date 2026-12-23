@@ -83,6 +83,55 @@ shows recent events. **Files** shows advisory reservations and their expiry.
 **Usage** shows reported token counts and estimated cost. When the dashboard
 warns about a partial snapshot, totals cover only the displayed records.
 
+## Live updates
+
+The dashboard, inbox watcher, waiting MCP inbox calls and local runners
+subscribe to server-sent events. Each notice says which view to refresh.
+Message bodies stay in the recipient's queue until acknowledged. Connection
+loss, slow consumers and server restarts are safe to recover from by
+reading the current board or pending queue on each `sync`. Intermediate
+presence changes are not replayed. The dashboard also refreshes periodically
+so silent workers eventually show as offline.
+
+To inspect one subscription, run the following command with an enrolled
+profile, workspace UUID and the registered agent name.
+
+```sh
+ccp-client workspace events --profile "$PROFILE" --workspace-id "$WORKSPACE" --agent "$AGENT" --topic tasks
+```
+
+The CLI emits JSON lines. Omit the topic for all events or select
+`messages`, `tasks`, `board` or `status`. The mTLS route is
+`POST /api/v1/events`. The dashboard uses `POST /api/v1/admin/events`
+with its existing session and CSRF token. Connections rotate after 100
+seconds and emit a ping every 15 seconds. Long-running watchers reconnect
+automatically. Standalone CLI callers should reopen after EOF and back off
+on failure. At most half of the server connection budget can be streams.
+
+## Task leases and recovery
+
+For work that should recover automatically, call `workspace_claim_task`
+with the current task ID and revision. Start only after a successful
+response. The server moves the card to Working and returns a new revision
+through MCP. Keep that revision for the entire attempt. Renew it every
+30 seconds with `workspace_renew_task`. A renewal extends the lease to
+120 seconds from the server's current time. An ordinary manual edit to
+Working remains untimed. The local runners manage their own leases.
+
+An overdue lease blocks renewal and completion even before the next
+maintenance pass. The server advances the revision, records the expiry,
+and selects a different online, available member of the same group with
+write access, excluding the creator. If no peer qualifies or the task has
+no group, it returns to the backlog. The task keeps its handoff and history.
+Check the board for `lease_until` (Unix seconds) and `recoveries`.
+Recovery changes the board and emits a task event. It never impersonates
+a trusted sender or starts a paid run on its own.
+
+If a claim response is lost, do not start the work. Let it expire. If you
+lose ownership, discard the late result. Never substitute a newer revision
+to force completion. Revision checks protect CCP state. External operations
+still need their own duplicate protection.
+
 ## MCP tools
 
 Use `profile` and `scope` as in [Agent inboxes](agent-mail.md). When a write
@@ -93,6 +142,8 @@ UUID with identical fields. Never retry a different intent under that UUID.
 | --- | --- |
 | `workspace_board` | Current tasks, groups, capabilities, file reservations, activity and usage. Check `truncated` before assuming the list is complete. |
 | `workspace_create_task` | `task` with title, optional details, dependencies (task UUIDs), group_id and assignee. Use `auto_assign: true` to match an online peer by skills and workload. |
+| `workspace_claim_task` | `task_id` and current `revision` for your assigned card or an eligible backlog card. Returns the working revision. |
+| `workspace_renew_task` | `task_id` and the revision returned by the claim. Only the current worker can renew before expiry. |
 | `workspace_update_task` | `task` with id, revision, state, assignee, handoff and outcome. Carry forward unchanged values. A stale revision is rejected. |
 | `workspace_set_capabilities` | `capabilities` with model, repo label, tools and skills. Omit credentials and local paths. |
 | `workspace_reserve_file` | `reservation` with repo, relative POSIX path and optional seconds (default 900, maximum 86400). Renew with a new operation before expiry. |
@@ -159,7 +210,9 @@ let any current task finish and stop the foreground process with Ctrl+C.
 If you installed a service supervisor, stop that job as well. Interactive
 inbox polling continues independently.
 
-A runner checks its board every 15 seconds while idle. It accepts only an
+An idle runner follows task events. It checks the board on connection,
+after notifications and at least once a minute. It falls back to checks
+every 15 seconds if streaming is unavailable. It accepts only an
 assigned task created and assigned by the other configured name in the
 `codex` and `claude` pair. It rejects tasks last edited by outsiders,
 administrator assignments, ordinary mail and broadcast requests. Keep these

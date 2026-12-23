@@ -137,6 +137,34 @@ class CoordinationTools(WorkspaceMailTools):
             return receipt
         return {**receipt, "assignee": fields["assignee"]}
 
+    async def workspace_claim_task(
+        self,
+        profile: str,
+        scope: ContentScope,
+        task_id: str,
+        revision: int,
+        agent: Name | None = None,
+    ) -> dict[str, Any]:
+        """Claim your assigned task or an open backlog task for 120s. Renew the returned revision every 30s. Never start work on an uncertain claim."""
+        inbox = await self._inbox(profile, scope, agent)
+        canonical_uuid(task_id)
+        result = await inbox.request("task_claim", id=task_id, revision=revision)
+        return {**result, "revision": revision + 1, "lease_seconds": 120}
+
+    async def workspace_renew_task(
+        self,
+        profile: str,
+        scope: ContentScope,
+        task_id: str,
+        revision: int,
+        agent: Name | None = None,
+    ) -> dict[str, Any]:
+        """Extend your active claim for 120s using its current revision. Stop work if the claim was lost."""
+        inbox = await self._inbox(profile, scope, agent)
+        canonical_uuid(task_id)
+        result = await inbox.request("task_renew", id=task_id, revision=revision)
+        return {**result, "revision": revision, "lease_seconds": 120}
+
     async def workspace_update_task(
         self,
         profile: str,

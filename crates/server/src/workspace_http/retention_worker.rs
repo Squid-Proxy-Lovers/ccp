@@ -69,6 +69,14 @@ fn cycle(
     db.pragma_update(None, "synchronous", "FULL")?;
     let mut store = AccessStore::new(&mut db)?;
     store.archive_due(crate::instance_tls::now()?, WORKSPACES)?;
+    match store.recover_tasks(crate::instance_tls::now()?, WORKSPACES) {
+        Ok(changes) => {
+            for workspace in changes {
+                state.events.publish(workspace, events::Kind::Tasks);
+            }
+        }
+        Err(_error) => eprintln!("task recovery unavailable; will retry later"),
+    }
     let workspaces = store.timed_retention_workspaces(after, WORKSPACES)?;
     let next = if workspaces.len() == WORKSPACES {
         workspaces.last().copied()

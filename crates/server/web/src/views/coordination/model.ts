@@ -7,6 +7,7 @@ export type Capability = {agent: string; model: string; repo: string; tools: str
 export const states = ['backlog', 'assigned', 'working', 'blocked', 'completed'] as const;
 export type Stage = typeof states[number];
 export type Task = {
+  lease_until?: number; recoveries?: number;
   id: string; title: string; details: string; state: Stage; assignee: string | null; creator: string;
   group_id: string | null; group_name: string | null; assigned_by: string | null; updated_by: string; dependencies: string[]; handoff: string; outcome: string; revision: number; updated_at: number;
 };
@@ -29,6 +30,7 @@ export const byteSize = (value: string) => new TextEncoder().encode(value).lengt
 export const dollars = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 6});
 export const whole = new Intl.NumberFormat();
 export function actor(value: string) {
+  if (value === '@recovery') return 'Automatic recovery';
   return value.startsWith('@admin:') ? 'Administrator · ' + value.slice(7, 15) : value;
 }
 

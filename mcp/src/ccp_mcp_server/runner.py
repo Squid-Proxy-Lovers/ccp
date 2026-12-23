@@ -22,6 +22,7 @@ from .activity import record
 from .presence import publish
 from .runner_model import Result, run_model
 from .workspace_config import environment_config
+from .workspace_events import EventFeed
 from .workspace_mail import Inbox, agent_name
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_values import canonical_uuid
@@ -97,17 +98,27 @@ class Runner:
             await self.rpc("usage", **data["usage"])
         self.pending.unlink(missing_ok=True)
 
+    async def renew(self, task: dict[str, Any]) -> None:
+        while True:
+            await asyncio.sleep(30)
+            try:
+                await self.rpc("task_renew", id=task["id"], revision=task["revision"])
+            except RETRY:
+                # A later renewal can only extend the same live claim. Results
+                # always use its original revision, including on restart.
+                print("CCP could not confirm the task lease.", file=sys.stderr, flush=True)
+
     async def perform(self, task: dict[str, Any]) -> None:
-        claim = transition(task, "working", task["outcome"])
         # An uncertain claim must not start a second worker. A pending interruption
         # record lets a local restart flag a task whose model output was lost.
         working = {**task, "revision": task["revision"] + 1, "state": "working"}
         blocked = transition(
             working, "blocked", "Read-only run interrupted. Review before reassigning."
         )
-        await self.rpc("task_update", **claim)
+        await self.rpc("task_claim", id=task["id"], revision=task["revision"])
         persist(self.pending, {"change": blocked})
         self.signal("UserPromptSubmit")
+        renewal = asyncio.create_task(self.renew(working))
         try:
             result = await asyncio.to_thread(
                 run_model, self.inbox.agent, self.executable, self.repo, task
@@ -121,6 +132,9 @@ class Runner:
                 0,
             )
         finally:
+            renewal.cancel()
+            with suppress(asyncio.CancelledError):
+                await renewal
             self.signal("SessionEnd")
         state = "blocked" if result.text.upper().startswith("BLOCKED:") else "completed"
         usage = asdict(result)
@@ -157,6 +171,7 @@ class Runner:
         announced = False
         operation = str(uuid4())
         heartbeat = asyncio.create_task(publish(self.inbox, self.signals))
+        feed = EventFeed(self.inbox, "tasks")
         try:
             while True:
                 try:
@@ -180,8 +195,11 @@ class Runner:
                         file=sys.stderr,
                         flush=True,
                     )
-                await asyncio.sleep(15)
+                    await asyncio.sleep(15)
+                    continue
+                await feed.wait(15)
         finally:
+            await feed.close()
             heartbeat.cancel()
             with suppress(asyncio.CancelledError):
                 await heartbeat

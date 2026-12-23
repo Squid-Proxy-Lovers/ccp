@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::response::{Error, Reply};
+use super::response::Error;
 use super::*;
 use crate::instance_tls::CapturedPeer;
 use anyhow::Context as ErrorContext;
@@ -11,6 +11,7 @@ use ccp_transport::{
     websocket::{WebSocketStream, tungstenite::protocol::Role},
     websocket_config,
 };
+use http_body_util::BodyExt;
 use hyper::{Request, body::Incoming, server::conn::http1, service::service_fn};
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::{
@@ -225,7 +226,7 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
         let index = count.fetch_add(1, Ordering::Relaxed);
         async move {
             let reply = if index >= 100 {
-                Error::Unavailable.reply()
+                response::close(Error::Unavailable.reply())
             } else if tunnel::handles(request.uri().path()) && slot.is_some() {
                 match slot.filter(|_| index == 0) {
                     Some(slot) => tunnel::accept(request, &slot)
@@ -233,13 +234,9 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
                     None => response::close(Error::BadRequest.reply()),
                 }
             } else {
-                handle(context, request).await
+                return Ok::<_, Infallible>(handle(context, request, index >= 99).await);
             };
-            Ok::<_, Infallible>(if index >= 99 {
-                response::close(reply)
-            } else {
-                reply
-            })
+            Ok::<_, Infallible>(reply.map(BodyExt::boxed_unsync))
         }
     });
     let mut builder = http1::Builder::new();
@@ -263,16 +260,27 @@ async fn serve_http<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
     .transpose()
     .map(Option::flatten)
 }
-async fn handle(context: Arc<Context>, request: Request<Incoming>) -> Reply {
+async fn handle(
+    context: Arc<Context>,
+    request: Request<Incoming>,
+    close: bool,
+) -> events::Response {
     let input = match request::read(request).await {
         Ok(input) => input,
-        Err(error) => return response::close(error.reply()),
+        Err(error) => return response::close(error.reply()).map(BodyExt::boxed_unsync),
     };
-    match tokio::task::spawn_blocking(move || dispatch::dispatch(&context, input)).await {
+    if events::handles(&input.path) {
+        return events::subscribe(context, input)
+            .await
+            .unwrap_or_else(|err| response::close(err.reply()).map(BodyExt::boxed_unsync));
+    }
+    let reply = match tokio::task::spawn_blocking(move || dispatch::dispatch(&context, input)).await
+    {
         Ok(Ok(reply)) => reply,
         Ok(Err(error)) => error.reply(),
         Err(_task_error) => response::close(Error::Unavailable.reply()),
-    }
+    };
+    (if close { response::close(reply) } else { reply }).map(BodyExt::boxed_unsync)
 }
 
 #[cfg(test)]

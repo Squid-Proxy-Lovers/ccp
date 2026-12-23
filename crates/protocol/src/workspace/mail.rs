@@ -18,6 +18,14 @@ pub enum Command {
     Board,
     TaskCreate(TaskCreate),
     TaskUpdate(TaskUpdate),
+    TaskClaim {
+        id: String,
+        revision: i64,
+    },
+    TaskRenew {
+        id: String,
+        revision: i64,
+    },
     Broadcast {
         group_id: Option<String>,
         body: String,
@@ -217,6 +225,10 @@ pub struct TaskUpdate {
 
 #[derive(Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lease_until: Option<i64>,
+    #[serde(default)]
+    pub recoveries: u32,
     pub group_id: Option<String>,
     pub group_name: Option<String>,
     pub id: String,

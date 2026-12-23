@@ -14,6 +14,7 @@ from pydantic import Field
 
 from .workspace_config import configured_agent
 from .workspace_content import ContentScope, PageLimit, validate_limit
+from .workspace_events import EventFeed
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_values import canonical_uuid, object_result
 
@@ -57,13 +58,16 @@ class Inbox:
             raise ToolError("wait_seconds must be between 0 and 25")
         loop = asyncio.get_running_loop()
         deadline = loop.time() + wait_seconds
-        while True:
-            result = await self.request("poll", limit=limit)
-            remaining = deadline - loop.time()
-            if result["messages"] or remaining <= 0:
-                return result
-            # No SQLite lease, CLI process or MCP worker slot is held during this wait.
-            await asyncio.sleep(min(remaining, 2.0))
+        feed = EventFeed(self, "messages")
+        try:
+            while True:
+                result = await self.request("poll", limit=limit)
+                if result["messages"] or loop.time() >= deadline:
+                    return result
+                # The initial sync closes the gap after an empty inbox read.
+                await feed.wait(2, deadline=deadline)
+        finally:
+            await feed.close()
 
 
 class WorkspaceMailTools:

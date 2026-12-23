@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::coordination::validate_text;
 use super::*;
+mod leases;
 
 fn ready(assignee: &Option<String>) -> String {
     if assignee.is_some() {
@@ -82,6 +83,8 @@ impl Inbox<'_> {
             ready(&assignee)
         };
         let task = Task {
+            lease_until: None,
+            recoveries: 0,
             id: Uuid::new_v4().to_string(),
             title: input.title.clone(),
             details: input.details.clone(),
@@ -155,7 +158,8 @@ impl Inbox<'_> {
         {
             return Err(ContentError::Forbidden.into());
         }
-        if task.revision != update.revision
+        if task.lease_until.is_some_and(|until| until <= self.now)
+            || task.revision != update.revision
             || task.state == "completed"
             || task.updated_at > self.now
         {
@@ -192,6 +196,9 @@ impl Inbox<'_> {
         if old != input.assignee {
             task.assignee.clone_from(&input.assignee);
             task.assigned_by = task.assignee.as_ref().map(|_| self.agent.to_owned());
+        }
+        if input.state != "working" || old != input.assignee {
+            task.lease_until = None;
         }
         task.updated_by = self.agent.into();
         task.revision += 1;

@@ -180,6 +180,8 @@ impl Inbox<'_> {
         match cmd {
             Command::Board => board::read(self.db, &self.workspace, self.now),
             Command::Thread { message_id } => self.thread(message_id),
+            Command::TaskClaim { id, revision } => self.claim(id, *revision),
+            Command::TaskRenew { id, revision } => self.renew_claim(id, *revision),
             Command::TaskCreate(v) => self.change(&v.operation_id, cmd, || self.create(v)),
             Command::TaskUpdate(v) => self.change(&v.operation_id, cmd, || self.update(v)),
             Command::Broadcast {
@@ -423,4 +425,38 @@ fn presence(db: &Connection, workspace: Uuid, now: i64) -> anyhow::Result<Reply>
         offline_after: OFFLINE,
         agents,
     })
+}
+
+impl AccessStore<'_> {
+    /// Recheck stream permission on each delivery. Never copy message text
+    /// or a peer's queue state into the notification channel.
+    pub(crate) fn event_access(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        agent: Option<&str>,
+        now: i64,
+    ) -> anyhow::Result<(i64, i64)> {
+        let tx = self.connection.transaction()?;
+        let snapshot = match (actor, agent) {
+            (Actor::Credential(credential), Some(agent)) => {
+                name(agent)?;
+                content::content_scope(&tx, actor, workspace, Action::WriteContext, now)?;
+                let client = authenticated_client(&tx, credential, now)?;
+                let owned:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM ccp_agents WHERE workspace_id=? AND name=? AND client_id=?)",params![workspace.to_string(),agent,client.to_string()], |r|r.get(0))?;
+                if !owned {
+                    return Err(ContentError::Forbidden.into());
+                }
+                tx.query_row("SELECT count(*),coalesce(max(sequence),0) FROM ccp_mail WHERE workspace_id=? AND recipient=? AND ack_at IS NULL",
+                    params![workspace.to_string(),agent], |r|Ok((r.get(0)?,r.get(1)?)))?
+            }
+            (Actor::AdminKey(_), None) => {
+                content::content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
+                (0, 0)
+            }
+            _ => return Err(ContentError::Forbidden.into()),
+        };
+        tx.commit()?;
+        Ok(snapshot)
+    }
 }

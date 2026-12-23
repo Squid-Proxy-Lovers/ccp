@@ -109,6 +109,8 @@
       <h2 id="task-heading" tabindex="-1" class="text-xl font-semibold tracking-tight outline-none [overflow-wrap:anywhere]"><bdi>{task ? task.title : 'New task'}</bdi></h2>
       {#if task}
         <p class="break-words text-xs text-muted-foreground">Created by {actor(task.creator)} · Updated by {actor(task.updated_by)} · {stamp(task.updated_at)} · Revision {task.revision}</p>
+        {#if latest?.lease_until}<p class="text-xs">Worker lease expires {stamp(latest.lease_until)}</p>{/if}
+        {#if latest?.recoveries}<p class="text-xs">Recovered after lease expiry {latest.recoveries} {latest.recoveries === 1 ? 'time' : 'times'}</p>{/if}
       {:else}
         <p class="text-sm text-muted-foreground">Everyone with access to this board can read task details, handoffs and results.</p>
       {/if}

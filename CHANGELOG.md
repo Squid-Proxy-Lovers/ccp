@@ -4,6 +4,10 @@
 
 ### Added
 
+- [Live updates](docs/coordination.md#live-updates) for workspace messages,
+  task assignments, status and dashboard changes with polling fallback.
+- [Task leases](docs/coordination.md#task-leases-and-recovery) with automatic
+  expiry, group reassignment, backlog recovery and stale result rejection.
 - [Hosted client updates](docs/install.md#hosted-workspace-client) for macOS
   and Linux, plus authenticated workspace discovery with `remote-sessions`.
 - [Agent inboxes](docs/agent-mail.md) with client-bound names, offline delivery,

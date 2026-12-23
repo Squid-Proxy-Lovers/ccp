@@ -27,7 +27,7 @@ use std::path::PathBuf;
 /// Its local state is the snapshot loaded when it was opened.
 pub struct ReadOnlyProfile {
     directory: PathBuf,
-    profile: WorkspaceProfile,
+    pub(super) profile: WorkspaceProfile,
 }
 
 impl ReadOnlyProfile {

@@ -60,6 +60,7 @@ impl WorkspaceServer {
                 https_tls,
                 mtls_tls,
                 state: Arc::new(State {
+                    events: events::Hub::new(),
                     identity,
                     database,
                     browser_sessions,

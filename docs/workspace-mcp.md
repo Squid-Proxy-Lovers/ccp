@@ -567,7 +567,7 @@ local errors. A timed-out renewal may have committed on the server. Preserve
 the profile and let the client's exact retry recover it.
 The underlying target resolution also has its documented page bounds.
 
-The bridge exposes 48 tools across metadata and selections, guidance, content,
+The bridge exposes 50 tools across metadata and selections, guidance, content,
 entry outcomes, status, [agent inboxes](agent-mail.md) and
 [workspace coordination](coordination.md). It does not publish guidance or
 start a server.
@@ -594,13 +594,15 @@ polling examples and optional heartbeat settings.
 | `workspace_broadcast` | Send `body` to a `group_id` or omit the group to reach all other eligible agents. |
 | `workspace_board` | Get tasks, groups, capabilities, file reservations, events and usage. |
 | `workspace_create_task` | Provide `task` with a title and optional assignee, group and prerequisites. |
+| `workspace_claim_task` | Start a [recoverable task](coordination.md#task-leases-and-recovery) using `task_id` and `revision`. |
+| `workspace_renew_task` | Extend your live lease using `task_id` and the working `revision`. |
 | `workspace_update_task` | Supply `task` with its ID, current revision, state, assignee, handoff and outcome. |
 | `workspace_set_capabilities` | Publish `capabilities` describing the model, repository, tools and skills. |
 | `workspace_reserve_file` | Request a temporary advisory `reservation` for a repository and path. |
 | `workspace_release_file` | Release your reservation using `repo` and `path`. |
 | `workspace_record_usage` | Add a `usage` report for one model with token and cost deltas. |
 
-For sends, replies, broadcasts and board changes, supply an `operation_id`
+For sends, replies, broadcasts and board changes that accept an operation ID, supply an `operation_id`
 UUID to make retries predictable. See [workspace coordination](coordination.md#mcp-tools)
 for nested arguments, assignment rules and handling an uncertain result.
 
