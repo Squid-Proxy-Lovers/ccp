@@ -22,13 +22,13 @@
 </script>
 
 <section id="update-status" tabindex="-1" aria-label="Server update status"
-  class="min-w-0 scroll-mt-20 space-y-5 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  class="min-w-0 scroll-mt-20 space-y-4 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
   <div class="flex flex-col items-center rounded-2xl bg-muted/65 px-4 py-8 text-center dark:bg-muted/50 sm:px-6 sm:py-10">
     <PixelArt scene {swim} icon={status.state === 'checking' ? 'search' : 'squid'} class="w-full max-w-xs text-primary" />
     <div role="status" aria-live="polite" aria-atomic="true" class="w-full">
       <h2 class="text-xl font-semibold tracking-tight">{summary.label}</h2>
       {#if compare}
-        <div class="mx-auto mt-5 grid w-fit max-w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 sm:gap-x-5">
+        <div class="mx-auto mt-4 grid w-fit max-w-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-3 sm:gap-x-5">
           <dl class="min-w-0">
             <dt class="text-xs text-muted-foreground">Running</dt>
             <dd class="mt-1 font-mono text-lg">{status.current}</dd>
@@ -87,7 +87,7 @@
   {#if blocked === 'disabled' && status.mode_editable}
     <p class="text-sm text-muted-foreground">Select <strong class="font-semibold text-foreground">Manual</strong> to install this release from the panel.</p>
   {:else if blocked === 'disabled'}
-    <div class="space-y-3 text-sm leading-relaxed">
+    <div class="space-y-4 text-sm leading-relaxed">
       <p>Run this on the <strong class="font-semibold">server host</strong> for a standalone install, then restart CCP.</p>
       <Command command="ccp-server update" label="Copy server update command" />
       <p class="text-muted-foreground">For Docker, pull the new image and recreate the container with the <strong class="font-semibold text-foreground">same data volume</strong>.</p>

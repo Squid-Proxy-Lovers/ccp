@@ -53,8 +53,8 @@
 </script>
 
 <section aria-labelledby={`${id}-title`} class={['@container/pane min-h-0 min-w-0 flex-col', className]}>
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 id={`${id}-title`} tabindex="-1" class="min-w-0 scroll-mt-24 rounded text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
+  <div class="flex min-h-9 flex-wrap items-center justify-between gap-2">
+    <h2 id={`${id}-title`} tabindex="-1" class="min-w-0 scroll-mt-24 rounded section-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">
       {title}
       {#if pager.loaded && !paged && !filter && pager.items.length}
         <span class="tabular ml-1 text-xs font-normal text-muted-foreground">{pager.items.length}</span>
@@ -71,7 +71,7 @@
     </div>
   </div>
   {#if create && creating}
-    <div class="max-w-xl pb-3">
+    <div class="max-w-xl">
       {@render create(() => { creating = false; query = ''; })}
     </div>
   {/if}
@@ -87,7 +87,7 @@
     </div>
   {/if}
 
-  <div bind:this={list} class="mt-3 min-h-0 overflow-y-auto md:max-h-[max(16rem,55dvh)]" aria-busy={pager.loading || undefined}>
+  <div bind:this={list} class="-mx-2 mt-2 min-h-0 overflow-y-auto md:max-h-[max(16rem,55dvh)]" aria-busy={pager.loading || undefined}>
     {#if pager.error}
       <div class="flex flex-wrap items-center justify-between gap-2 p-2 text-sm" role="alert">
         <p class="text-destructive">{pager.loaded ? 'Couldn’t refresh. Showing the previous page.' : pager.error}</p>
@@ -98,7 +98,7 @@
       <span class="sr-only" role="status">Loading {title.toLowerCase()}</span>
       <Delayed>
         {#each ['w-28', 'w-20', 'w-32', 'w-24'] as width, index (index)}
-          <div class="flex items-center gap-3 p-3" aria-hidden="true">
+          <div class="flex items-center gap-3 p-2" aria-hidden="true">
             <Skeleton class="size-9" /><Skeleton class={['h-4', width]} />
           </div>
         {/each}
@@ -119,15 +119,15 @@
           {@const tag = badge?.(item) ?? (offPage(item) ? 'Off page' : undefined)}
           <li class="min-w-0">
             <button type="button" data-row={`${kind}:${item.id}`} aria-current={selected ? 'true' : undefined} onclick={() => onselect(item)}
-              class="flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl p-2.5 text-left text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-primary/10">
+              class="flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl p-2 text-left text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=true]:bg-primary/10">
               <LibraryMark {kind} id={item.id} />
               <span class="min-w-0 flex-1">
                 <bdi class="block truncate font-medium" title={label(item)}>{label(item)}</bdi>
-                {#if detail?.(item)}<span class="block truncate text-[13px] text-muted-foreground" title={detail(item)}>{detail(item)}</span>{/if}
+                {#if detail?.(item)}<span class="block truncate text-[13px] leading-5 text-muted-foreground" title={detail(item)}>{detail(item)}</span>{/if}
                 {#if byline}<span class="block truncate text-xs text-muted-foreground @min-[32rem]/pane:hidden" title={byline}>{byline}</span>{/if}
               </span>
               {#if tag}<Badge tone="outline">{tag}</Badge>{/if}
-              <span class="hidden max-w-[40%] gap-0.5 text-right text-xs text-muted-foreground @min-[32rem]/pane:grid">
+              <span class="hidden max-w-[40%] text-right text-xs leading-5 text-muted-foreground @min-[32rem]/pane:grid">
                 {#if byline}<span class="truncate font-medium text-foreground" title={byline}>{byline}</span>{/if}
                 <time datetime={new Date(time(item)*1000).toISOString()} title={stamp(time(item))}>
                   {kind === 'entry' ? 'Updated' : 'Created'} {relative(time(item))}
@@ -141,7 +141,7 @@
     {/if}
   </div>
   {#if pager.loaded && paged}
-    <nav aria-label={`${title} pages`} class="mt-3 flex flex-wrap items-center justify-between gap-1">
+    <nav aria-label={`${title} pages`} class="mt-4 flex flex-wrap items-center justify-between gap-1">
       <span class="tabular text-xs text-muted-foreground">Page {pager.page}</span>
       <div class="flex gap-1">
         {#if pager.after}

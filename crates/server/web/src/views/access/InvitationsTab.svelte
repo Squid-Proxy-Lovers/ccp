@@ -111,7 +111,7 @@
   }
 </script>
 
-<div class="@container/inventory space-y-5 [overflow-wrap:anywhere]">
+<div class="@container/inventory space-y-4 [overflow-wrap:anywhere]">
   {#if form}
     <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" disabled={app.busy} onclick={closeForm}>
       <ArrowLeft aria-hidden="true" /> Back to invitations
@@ -124,9 +124,9 @@
       <ReadmitCard {grants} {onoutcome} />
     {/if}
   {:else}
-    <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="flex min-h-9 flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-1.5">
-        <h2 id="invitations-title" tabindex="-1" class="scroll-mt-20 text-base font-semibold tracking-tight outline-none">Invitations</h2>
+        <h2 id="invitations-title" tabindex="-1" class="scroll-mt-20 section-heading outline-none">Invitations</h2>
         <Popover label="About invitations" align="start" class="max-h-[60dvh] w-72 max-w-[calc(100vw-2rem)] -translate-x-20 overflow-y-auto"
           triggerClass="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground">
           {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}

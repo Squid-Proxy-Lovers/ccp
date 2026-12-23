@@ -119,12 +119,12 @@
 
 <StageFrame {busy}>
   <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
-    <h1 id="setup-title" tabindex="-1" class="text-4xl leading-[1.08] font-medium tracking-[-0.04em] text-balance outline-none sm:text-5xl">
+    <h1 id="setup-title" tabindex="-1" class="stage-heading outline-none">
       {titles[step]}
     </h1>
 
     {#if step === 'details'}
-      <form class="mt-8 grid grid-cols-1 gap-5" onsubmit={event => { event.preventDefault(); void claim(); }}
+      <form class="mt-8 grid grid-cols-1 gap-4" onsubmit={event => { event.preventDefault(); void claim(); }}
         oninput={() => { invalidField = null; error = ''; }}>
         <div class="grid gap-2">
           <label for="setup-workspace" class="text-sm font-medium">Workspace name</label>
@@ -139,24 +139,24 @@
           {#if invalidField === 'operator'}{@render alert()}{/if}
         </div>
         {#if !invalidField}{@render alert()}{/if}
-        <Button type="submit" class="mt-1 h-11 w-full" {busy}>
+        <Button type="submit" class="mt-2 h-11 w-full" {busy}>
           {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
         </Button>
       </form>
-      <GettingStarted topic="server" />
+      <div class="mt-4"><GettingStarted topic="server" /></div>
     {:else if step === 'keys' && keys}
-      <p class="mt-3 text-muted-foreground">Shown once. Keep both keys private.</p>
-      <div class="mt-7 grid grid-cols-1 gap-5">
+      <p class="mt-2 text-muted-foreground">Shown once. Keep both keys private.</p>
+      <div class="mt-8 grid grid-cols-1 gap-6">
         <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} oncopy={keyCopied}
           hint="Edit context and manage access to this workspace." />
         <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} oncopy={keyCopied}
           hint="Manage the server and create workspaces. Can’t edit workspace content." />
         <p role="status" class="sr-only">{copied}</p>
         {@render alert()}
-        <label class="flex cursor-pointer items-center gap-2.5 py-1 text-sm">
+        <label class="flex cursor-pointer items-center gap-2 py-1 text-sm">
           <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
         </label>
-        <div class="grid gap-1">
+        <div class="grid gap-2">
           <Button class="h-11" disabled={!acknowledged} onclick={() => open('workspace_owner_key')}>
             Open workspace <ArrowRight aria-hidden="true" />
           </Button>
@@ -164,14 +164,14 @@
         </div>
       </div>
     {:else if step === 'uncertain'}
-      <div class="mt-5 grid gap-6">
+      <div class="mt-2 grid gap-6">
         <p class="text-muted-foreground">The server didn’t confirm workspace creation. Check before trying again.</p>
         {@render alert()}
         <Button class="h-11" {busy} onclick={() => void checkStatus()}>{busy ? 'Checking…' : 'Check status'}</Button>
       </div>
     {:else if step === 'complete'}
-      <p class="mt-4 text-muted-foreground">Sign in with a saved admin key.</p>
-      <a href="/admin" class="mt-7 flex h-11 items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring">
+      <p class="mt-2 text-muted-foreground">Sign in with a saved admin key.</p>
+      <a href="/admin" class="mt-8 flex h-11 items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring">
         Sign in <ArrowRight class="size-4" aria-hidden="true" />
       </a>
     {/if}

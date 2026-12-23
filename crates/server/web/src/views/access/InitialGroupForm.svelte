@@ -50,7 +50,7 @@
 </script>
 
 <form class="@container/invite max-w-2xl" onsubmit={submit} aria-labelledby="group-title">
-  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 @min-[32rem]/invite:grid-cols-2">
+  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-4 @min-[32rem]/invite:grid-cols-2 @min-[32rem]/invite:gap-x-8">
     <div class="col-span-full space-y-1">
       <h3 id="group-title" class="font-semibold tracking-tight">Configure initial group enrollment</h3>
       <p class="text-sm leading-relaxed text-muted-foreground">

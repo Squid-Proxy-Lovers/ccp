@@ -177,6 +177,7 @@ Find technical references in the [documentation index](docs/README.md).
 - [Native server](docs/server.md), [native client](docs/client.md) and [droplet exchange](docs/droplet-format.md)
 - [Administration skills](skills/INSTALL.md) for local setup, access, guidance and shelf management
 - [Discord notifications](integrations/discord/README.md) and the separate [read-only bot](integrations/discord-bot/README.md)
+- [Optional panel Manager](integrations/manager/README.md)
 - [Discord and Slack sign-in](integrations/oauth/README.md)
 - [Workspace templates](templates/README.md) for experiments, reviews and research handoffs
 - [Collaboration examples](docs/use-cases.md)

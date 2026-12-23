@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Browser-only topic classification and optional local, read-only chat.
+//! Only the classifier can contact paired providers, using the fixed vocabulary.
+use super::*;
+use crate::foundation::{AdminKeyIdentity, AdminKeyScope};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+mod chat;
+pub(super) use chat::handle as chat;
+
+pub(super) const PATH: &str = "/api/v1/admin/manager";
+pub(super) const CHAT_PATH: &str = "/api/v1/admin/manager/chat";
+
+pub(super) struct Manager {
+    directory: Option<PathBuf>,
+    chat_socket: Option<PathBuf>,
+    pub(super) chat_model: Option<String>,
+    slots: tokio::sync::Semaphore,
+}
+
+impl Manager {
+    pub(super) fn configured() -> Option<Self> {
+        let mut manager = Self::parse(std::env::var_os("CCP_MANAGER")?.into())?;
+        manager.chat_socket = std::env::var_os("CCP_MANAGER_CHAT_SOCKET")
+            .map(PathBuf::from)
+            .filter(|path| cfg!(unix) && path.is_absolute());
+        manager.chat_model = std::env::var("CCP_MANAGER_CHAT_MODEL")
+            .ok()
+            .filter(|label| chat::model_label(label));
+        Some(manager)
+    }
+
+    pub(super) fn chat_enabled(&self) -> bool {
+        self.chat_socket.as_deref().is_some_and(chat::private)
+    }
+
+    fn parse(setting: PathBuf) -> Option<Self> {
+        let directory = if setting == Path::new("local") {
+            None
+        } else if cfg!(unix) && setting.is_absolute() {
+            Some(setting)
+        } else {
+            return None;
+        };
+        Some(Self {
+            directory,
+            chat_socket: None,
+            chat_model: None,
+            slots: tokio::sync::Semaphore::new(2),
+        })
+    }
+
+    pub(super) fn mode(&self) -> &'static str {
+        if self.directory.is_some() {
+            "connector"
+        } else {
+            "local"
+        }
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Provider {
+    Claude,
+    Codex,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum Operation {
+    Prepare,
+    Connect,
+    Plan,
+    Disconnect,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    provider: Provider,
+    operation: Operation,
+    workspace_id: Option<String>,
+    nonce: String,
+    topics: Vec<String>,
+}
+
+// This is the entire vocabulary on the wire. Canonical order and uniqueness
+// prevent a question, identifier or pasted capability becoming a free-text channel.
+const TOPICS: &[&str] = &[
+    "access",
+    "active",
+    "archived",
+    "books",
+    "clients",
+    "create",
+    "design",
+    "entries",
+    "expiring",
+    "instance",
+    "invitations",
+    "list",
+    "open",
+    "overview",
+    "pending",
+    "reviews",
+    "setup",
+    "shelves",
+    "workspaces",
+];
+
+impl Request {
+    fn validate(&self) -> Result<(), Error> {
+        if dispatch::id(&self.nonce)?.to_string() != self.nonce
+            || self.topics.is_empty() == (self.operation == Operation::Plan)
+            || self.topics.len() > TOPICS.len()
+            || !self.topics.iter().is_sorted_by(|a, b| a < b)
+            || self
+                .topics
+                .iter()
+                .any(|word| !TOPICS.contains(&word.as_str()))
+        {
+            return Err(Error::BadRequest);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Plan {
+    Overview,
+    Invitations,
+    Workspaces,
+    CreateShelf,
+    CreateWorkspace,
+    Unknown,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+enum Outcome {
+    Connected {},
+    Disconnected {},
+    Denied {},
+    Unavailable {},
+    Planned { plan: Plan },
+}
+
+struct Binding {
+    code: String,
+    identity: AdminKeyIdentity,
+    selected: bool,
+}
+
+impl Binding {
+    fn permits(&self, plan: &Plan) -> bool {
+        let workspace = matches!(self.identity.scope, AdminKeyScope::Workspace(_));
+        match plan {
+            Plan::Unknown => true,
+            Plan::Overview => self.selected,
+            Plan::Invitations => workspace,
+            Plan::CreateShelf => {
+                workspace
+                    && self
+                        .identity
+                        .permissions
+                        .as_ref()
+                        .is_some_and(|p| p.includes("create_shelf"))
+            }
+            Plan::Workspaces | Plan::CreateWorkspace => !workspace && !self.selected,
+        }
+    }
+}
+
+struct Authority {
+    csrf: String,
+    identity: AdminKeyIdentity,
+    selected: Option<Uuid>,
+    archived: bool,
+}
+
+fn authority(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    input: &Input,
+    workspace_id: Option<&str>,
+    now: i64,
+) -> Result<Authority, Error> {
+    let session = resolve(state, store, input)?;
+    let identity = handlers::identity(store, session.key_id, now)?;
+    let selected = workspace_id.map(dispatch::id).transpose()?;
+    if let AdminKeyScope::Workspace(id) = identity.scope
+        && selected != Some(id)
+    {
+        return Err(Error::Forbidden);
+    }
+    let archived = if let Some(id) = selected {
+        store
+            .workspace_administration(Actor::AdminKey(identity.key_id), id, now)
+            .map_err(|error| response::operation(error, Error::Forbidden))?
+            .workspace
+            .archived
+    } else {
+        false
+    };
+    Ok(Authority {
+        csrf: session.csrf,
+        identity,
+        selected,
+        archived,
+    })
+}
+
+fn bind(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    input: &Input,
+    request: &Request,
+    now: i64,
+) -> Result<Binding, Error> {
+    let Authority {
+        csrf,
+        identity,
+        selected,
+        archived,
+    } = authority(state, store, input, request.workspace_id.as_deref(), now)?;
+    let workspace = matches!(identity.scope, AdminKeyScope::Workspace(_));
+    // A socket name is useful only to this browser session and this tab's
+    // fresh pairing nonce. The connector never gets a CCP credential or ID.
+    let context = serde_json::to_vec(&(
+        "ccp-manager-v1",
+        csrf,
+        &request.nonce,
+        &request.provider,
+        workspace,
+        &request.workspace_id,
+        archived,
+        identity.is_owner,
+        identity.key_restricted,
+        &identity.permissions,
+    ))
+    .map_err(|_encoding| Error::Unavailable)?;
+    let digest = Sha256::digest(context);
+    let code = digest
+        .iter()
+        .take(16)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    Ok(Binding {
+        code,
+        identity,
+        selected: selected.is_some(),
+    })
+}
+
+pub(super) fn handle(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    input: &Input,
+    now: i64,
+) -> Result<Reply, Error> {
+    let manager = state
+        .browser_sessions
+        .manager
+        .as_ref()
+        .ok_or(Error::NotFound)?;
+    let directory = manager.directory.as_deref().ok_or(Error::NotFound)?;
+    let request: Request = dispatch::decode(&input.body)?;
+    request.validate()?;
+    let before = bind(state, store, input, &request, now)?;
+    if request.operation == Operation::Prepare {
+        return response::success(serde_json::json!({"pairing": before.code}));
+    }
+    let _slot = manager
+        .slots
+        .try_acquire()
+        .map_err(|_busy| Error::Unavailable)?;
+    let outcome = exchange(directory, &before.code, &request)?;
+    let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
+    let current = bind(state, store, input, &request, now)?;
+    if current.code != before.code {
+        return Err(Error::Forbidden);
+    }
+    match (&request.operation, outcome) {
+        (Operation::Plan, Outcome::Planned { plan }) if !current.permits(&plan) => {
+            response::success(Outcome::Planned {
+                plan: Plan::Unknown,
+            })
+        }
+        (Operation::Plan, value @ Outcome::Planned { .. })
+        | (Operation::Connect, value @ Outcome::Connected {})
+        | (Operation::Disconnect, value @ Outcome::Disconnected {})
+        | (_, value @ (Outcome::Denied {} | Outcome::Unavailable {})) => response::success(value),
+        _ => Err(Error::Unavailable),
+    }
+}
+
+#[cfg(unix)]
+fn exchange(directory: &Path, code: &str, request: &Request) -> Result<Outcome, Error> {
+    use std::os::unix::fs::{FileTypeExt, MetadataExt};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let path = directory.join(code);
+    let dir = directory
+        .symlink_metadata()
+        .map_err(|_missing| Error::Unavailable)?;
+    let socket = path
+        .symlink_metadata()
+        .map_err(|_missing| Error::Unavailable)?;
+    if !dir.is_dir()
+        || !socket.file_type().is_socket()
+        || dir.uid() != socket.uid()
+        || dir.mode() & 0o077 != 0
+        || socket.mode() & 0o077 != 0
+    {
+        return Err(Error::Unavailable);
+    }
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "provider": request.provider, "operation": request.operation, "topics": request.topics
+    }))
+    .map_err(|_encoding| Error::Unavailable)?;
+    // Dispatch runs on the blocking pool. Bound the whole exchange, including
+    // connect and a slow/trickling reply. No DB transaction is held here.
+    let transfer = async {
+        let mut stream = tokio::net::UnixStream::connect(path).await?;
+        stream.write_all(&bytes).await?;
+        stream.shutdown().await?;
+        let mut reply = Vec::new();
+        stream.take(257).read_to_end(&mut reply).await?;
+        Ok::<_, std::io::Error>(reply)
+    };
+    let reply = tokio::runtime::Handle::current()
+        .block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(25), transfer).await
+        })
+        .map_err(|_timeout| Error::Timeout)?
+        .map_err(|_socket| Error::Unavailable)?;
+    if reply.len() > 256 {
+        return Err(Error::Unavailable);
+    }
+    serde_json::from_slice(&reply).map_err(|_reply| Error::Unavailable)
+}
+
+#[cfg(not(unix))]
+fn exchange(_directory: &Path, _code: &str, _request: &Request) -> Result<Outcome, Error> {
+    Err(Error::NotFound)
+}
+
+#[cfg(test)]
+mod tests;

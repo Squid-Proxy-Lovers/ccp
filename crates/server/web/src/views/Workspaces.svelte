@@ -106,7 +106,7 @@
   }
 </script>
 
-<div class="@container space-y-6">
+<div class="@container page-stack">
   <PageHeader title="Workspaces">
     {#snippet actions()}
       <Button id="new-workspace" variant={creating ? 'ghost' : 'default'} aria-expanded={creating && !ownerKeyPending}
@@ -156,74 +156,76 @@
         onclick={() => page(app.workspacesAfter, 'workspaces-retry')}>Retry</Button>{/snippet}
     </Alert>
   {/if}
-  {#if app.workspaces.length}
-    <div class="flex flex-wrap items-center justify-between gap-3">
-      <Tabs label="Workspace status" bind:value={filter} items={[
-        {value: 'all', label: 'All', count: list.counts.all},
-        {value: 'active', label: 'Active', count: list.counts.active},
-        {value: 'archived', label: 'Archived', count: list.counts.archived}
-      ]} />
-      <div class="relative w-full @min-[38rem]:w-64">
-        <Search aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input id="workspace-filter" bind:value={search} class="rounded-lg pr-9 pl-9 text-base sm:text-sm"
-          aria-label={paged ? 'Filter this page by name or ID' : 'Find a workspace by name or ID'}
-          autocomplete="off" spellcheck={false} placeholder={paged ? 'Filter this page' : 'Find by name or ID'} />
-        {#if search}
-          <button type="button" aria-label="Clear search" class="absolute top-0 right-0 grid size-9 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
-            onclick={() => { search = ''; document.getElementById('workspace-filter')?.focus(); }}><X class="size-4" /></button>
-        {/if}
+  <div class="space-y-4 empty:hidden">
+    {#if app.workspaces.length}
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <Tabs label="Workspace status" bind:value={filter} items={[
+          {value: 'all', label: 'All', count: list.counts.all},
+          {value: 'active', label: 'Active', count: list.counts.active},
+          {value: 'archived', label: 'Archived', count: list.counts.archived}
+        ]} />
+        <div class="relative w-full @min-[38rem]:w-64">
+          <Search aria-hidden="true" class="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input id="workspace-filter" bind:value={search} class="rounded-lg pr-9 pl-9 text-base sm:text-sm"
+            aria-label={paged ? 'Filter this page by name or ID' : 'Find a workspace by name or ID'}
+            autocomplete="off" spellcheck={false} placeholder={paged ? 'Filter this page' : 'Find by name or ID'} />
+          {#if search}
+            <button type="button" aria-label="Clear search" class="absolute top-0 right-0 grid size-9 cursor-pointer place-items-center rounded-md text-muted-foreground hover:text-foreground"
+              onclick={() => { search = ''; document.getElementById('workspace-filter')?.focus(); }}><X class="size-4" /></button>
+          {/if}
+        </div>
       </div>
-    </div>
-    {#if list.rows.length}
-      <ul aria-label="Workspaces" class="grid grid-cols-1 gap-1">
-        {#each list.rows as workspace (workspace.id)}
-          {@const current = workspace.id === app.workspace?.id}
-          {@const working = app.working(`open:${workspace.id}`)}
-          <li class="group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xl px-2 py-2.5 hover:bg-muted/60 @min-[38rem]:grid-cols-[auto_minmax(0,1fr)_7rem_12rem_auto] @min-[38rem]:px-3">
-            <WorkspaceAvatar id={workspace.id} class="row-span-2 size-10 @min-[38rem]:row-span-1" />
-            <button type="button" class="min-w-0 cursor-pointer text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
-              aria-label={`Open ${workspace.name}`} aria-busy={working} onclick={() => open(workspace)}>
-              <bdi class="[overflow-wrap:anywhere]">{workspace.name}</bdi>
-              {#if current}<span class="ml-2 text-xs text-muted-foreground">Current</span>{/if}
-            </button>
-            <span class="row-span-2 @min-[38rem]:row-span-1">
-              {#if workspace.archived}<Badge tone="warning">Archived</Badge>{:else}<Badge tone="success">Active</Badge>{/if}
-            </span>
-            <button type="button" aria-label={`Copy workspace ID for ${workspace.name}`} title={workspace.id} onclick={() => void copyId(workspace.id)}
-              class="relative col-start-2 row-start-2 flex min-h-8 w-fit max-w-full cursor-pointer items-center gap-2 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring @min-[38rem]:col-start-auto @min-[38rem]:row-start-auto">
-              <span class="truncate font-mono">{workspace.id.slice(0, 8)}…{workspace.id.slice(-6)}</span>
-              {#if copied === workspace.id}<Check class="size-3.5 shrink-0 text-success-text" />{:else}<Copy class="size-3.5 shrink-0" />{/if}
-            </button>
-            <ChevronRight class="row-span-2 size-4 text-muted-foreground group-hover:text-foreground @min-[38rem]:row-span-1" aria-hidden="true" />
-            {#if manual === workspace.id}
-              <Input id="workspace-id-copy" aria-label="Copy workspace ID manually" readonly value={workspace.id} class="relative col-span-full mt-2 font-mono text-xs" />
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <Empty art="search" title={paged ? 'No matches on this page' : 'No matching workspaces'}>
-        <Button variant="outline" size="sm" onclick={clear}>Clear filters</Button>
-      </Empty>
+      {#if list.rows.length}
+        <ul aria-label="Workspaces" class="-mx-2 grid grid-cols-1 @min-[38rem]:-mx-3">
+          {#each list.rows as workspace (workspace.id)}
+            {@const current = workspace.id === app.workspace?.id}
+            {@const working = app.working(`open:${workspace.id}`)}
+            <li class="group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xl px-2 py-3 hover:bg-muted/60 @min-[38rem]:grid-cols-[auto_minmax(0,1fr)_7rem_12rem_auto] @min-[38rem]:px-3">
+              <WorkspaceAvatar id={workspace.id} class="row-span-2 size-10 @min-[38rem]:row-span-1" />
+              <button type="button" class="min-w-0 cursor-pointer text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                aria-label={`Open ${workspace.name}`} aria-busy={working} onclick={() => open(workspace)}>
+                <bdi class="[overflow-wrap:anywhere]">{workspace.name}</bdi>
+                {#if current}<span class="ml-2 text-xs text-muted-foreground">Current</span>{/if}
+              </button>
+              <span class="row-span-2 @min-[38rem]:row-span-1">
+                {#if workspace.archived}<Badge tone="warning">Archived</Badge>{:else}<Badge tone="success">Active</Badge>{/if}
+              </span>
+              <button type="button" aria-label={`Copy workspace ID for ${workspace.name}`} title={workspace.id} onclick={() => void copyId(workspace.id)}
+                class="relative col-start-2 row-start-2 flex min-h-8 w-fit max-w-full cursor-pointer items-center gap-2 rounded-md text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring @min-[38rem]:col-start-auto @min-[38rem]:row-start-auto">
+                <span class="truncate font-mono">{workspace.id.slice(0, 8)}…{workspace.id.slice(-6)}</span>
+                {#if copied === workspace.id}<Check class="size-3.5 shrink-0 text-success-text" />{:else}<Copy class="size-3.5 shrink-0" />{/if}
+              </button>
+              <ChevronRight class="row-span-2 size-4 text-muted-foreground group-hover:text-foreground @min-[38rem]:row-span-1" aria-hidden="true" />
+              {#if manual === workspace.id}
+                <Input id="workspace-id-copy" aria-label="Copy workspace ID manually" readonly value={workspace.id} class="relative col-span-full mt-2 font-mono text-xs" />
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <Empty art="search" title={paged ? 'No matches on this page' : 'No matching workspaces'}>
+          <Button variant="outline" size="sm" onclick={clear}>Clear filters</Button>
+        </Empty>
+      {/if}
+    {:else if !creating && !ownerKeyPending && !app.workspaceListFailed}
+      <Empty art="squid" title={paged ? 'No workspaces on this page' : 'No workspaces yet'}
+        description={paged ? undefined : 'Create a workspace to start sharing context.'} />
     {/if}
-  {:else if !creating && !ownerKeyPending && !app.workspaceListFailed}
-    <Empty art="squid" title={paged ? 'No workspaces on this page' : 'No workspaces yet'}
-      description={paged ? undefined : 'Create a workspace to start sharing context.'} />
-  {/if}
-  {#if paged}
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs text-muted-foreground">{list.rows.length} of {app.workspaces.length} on this page</span>
-      <div class="flex gap-1">
-        <Button size="sm" variant="ghost" disabled={!app.workspacesAfter} busy={app.working('workspaces-first')} onclick={() => page(null, 'workspaces-first')}><ChevronLeft /> First</Button>
-        <Button size="sm" variant="ghost" disabled={!app.workspacesNext} busy={app.working('workspaces-next')} onclick={() => page(app.workspacesNext, 'workspaces-next')}>Next <ChevronRight /></Button>
+    {#if paged}
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span class="text-xs text-muted-foreground">{list.rows.length} of {app.workspaces.length} on this page</span>
+        <div class="flex gap-1">
+          <Button size="sm" variant="ghost" disabled={!app.workspacesAfter} busy={app.working('workspaces-first')} onclick={() => page(null, 'workspaces-first')}><ChevronLeft /> First</Button>
+          <Button size="sm" variant="ghost" disabled={!app.workspacesNext} busy={app.working('workspaces-next')} onclick={() => page(app.workspacesNext, 'workspaces-next')}>Next <ChevronRight /></Button>
+        </div>
       </div>
-    </div>
-  {/if}
+    {/if}
+  </div>
 
   <details class="group/lookup">
     <summary class="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
       <History class="size-4" /> Check deletion status <ChevronDown class="size-4 group-open/lookup:rotate-180" />
     </summary>
-    <div class="mt-3"><DeletionLookup /></div>
+    <div class="mt-4"><DeletionLookup /></div>
   </details>
 </div>

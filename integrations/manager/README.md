@@ -1,0 +1,104 @@
+# Optional panel Manager
+
+Manager is off by default. Leave `CCP_MANAGER` unset to keep the normal panel. The server reads it at startup.
+
+## Local use
+
+Set `CCP_MANAGER=local` on the CCP server and restart it. No additional service, provider, credentials or database changes are needed. This mode works on the normal HTTPS panel hosts, including Windows.
+
+Sign into CCP as usual. Tab to **Open Manager** in the top right and press Enter. Manager opens on the right with a read-only summary. On wide screens you can work beside it. On smaller screens it opens over the page. Enter sends a message, Shift+Enter adds a line, and Escape closes the panel. Shortcuts stay local, including while paired. Without a model, local mode answers a fixed set of task requests and suggests available actions for other messages.
+
+- With a workspace key, ask “Which invitations are still open?” Manager filters the same 16-row pages as Access, using the current issuer, closure, expiry, revocation and usage flags. Use **Next page** even if none are open on this page. Group, role and ID suffix identify invitations without exposing links.
+- A workspace key with effective `create_shelf` on an active workspace can add one named, empty shelf.
+- With an instance key, the workspace summary shows aggregate counts for up to 100 workspaces. Opening a workspace gives read-only overview counts. Invitation inventory and shelf creation require that workspace's key.
+- In **Workspaces**, an instance operator can ask “Help me set up a workspace for design reviews.” Supply a workspace name and new owner name. Creation gives the new owner full access and a non-expiring key. Close Manager to save the key shown once in Workspaces.
+
+**Review change** freezes the names, target and effect. **Cancel** discards the proposal. Only the explicit confirmation sends a create request. A lost reply can mean the server committed. Refresh Workspaces or Context and check before starting another creation. If an owner key was lost, use the existing host owner-key recovery procedure. Manager never retries a write or recovers a secret from chat.
+
+## Optional on-host chat
+
+For free-form questions, run the separate CPU model adapter on a trusted Linux host. The [adapter setup](optional_local/chat.py) includes the model download, checksum and startup command. Use a private directory outside the served files. Run the adapter and CCP as the same OS user, with a mode-0700 directory and a mode-0600 socket.
+
+Start the adapter, set `CCP_MANAGER=local` and `CCP_MANAGER_CHAT_SOCKET` to the absolute path of its `chat.sock` file, then start CCP. To turn off chat, unset the socket path and restart CCP. No model download or inference runs during a standard CCP install. The optional adapter uses Qwen2.5-1.5B-Instruct. Set `CCP_MANAGER_CHAT_MODEL="Qwen2.5 1.5B Instruct"` on the CCP host to label this model in the composer. Omit the variable if the model is unknown. This is independent of your external provider's model selection.
+
+On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. The panel keeps up to 24 messages in memory and clears them on close or scope change. Keep secrets out of messages. Replies are plain text and can be inaccurate. Use **Summary** and **Open invitations** for current data. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
+
+The external connector uses only the topics shown in the preview. Pairing a provider never sends the local conversation to it.
+
+## Composer controls
+
+Choose the model name to switch between on-host AI and built-in shortcuts. Ask “What model are you?” to check the configured mode. The panel answers this locally without sending the question to a model. With a paired provider, it shows the task routing model and effort.
+
+**Composer settings** lets you select concise, balanced or detailed on-host replies, turn off workspace context, keep shortcuts visible or change the Enter key. When context is off, the adapter receives only the current question. Changing the context setting clears the history sent to the model. Use the shortcuts menu to run a direct CCP read.
+
+## Optional provider connection
+
+For a trusted single-operator Unix server with a private terminal, install Python 3.10+ with system HTTPS trust. Use the supplied `connector.py` from this directory. No provider CLI, browser extension or admin MCP is required. The API key modes need only the standard library. ChatGPT plan sign-in additionally needs a private virtual environment and a browser on the connector host.
+
+1. As the Unix user running CCP, create a new private directory outside the data directory and any served path. Use a short absolute path to fit the Unix socket name. For example, run `mkdir -m 700 "$HOME/.ccp-planner"`.
+2. Set `CCP_MANAGER` on the server process to the **expanded absolute path** of that directory, then restart CCP. For a shell launch use `export CCP_MANAGER="$HOME/.ccp-planner"` before the normal start command. The path itself stays on the host.
+3. In Manager, select **Connect a provider**. For a ChatGPT plan, follow [Sign in with ChatGPT](#sign-in-with-chatgpt) below. For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
+
+```sh
+python3 -I -S connector.py claude "$HOME/.ccp-planner"
+python3 -I -S connector.py codex "$HOME/.ccp-planner"
+```
+
+4. Enter the code from **your own** Manager tab, then your own provider API key, at the hidden terminal prompts. Keep both private. Never enter a provider key into CCP, a command argument or an environment variable. Never pair with someone else's code. Wait for **Ready**, then press **Connect**. This checks model access via the provider's model lookup. Inference is billed to the provider account.
+5. Type a question, check the exact topics beneath it, then send. **Disconnect** ends the connection. Ctrl+C in the terminal also stops the connector. Revoke the API key at the provider to invalidate the key itself.
+
+The private connector serves one pairing for up to 15 minutes. Closing the panel clears the conversation, unsent text, reads and proposals. A connected provider remains selected for the same view until disconnect, expiry, refresh, navigation, session change or a permission change. A dropped tab or interrupted disconnect can leave the separate process waiting until its own timeout. Stop it in the terminal to end it immediately. Cancelling a request discards its result. Already transmitted topics may still be processed and billed. On a failed sign-in, timeout, refusal or malformed response, check the terminal, stop any old process and pair again. Local tasks remain available. There is no automatic resend or provider switch.
+
+### Sign in with ChatGPT
+
+Use the ChatGPT account you use for Codex. This [open-source sign-in preview](https://developers.openai.com/siwc/token-sharing-open-source) is for eligible, locally hosted installs. It requires a fresh browser authorization for CCP Manager and uses your ChatGPT plan or credits. Skip this option for a paid, hosted or shared service. Account, workspace, region, model and app limits apply.
+
+1. Complete the private directory and server setup above. On the same machine, in a trusted copy of this directory, prepare a separate virtual environment for [ID token verification](https://pyjwt.readthedocs.io/en/stable/api.html).
+
+   ```sh
+   python3 -m venv "$HOME/.ccp-manager-venv"
+   "$HOME/.ccp-manager-venv/bin/python" -I -m pip install 'PyJWT[crypto]==2.15.1'
+   ```
+
+2. Select **Continue with ChatGPT**. In the private host terminal, run the following command. Enter your own tab's full pairing code including `chatgpt-` at the hidden prompt. Pick an existing local registration label or enter a new one like `work` for a different account or workspace.
+
+   ```sh
+   "$HOME/.ccp-manager-venv/bin/python" -I connector.py chatgpt "$HOME/.ccp-planner"
+   ```
+
+3. Open the private link in a browser on that machine within ten minutes. Review the account, workspace and ChatGPT plan permission. The connector accepts one browser callback on a temporary `127.0.0.1` port and validates [the authorization code, ID token and granted permissions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Keep sign-in URLs and codes private. Never paste them into the panel.
+4. Acknowledge plan use in the terminal on first registration. At **Ready**, choose **Connect** in Manager. This checks the signed-in account's catalog for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Review the topics before sending. Only a completed [Responses request](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) confirms inference access. Check [Manage usage](https://chatgpt.com/settings/usage) if a limit is reached.
+5. Choose **Disconnect** or press Ctrl+C in the terminal. On exit or timeout the connector attempts to [revoke the renewable session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) and discards the in-memory credentials. Check the terminal for the outcome. If revocation is unconfirmed or the host stopped abruptly, disconnect CCP Manager in ChatGPT settings. Your other sessions and CLI profile remain separate.
+
+The owner-only `chatgpt/` subdirectory holds a stable random host ID, registration labels, issued client IDs and hashes of verified account subjects. Keep it private and unique to this installation. Tokens are never saved to disk or refreshed. Reuse the same label when signing back into a registered account. A declined or expired grant ends pairing. To switch accounts or billing methods, disconnect and start a new pairing.
+
+## Provider support and limits
+
+These are direct, tool-free API connections. Provider authentication is independent of CCP authorization. Neither Claude Code nor Codex runs on the server. Manager never reads CLI login caches, shell configuration, project files or ambient API keys.
+
+- **Claude** uses a workspace-scoped Anthropic Developer API key, model read access and [Messages structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) with [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/overview) (`claude-sonnet-5-6`) at [medium effort](https://platform.claude.com/docs/en/build-with-claude/effort). Use a key from [Claude Console](https://platform.claude.com/). Organization-wide keys requiring a workspace header are unsupported. [Claude Code sign-in](https://code.claude.com/docs/en/authentication) is separate. [Anthropic's credential rules](https://code.claude.com/docs/en/legal-and-compliance) preclude offering Claude.ai subscription sign-in through this integration.
+- **OpenAI API** uses an [OpenAI project API key](https://platform.openai.com/api-keys) with model read and Responses write access. The `codex` connector command sends [structured output requests](https://developers.openai.com/api/docs/guides/structured-outputs) to [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) at medium reasoning effort with storage disabled. If this model is unavailable, the request stops.
+- **ChatGPT** uses the same GPT-6.3 Astra model, medium reasoning effort and task schema as the OpenAI API connector. The terminal validates the pairing prefix and uses the public Responses endpoint with streaming enabled, storage disabled and no tools. The [Codex app-server](https://developers.openai.com/codex/app-server/) supports interactive login and structured output, but [its local tools, MCP and child agents](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) extend beyond the classifier's scope. Manager never launches an agent or imports existing sessions.
+
+The connector requires a private owner-only directory and socket, a terminal with hidden input, and direct outbound HTTPS to the chosen API. ChatGPT sign-in also needs HTTPS to `auth.openai.com`. Shared or untrusted host accounts, remote TCP connectors, proxies, custom model endpoints, pasted subscription tokens, cloud credentials, Windows connector hosts and unattended provider login are unsupported. Keep the OS user and all parent directories trusted. Use local mode if you lack private host access.
+
+## What crosses the boundary
+
+The panel projects a question into a sorted set of allowed topics. For the invitation example, the topics are `invitations, list, open`. CCP receives the provider choice, operation, per-tab nonce, selected workspace ID and topics under the normal browser cookie and CSRF checks. The server binds a private socket name to the session, nonce, provider, workspace and current permissions. It rechecks the binding after each exchange. The socket carries only provider choice, operation and topics.
+
+The provider receives the previewed topics, fixed classification instructions, a fixed task schema and normal API authentication and request metadata. No raw questions, names, IDs, workspace content, links, credentials from CCP, drafts or results are included. Provider data policies apply to submitted topics. Only a task enum can come back. Manager has no chat log, browser storage, tools, execution channel or provider-supplied targets.
+
+The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan` and `disconnect`. This route has no write operation. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
+
+## Offline checks
+
+Run from the repository root. These checks use simulated providers.
+
+```sh
+cargo test --locked -p server --lib workspace_http::browser::manager::
+node --test tests/manager_panel.mjs
+python3 -m unittest discover -s integrations/manager
+python3 -m unittest discover -s integrations/manager/optional_local
+```
+
+For the optional rendered test, build the panel with `npm --prefix crates/server/web run build`. Copy `browser.mjs` into a disposable Playwright installation with Chromium available and run `node /path/to/browser.mjs crates/server/web/dist` from the repository root. The script intercepts every browser request.

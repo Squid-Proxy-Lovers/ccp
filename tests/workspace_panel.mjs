@@ -38,6 +38,8 @@ import {accountGrant, describePermissions, effectiveDetails, ownerAccess} from '
 import './server_updates_panel.mjs';
 import './oauth_panel.mjs';
 import './discord_panel.mjs';
+import './manager_panel.mjs';
+import {clientLabel} from '../crates/server/web/src/lib/clientLabel.ts';
 import {accessPreview, activityScale, lastActiveDay, priorDays, share, summarize, total} from '../crates/server/web/src/views/overview/types.ts';
 
 const activityDays = count => Array.from({length: count}, (_, i) => ({
@@ -177,6 +179,15 @@ test('overview counts all five actions and keeps UTC days without writes in the 
   assert.equal(summarize(activityDays(90)).peakIndex, -1);
   days[0].create = 5;
   assert.equal(summarize(days).peakIndex, 6, 'latest peak wins ties');
+});
+
+test('client labels condense only generated names for the matching client', () => {
+  const id = '90fe8be5-1398-4190-85d8-cbedbf034466';
+  const generated = 'client-' + id.replaceAll('-', '');
+  assert.equal(clientLabel(generated, id), 'Client 90fe8be5');
+  assert.equal(clientLabel('Studio', id), 'Studio');
+  assert.equal(clientLabel(generated, null), generated);
+  assert.equal(clientLabel(generated, id.replace('90fe', 'ffee')), generated);
 });
 
 test('quiet activity uses the last day with a write, including a restore, without inventing a date', () => {

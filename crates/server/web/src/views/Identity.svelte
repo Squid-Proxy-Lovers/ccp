@@ -104,7 +104,7 @@
   </span>
 {/snippet}
 
-<div class="max-w-2xl space-y-8 [overflow-wrap:anywhere]">
+<div class="max-w-2xl page-stack [overflow-wrap:anywhere]">
   <PageHeader title={app.instanceScope ? 'Sign-in providers' : 'Linked accounts'}
     description={app.instanceScope ? 'Test each provider before enabling sign-in. Keep your admin key for recovery.'
       : 'Linked accounts inherit this key’s permissions. Keep your key for recovery.'} />
@@ -117,7 +117,7 @@
       <Alert title="Sign in with your admin key to make changes">Sign out first, then enter the same key to manage sign-in methods.</Alert>
     {/if}
     {#if setup}
-      <section class="space-y-5">
+      <section class="space-y-4">
         <div class="space-y-1">
           <h2 class="text-lg font-semibold tracking-tight">Instance setup</h2>
           <p class="text-sm text-muted-foreground">Sign-in applies to all workspaces. For Discord notifications, open workspace Settings.</p>
@@ -125,26 +125,26 @@
         {#if !account.supported}
           <Alert title="Private credential storage unavailable">Provider setup requires a Unix server.</Alert>
         {:else}
-          <div class="grid gap-9">
+          <div class={expanded || rows.some(row => row.item?.configuration) ? 'grid gap-8' : 'grid gap-4'}>
             {#each rows as {provider, item} (provider)}
               {@const config = item?.configuration}
               {@const callback = config?.callback ?? location.origin + oauthPath + 'callback/' + provider}
               <article class="min-w-0 space-y-4 text-sm">
                 <div class="flex flex-wrap items-center gap-3">
                   {@render providerMark(provider)}
-                  <div class="leading-tight">
+                  <div>
                     <h3 class="text-base font-semibold tracking-tight">{providers[provider]}</h3>
-                    <p class={['text-[13px]', item?.enabled ? 'text-success-text' : 'text-muted-foreground']}>
+                    <p class={['text-[13px] leading-5', item?.enabled ? 'text-success-text' : 'text-muted-foreground']}>
                       {item?.enabled ? 'Enabled' : config ? 'Saved but off' : 'Not configured'}
                     </p>
                   </div>
                   {#if !config && expanded !== provider}
-                    <Button id={provider + '-setup'} variant="outline" size="sm" class="ml-auto" disabled={app.busy}
+                    <Button id={provider + '-setup'} variant="outline" size="sm" class="ml-auto min-h-9" disabled={app.busy}
                       onclick={() => toggleSetup(provider)}>Set up {providers[provider]}</Button>
                   {/if}
                 </div>
                 {#if config || expanded === provider}
-                  <div class="space-y-1.5">
+                  <div class="space-y-2">
                     <p class="font-medium">Callback URL</p>
                     <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
                       <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
@@ -189,7 +189,7 @@
       </section>
     {/if}
     {#if links.length}
-      <section class="grid gap-5 text-sm">
+      <section class="grid gap-4 text-sm" class:pt-2={setup}>
         <div class="space-y-1">
           <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
             <PixelArt icon="key" class="size-5 shrink-0 text-primary" />
@@ -203,8 +203,8 @@
           {@const name = providers[provider]}
           <div class="flex flex-wrap items-center gap-3">
             {@render providerMark(provider)}
-            <div class="min-w-0 grow space-y-0.5">
-              <h3 class="text-base font-medium">{name}</h3>
+            <div class="min-w-0 grow">
+              <h3 class="text-base font-semibold tracking-tight">{name}</h3>
               {#if item?.link}
                 <p class="text-muted-foreground">Linked to user ID {item.link.subject}</p>
               {/if}

@@ -90,6 +90,12 @@ pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
 }
 #[derive(serde::Serialize)]
 struct SessionView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manager: Option<&'static str>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    manager_chat: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manager_chat_model: Option<String>,
     instance_id: String,
     expires_at: i64,
     csrf_token: String,
@@ -118,7 +124,12 @@ fn view(state: &State, session: sessions::Resolved, identity: AdminKeyIdentity) 
             },
         },
     };
+    let manager = state.browser_sessions.manager.as_ref();
+    let chat = manager.filter(|manager| manager.chat_enabled());
     SessionView {
+        manager: manager.map(manager::Manager::mode),
+        manager_chat: chat.is_some(),
+        manager_chat_model: chat.and_then(|manager| manager.chat_model.clone()),
         instance_id: state.identity.trust().instance_id.clone(),
         expires_at: session.expires_at,
         csrf_token: session.csrf,

@@ -82,7 +82,7 @@
 </script>
 
 <article class="space-y-4" aria-labelledby="context-detail-title">
-  <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight outline-none">{title}</h2>
+  <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight outline-none">{title}</h2>
 
   {#if phase.state === 'confirmed'}
     <Alert tone="success" live>

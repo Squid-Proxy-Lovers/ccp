@@ -381,10 +381,10 @@
   });
 </script>
 
-<div class="space-y-6">
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
+<div class="page-stack">
+  <div class="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-3">
-      <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Context</h1>
+      <h1 id="page-title" tabindex="-1" class="rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Context</h1>
       {#if app.workspace?.archived}<Badge tone="warning">{canPurge ? 'Archived' : 'Archived (read-only)'}</Badge>
       {:else if readOnly}<Badge tone="outline">Read-only</Badge>{/if}
     </div>
@@ -441,7 +441,7 @@
     </section>
   {/each}
 
-  <div class={['grid grid-cols-1 gap-6 lg:gap-8', parent && 'md:grid-cols-[minmax(17rem,31%)_minmax(0,1fr)]']}>
+  <div class={['grid grid-cols-1 gap-8', parent && 'md:grid-cols-[minmax(17rem,31%)_minmax(0,1fr)]']}>
     <ListPane id="shelves" kind="shelf" title="Shelves" pager={shelves} selectedId={shelf?.id ?? null} pinned={shelf}
       label={item => item.name} detail={item => item.description} creator={creatorLabel} badge={shelfBadge} onselect={selectShelf} time={item => item.created_at}
       emptyText="No active shelves" class={paneClass('shelves')}
@@ -511,7 +511,7 @@
             onread={() => readAfterArchive(intent)} onreturn={returnToBrowser} />
         {:else if detail.kind === 'message'}
           <div class="space-y-2">
-            <h2 id="context-detail-title" tabindex="-1" class="text-lg font-semibold tracking-tight outline-none">{detail.title}</h2>
+            <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight outline-none">{detail.title}</h2>
             <p class="text-sm text-muted-foreground" role="status">{detail.text}</p>
           </div>
         {/if}
