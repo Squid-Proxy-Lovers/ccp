@@ -51,7 +51,7 @@ test('new plans are scoped independently of access to host skills', async () => 
   const workspace = panel(), global = panel(null), selected = panel(null);
   selected.workspace = workspace.workspace;
   selected.view = 'overview';
-  const native = {...link, provider:'claude_code'};
+  const native = {...link, provider:'codex_cli'};
   for (const [app, allowed] of [
     [workspace, ['grants', 'guidance', 'invitations', 'shelves']],
     [global, ['guidance', 'workspaces']], [selected, []],
@@ -72,7 +72,7 @@ test('new plans are scoped independently of access to host skills', async () => 
 });
 
 test('native skills send only the fixed selector and accept only a status', async () => {
-  for (const [app, provider, skill] of [[panel(), 'claude_code', 'grants'], [panel(null), 'codex_cli', 'workspaces']]) {
+  for (const [app, provider, skill] of [[panel(), 'codex_cli', 'grants'], [panel(null), 'codex_cli', 'workspaces']]) {
     const native = {...link, provider};
     for (const result of [{status:'ran'}, {status:'disabled'}, {status:'unavailable'}, {status:'denied'},
       {status:'ran', output:'private'}, {status:'planned', plan:'create_shelf'}]) {
@@ -310,7 +310,7 @@ test('Manager identifies the actual chat mode without asking the model or guessi
     assert.match(modelInfo('Acme v1', true, provider).description, /GPT-6\.3 Astra at medium effort/);
   }
   assert.match(modelInfo(undefined, false, 'Claude').description, /Claude Sonnet 5\.6 at medium effort/);
-  assert.match(modelInfo(undefined, false, 'Claude Code').description, /Claude Sonnet 5\.6 at medium effort/);
+  assert.deepEqual(availableSkills(panel(), {provider:'claude_code', nonce:link.nonce}), []);
 });
 
 test('local chat context opt-out omits earlier turns and selects a bounded response style', async () => {

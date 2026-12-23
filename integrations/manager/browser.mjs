@@ -48,7 +48,7 @@ async function render(width, manager, permissions, localChat = false) {
     if (pathname === '/api/v1/admin/workspaces/overview') {
       const {days} = request.postDataJSON();
       return ok({workspace_id:id, generated_at:1770000000, days, totals:{shelves:2,books:1,entries:1,archived_entries:0},
-        access:{active_clients:1,pending_invitations:0,credentials_expiring_within_7d:0}, writers:[],
+        access:{active_clients:1,pending_invitations:0,credentials_expiring_within_7d:1}, writers:[],
         activity:Array.from({length:days}, (_, i) => ({day:1770000000+i*86400,create:0,append:0,revise:0,archive:0,restore:0}))});
     }
     if (pathname === '/api/v1/admin/invitations/list') return ok({invitations:[], next_cursor:null});
@@ -68,7 +68,7 @@ async function render(width, manager, permissions, localChat = false) {
         return ok({status:skillStatus});
       }
       plans.push(body);
-      if (body.provider === 'claude_code' || body.provider === 'codex_cli') {
+      if (body.provider === 'codex_cli') {
         return ok({status:'planned', plan:body.topics[0]});
       }
       return ok({status:'planned', plan:'create_workspace'});
@@ -96,6 +96,8 @@ async function open(page) {
   const dialog = page.getByRole('dialog', {name:'Manager'});
   await dialog.getByText(/active,|active clients?,/).waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'manager-question');
+  // The drawer translates in from the right. Measure its resting position.
+  await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   assert(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth));
   return dialog;
 }
@@ -103,6 +105,16 @@ async function open(page) {
 try {
   const off = await render(320);
   assert.equal(await button(off, 'Open Manager').count(), 0);
+  const create = button(off, 'New workspace');
+  await create.waitFor();
+  const titleBox = await off.locator('#page-title').boundingBox();
+  const actionBox = await create.boundingBox();
+  assert(Math.abs(titleBox.y + titleBox.height / 2 - actionBox.y - actionBox.height / 2) < 1);
+  const search = off.locator('#workspace-filter');
+  await search.fill('no matching item');
+  await button(off, 'Clear filters').click();
+  assert.equal(await search.inputValue(), '');
+  assert(await search.evaluate(el => el === document.activeElement));
   await off.close();
 
   const desktop = await render(1440, 'local', [], true);
@@ -215,6 +227,12 @@ try {
   await desktop.close();
 
   const reader = await render(320, 'local', []);
+  const warning = reader.getByRole('button', {name:/credential expiring within 7 days/});
+  await warning.waitFor();
+  if (await reader.evaluate(() => CSS.supports('reading-flow', 'grid-rows'))) {
+    await reader.getByRole('tab', {selected:true}).press('Tab');
+    assert(await warning.evaluate(el => el === document.activeElement));
+  }
   const read = await open(reader);
   assert.equal(await button(read, 'New shelf').count(), 0);
   assert.equal(await button(read, 'Connect a provider').count(), 0);
@@ -296,17 +314,25 @@ try {
   assert.equal(await draft.inputValue(), 'Unrelated draft');
 
   for (const [provider, label, binary, permissions, plan, destination] of [
-    ['claude_code', 'Claude Code', 'claude', [], 'shelves', 'Open Context'],
+    ['codex_cli', 'Codex CLI', 'codex', [], 'shelves', 'Open Context'],
     ['codex_cli', 'Codex CLI', 'codex', undefined, 'guidance', 'Open Global guidance'],
   ]) {
     const mobile = await render(320, 'connector', permissions);
     const drawer = await open(mobile);
     const pair = button(drawer, 'Connect a provider');
     await pair.press('Enter');
-    await mobile.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Claude Code');
+    await mobile.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Codex CLI');
     await mobile.keyboard.press('Escape');
     await pair.waitFor();
     await pair.press('Enter');
+    assert.equal(await button(drawer, 'Claude Code').count(), 0);
+    const choicesTitle = drawer.getByRole('heading', {name:'Connect a provider'});
+    const summaryBounds = await drawer.locator('section[aria-live]').boundingBox();
+    const choicesBounds = await choicesTitle.boundingBox();
+    assert.equal(choicesBounds.y - (summaryBounds.y + summaryBounds.height), 24);
+    for (const keep of ['Claude API', 'OpenAI API', 'Continue with ChatGPT']) {
+      assert.equal(await button(drawer, keep).count(), 1);
+    }
     const choice = button(drawer, label);
     await choice.waitFor();
     assert((await choice.boundingBox()).height >= 44);
@@ -314,7 +340,7 @@ try {
     await drawer.getByText(`${provider}-${pairing}`, {exact:true}).waitFor();
     await drawer.getByText(`python3 -I -S connector.py ${provider} /absolute/private/directory /absolute/path/to/${binary}`, {exact:true}).waitFor();
     await drawer.getByText(/verification request that may be billable/).waitFor();
-    await drawer.getByText(permissions ? /API billing only/ : /device sign-in/).waitFor();
+    await drawer.getByText(/device sign-in/).waitFor();
     assert(await drawer.evaluate(el => [...el.querySelectorAll('code')].every(code => code.getBoundingClientRect().right <= innerWidth)));
     assert.equal(await button(drawer, 'Run CLI skill').count(), 0);
     await button(drawer, 'Connect').click();

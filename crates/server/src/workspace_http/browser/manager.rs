@@ -69,7 +69,6 @@ impl Manager {
 #[serde(rename_all = "snake_case")]
 enum Provider {
     Claude,
-    ClaudeCode,
     Codex,
     CodexCli,
 }
@@ -136,8 +135,7 @@ impl Request {
     fn validate(&self) -> Result<(), Error> {
         if dispatch::id(&self.nonce)?.to_string() != self.nonce
             || self.skill.is_some() != (self.operation == Operation::Skill)
-            || (self.skill.is_some()
-                && !matches!(self.provider, Provider::ClaudeCode | Provider::CodexCli))
+            || (self.skill.is_some() && !matches!(self.provider, Provider::CodexCli))
             || self.topics.is_empty() == (self.operation == Operation::Plan)
             || self.topics.len() > TOPICS.len()
             || !self.topics.iter().is_sorted_by(|a, b| a < b)

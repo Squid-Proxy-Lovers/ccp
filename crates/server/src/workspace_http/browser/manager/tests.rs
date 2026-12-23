@@ -210,7 +210,6 @@ mod unix {
             json!({"nonce":Uuid::new_v4().to_string()}),
             json!({"provider":"claude"}),
             json!({"provider":"codex_cli"}),
-            json!({"provider":"claude_code"}),
             json!({"workspace_id":f.setup.workspace_id.to_string()}),
         ] {
             input.body = original.clone();
@@ -247,6 +246,7 @@ mod unix {
             json!({"operation":"plan","topics":["ccp_admin_private"]}),
             json!({"operation":"execute"}),
             json!({"provider":"http://example.com"}),
+            json!({"provider":"claude_code"}),
         ] {
             other.body = input.body.clone();
             edit(&mut other, extra);
@@ -373,7 +373,7 @@ mod unix {
             let mut request = f.input(key, workspace);
             edit(
                 &mut request,
-                json!({"provider":"claude_code","operation":"skill","skill":skill}),
+                json!({"provider":"codex_cli","operation":"skill","skill":skill}),
             );
             assert!(matches!(f.send(&request).await, Err(Error::Forbidden)));
         }
@@ -438,14 +438,14 @@ mod unix {
             assert!(matches!(result, Err(Error::Unavailable)));
         }
         let mut instance = f.input(f.setup.instance_key.id, None);
-        edit(&mut instance, json!({"provider":"claude_code"}));
+        edit(&mut instance, json!({"provider":"codex_cli"}));
         for skill in ["guidance", "workspaces"] {
             let result = f
                 .exchange(
                     &mut instance,
                     json!({"operation":"skill","skill":skill}),
                     json!({
-                        "operation":"skill","topics":[],"provider":"claude_code","skill":skill,
+                        "operation":"skill","topics":[],"provider":"codex_cli","skill":skill,
                         "instance_id":f.setup.instance_id.to_string(),"workspace_id":null,
                     }),
                     json!({"status":"ran"}),
@@ -502,13 +502,13 @@ mod unix {
             })
             .await;
         assert!(matches!(result, Err(Error::Forbidden)));
-        edit(&mut input, json!({"provider":"claude_code"}));
+        edit(&mut input, json!({"provider":"codex_cli"}));
         let result = f
             .exchange(
                 &mut input,
                 json!({"operation":"skill","skill":"shelves"}),
                 json!({
-                    "operation":"skill","topics":[],"provider":"claude_code","skill":"shelves",
+                    "operation":"skill","topics":[],"provider":"codex_cli","skill":"shelves",
                     "instance_id":f.setup.instance_id.to_string(),"workspace_id":id.to_string(),
                 }),
                 json!({"status":"ran"}),

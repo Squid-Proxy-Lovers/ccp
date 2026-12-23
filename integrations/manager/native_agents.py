@@ -1,17 +1,14 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Single-operator CLI classifiers. The trusted executable is selected at the terminal."""
+"""Single-operator Codex CLI classifier. The trusted executable is selected at the terminal."""
 
-import getpass
 import json
 import os
-import re
 import select
 import signal
 import stat
 import subprocess
 import sys
 import time
-import warnings
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -61,18 +58,6 @@ def _object(data):
     return result
 
 
-def _claude_answer(data):
-    result = _object(data)
-    if (
-        result.get("type") != "result"
-        or result.get("subtype") != "success"
-        or result.get("is_error") is not False
-        or result.get("permission_denials")
-    ):
-        raise ValueError
-    return result["structured_output"]
-
-
 def _codex_answer(data):
     # Fail closed on incomplete turns, retries, tool activity or multiple answers.
     thread, start, *items, end = map(_object, data.splitlines())
@@ -112,37 +97,6 @@ def _read_output(child, deadline):
     raise ValueError
 
 
-def _claude_flags(model):
-    import connector
-
-    return [
-        "-p",
-        "--bare",
-        "--tools",
-        "",
-        "--disallowedTools",
-        "mcp__*",
-        "--strict-mcp-config",
-        "--setting-sources",
-        "user",
-        "--permission-mode",
-        "dontAsk",
-        "--max-turns",
-        "2",
-        "--no-session-persistence",
-        "--model",
-        model,
-        "--effort",
-        connector.EFFORT,
-        "--system-prompt",
-        connector.INSTRUCTIONS,
-        "--output-format",
-        "json",
-        "--json-schema",
-        json.dumps(connector.SCHEMA),
-    ]
-
-
 def _codex_flags(home, model):
     import connector
 
@@ -174,8 +128,7 @@ def _codex_flags(home, model):
 
 
 class _Session:
-    def __init__(self, provider, home, executable):
-        self.provider = provider
+    def __init__(self, home, executable):
         self.home = home
         self.work = home / "work"
         self.work.mkdir(mode=0o700)
@@ -183,32 +136,16 @@ class _Session:
         self.command = [str(executable)]
 
     def login(self):
-        if self.provider == "claude_code":
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", getpass.GetPassWarning)
-                key = getpass.getpass("Your Anthropic Console API key for Claude Code: ")
-            if not re.fullmatch(r"sk-ant-api[a-zA-Z0-9_.-]{12,512}", key):
-                raise PermissionError
-            self.env.update(
-                ANTHROPIC_API_KEY=key,
-                CLAUDE_CONFIG_DIR=str(self.home / ".claude"),
-                CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-            )
-        else:
-            profile = self.home / ".codex"
-            profile.mkdir(mode=0o700)
-            self.env["CODEX_HOME"] = str(profile)
-            for setting in _CODEX_AUTH:
-                self.command.extend(("-c", setting))
-            self._run(["login", "--device-auth"])
-            # Check only the file type and permissions. The CLI owns its credentials.
-            info = (profile / "auth.json").lstat()
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_uid != os.geteuid()
-                or info.st_mode & 0o077
-            ):
-                raise PermissionError
+        profile = self.home / ".codex"
+        profile.mkdir(mode=0o700)
+        self.env["CODEX_HOME"] = str(profile)
+        for setting in _CODEX_AUTH:
+            self.command.extend(("-c", setting))
+        self._run(["login", "--device-auth"])
+        # Check only the file type and permissions. The CLI owns its credentials.
+        info = (profile / "auth.json").lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise PermissionError
 
     def _run(self, flags, topics=None):
         # Only native device login has access to the operator's private display.
@@ -249,14 +186,9 @@ class _Session:
 
         if not self.env:
             raise PermissionError
-        if self.provider == "claude_code":
-            body = connector.inference("claude", topics)
-            flags = _claude_flags(body["model"])
-            answer = _claude_answer(self._run(flags, body["messages"][0]["content"]))
-        else:
-            body = connector.inference("codex", topics)
-            flags = _codex_flags(self.home, body["model"])
-            answer = _codex_answer(self._run(flags, body["input"][0]["content"]))
+        body = connector.inference("codex", topics)
+        flags = _codex_flags(self.home, body["model"])
+        answer = _codex_answer(self._run(flags, body["input"][0]["content"]))
         if (
             not isinstance(answer, dict)
             or set(answer) != {"plan"}
@@ -273,7 +205,7 @@ def native_session(provider, directory, executable):
 
     path = Path(executable)
     if (
-        provider not in ("claude_code", "codex_cli")
+        provider != "codex_cli"
         or not sys.stdin.isatty()
         or not sys.stdout.isatty()
         or not path.is_absolute()
@@ -292,7 +224,7 @@ def native_session(provider, directory, executable):
             (parent / ".git").exists() for parent in home.parents
         ):
             raise PermissionError
-        session = _Session(provider, home, path)
+        session = _Session(home, path)
         stack.callback(session.env.clear)
         session.login()
         yield session

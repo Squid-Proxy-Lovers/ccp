@@ -201,6 +201,7 @@
   function chooseProvider() {
     stop();
     options = true;
+    void tick().then(() => transcript?.scrollTo({top: 0}));
   }
 
   function cancelPairing() {
@@ -455,7 +456,10 @@
             {/if}
           </section>
         {/if}
-        <div role="log" aria-label="Conversation" aria-live="polite" class="space-y-5 empty:hidden">
+        {#if options}
+          <Providers provider={link?.provider} {pairing} {chatgpt} busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
+        {/if}
+        <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-5 empty:hidden">
           {#each turns as turn}
             {#if turn.role === 'user'}
               <p class="ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-sm bg-muted px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
@@ -467,7 +471,7 @@
             {/if}
           {/each}
         </div>
-        {#if summary?.next}
+        {#if !options && summary?.next}
           <Button size="sm" variant="outline" disabled={waiting} onclick={() => read('invitations', summary?.next)}>Next page</Button>
         {/if}
         {#if offered && !pending}
@@ -487,27 +491,23 @@
       {/if}
     </div>
 
-    {#if !form && !review}
+    {#if !form && !review && !options}
       <div class={['grid max-h-[75dvh] shrink-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5',
-        app.session?.manager !== 'connector' && !pairing && !options && '[@media(min-height:48rem)]:max-h-none [@media(min-height:48rem)]:overflow-visible']}>
-        {#if options}
-          <Providers provider={link?.provider} {pairing} {chatgpt} busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
-        {:else}
-          <Composer bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
-            provider={providerName} {topics} {waiting} empty={!turns.length} connectors={app.session?.manager === 'connector'}
-            {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
-          {#if link}
-            <div class="flex items-center justify-between gap-2 text-[13px]">
-              {#if chatgpt}
-                <span>Using ChatGPT plan <a class="ml-2 underline" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a></span>
-              {:else}
-                <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
-              {/if}
-              <Button size="sm" variant="ghost" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
-            </div>
-          {:else if app.session?.manager === 'connector'}
-            <Button size="sm" variant="ghost" class="-ml-2 justify-self-start text-muted-foreground" onclick={chooseProvider}>Connect a provider</Button>
-          {/if}
+        app.session?.manager !== 'connector' && '[@media(min-height:48rem)]:max-h-none [@media(min-height:48rem)]:overflow-visible']}>
+        <Composer bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
+          provider={providerName} {topics} {waiting} empty={!turns.length} connectors={app.session?.manager === 'connector'}
+          {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
+        {#if link}
+          <div class="flex items-center justify-between gap-2 text-[13px]">
+            {#if chatgpt}
+              <span>Using ChatGPT plan <a class="ml-2 underline" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a></span>
+            {:else}
+              <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
+            {/if}
+            <Button size="sm" variant="ghost" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
+          </div>
+        {:else if app.session?.manager === 'connector'}
+          <Button size="sm" variant="ghost" class="-ml-2 justify-self-start text-muted-foreground" onclick={chooseProvider}>Connect a provider</Button>
         {/if}
       </div>
     {/if}

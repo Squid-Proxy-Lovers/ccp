@@ -11,7 +11,6 @@
   } = $props();
 
   const choices: {id: Provider; name: string; detail: string; chatgpt?: boolean}[] = [
-    {id: 'claude_code', name: providers.claude_code, detail: 'Personal Anthropic API key, API billing only'},
     {id: 'codex_cli', name: providers.codex_cli, detail: 'Fresh device sign-in on the host'},
     {id: 'claude', name: 'Claude API', detail: 'Anthropic API billing'},
     {id: 'codex', name: 'OpenAI API', detail: 'OpenAI API billing'},
@@ -24,20 +23,14 @@
   });
 </script>
 
-<div bind:this={panel} class="grid min-w-0 gap-3 text-[13px] leading-5">
+<div bind:this={panel} class="grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5">
   {#if pairing && provider}
     {#if native(provider)}
       <h3 tabindex="-1" class="text-sm font-semibold">Connect {providers[provider]}</h3>
       <p>Run this in your private terminal on the CCP host. Replace both paths.</p>
-      <code class="rounded-md bg-muted p-2 text-xs select-all">python3 -I -S connector.py {provider} /absolute/private/directory /absolute/path/to/{provider === 'claude_code' ? 'claude' : 'codex'}</code>
+      <code class="min-w-0 rounded-md bg-muted p-2 text-xs select-all [overflow-wrap:anywhere]">python3 -I -S connector.py {provider} /absolute/private/directory /absolute/path/to/codex</code>
       <p>For CLI skills add <code>--skills</code> and configure read-only access at the terminal.</p>
-      <p>Enter this full code at the private prompt.
-        {#if provider === 'claude_code'}
-          Use your personal Anthropic API key. Claude Code runs with <code>--bare</code> and uses API billing only.
-        {:else}
-          Complete a fresh Codex device sign-in on the host.
-        {/if}
-      </p>
+      <p>Paste the full code at the terminal prompt and complete Codex device sign-in.</p>
     {:else if chatgpt}
       <h3 tabindex="-1" class="text-sm font-semibold">Sign in with ChatGPT</h3>
       <p>Run the <code>chatgpt</code> connector on your own CCP host. Enter the full pairing code in its private prompt. Open the sign-in link on that machine.</p>
@@ -54,12 +47,12 @@
       <Button class="max-xl:min-h-11" {busy} onclick={connect}>Connect</Button>
     </div>
   {:else}
-    <h3 class="text-sm font-semibold">Connect a provider</h3>
-    <p class="text-muted-foreground">Requires a private connector on the CCP host. Only previewed topics and a fixed task list go to the provider for routing.</p>
-    <div class="grid gap-1">
+    <h3 class="text-base font-semibold tracking-tight">Connect a provider</h3>
+    <p class="text-muted-foreground">Pair from the CCP host. The provider sees only the topics you preview and a fixed task list.</p>
+    <div class="grid gap-1.5">
       {#each choices as choice, index}
         <button type="button" aria-label={choice.name} aria-describedby={'provider-detail-' + index} disabled={busy}
-          class="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-left hover:bg-foreground/10 focus-visible:outline-ring disabled:opacity-50"
+          class="flex min-h-11 cursor-pointer items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2.5 text-left hover:bg-foreground/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
           onclick={() => prepare(choice.id, choice.chatgpt)}>
           <span><span class="block font-medium">{choice.name}</span>
             <span id={'provider-detail-' + index} class="block text-xs text-muted-foreground">{choice.detail}</span></span>

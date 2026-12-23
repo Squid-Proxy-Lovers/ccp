@@ -28,7 +28,7 @@ key = env.pop("ANTHROPIC_API_KEY", None)
 record = {
     "argv": argv,
     "env": env,
-    "key_present": key == "sk-ant-api" + "x" * 20,
+    "key_present": key is not None,
     "cwd": os.getcwd(),
     "pid": os.getpid(),
     "stdin": sys.stdin.read(),
@@ -41,6 +41,10 @@ with (root / "calls").open("a") as out:
     print(json.dumps(record), file=out)
 
 mode = (root / "mode").read_text()
+if "login" in argv:
+    if mode != "missing":
+        (Path(env["CODEX_HOME"]) / "auth.json").write_text("{}")
+    sys.exit(0)
 if mode.startswith("SIG"):
     os.kill(os.getppid(), getattr(signal, mode))
     time.sleep(60)
@@ -48,24 +52,16 @@ if mode == "timeout":
     time.sleep(60)
 if mode == "error":
     sys.exit(1)
-if "login" in argv:
-    if mode != "missing":
-        (Path(env["CODEX_HOME"]) / "auth.json").write_text("{}")
-    sys.exit(0)
 if mode == "large":
     print(" " * 70000)
 print("private diagnostic", file=sys.stderr)
 plan = {"plan": "invitations"}
-if "-p" in argv:
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": False,
-                      "structured_output": plan}))
-else:
-    for event in [{"type": "thread.started"}, {"type": "turn.started"},
-                  {"type": "item.completed", "item": {"type": "reasoning"}},
-                  {"type": "item.completed",
-                   "item": {"type": "agent_message", "text": json.dumps(plan)}},
-                  {"type": "turn.completed"}]:
-        print(json.dumps(event))
+for event in [{"type": "thread.started"}, {"type": "turn.started"},
+              {"type": "item.completed", "item": {"type": "reasoning"}},
+              {"type": "item.completed",
+               "item": {"type": "agent_message", "text": json.dumps(plan)}},
+              {"type": "turn.completed"}]:
+    print(json.dumps(event))
 """
 
 
@@ -79,8 +75,7 @@ class Tests(unittest.TestCase):
         self.cli.chmod(0o700)
         self.mode = self.root / "mode"
         self.mode.write_text("ok")
-        self.key = "sk-ant-api" + "x" * 20
-        self.credentials = self.start_patch(patch("getpass.getpass", return_value=self.key))
+        self.credentials = self.start_patch(patch("getpass.getpass"))
         self.start_patch(patch.object(sys.stdin, "isatty", return_value=True))
         self.start_patch(patch.object(sys.stdout, "isatty", return_value=True))
         self.start_patch(
@@ -101,37 +96,44 @@ class Tests(unittest.TestCase):
         self.addCleanup(mock.stop)
         return mock.start()
 
-    def session(self, provider="claude_code"):
+    def session(self, provider="codex_cli"):
         return native_agents.native_session(provider, self.root, self.cli)
 
     def calls(self):
         return [json.loads(line) for line in (self.root / "calls").read_text().splitlines()]
 
-    def test_claude_hidden_key_and_no_tools(self):
+    def test_device_login_and_probe_are_isolated_from_ambient_credentials(self):
         with self.session() as session:
             session.verify()
             self.assertEqual(session.plan(["invitations", "open"]), "invitations")
-            probe, call = self.calls()
+            login, probe, call = self.calls()
+            self.assertEqual(login["argv"][-2:], ["login", "--device-auth"])
             self.assertEqual(json.loads(probe["stdin"]), ["overview"])
             self.assertEqual(json.loads(call["stdin"]), ["invitations", "open"])
-            self.assertTrue(call["key_present"])
-            self.assertNotIn(self.key, json.dumps(call))
+            self.assertFalse(call["key_present"])
+            self.credentials.assert_not_called()
             home = Path(call["env"]["HOME"])
-            self.assertEqual(call["env"]["CLAUDE_CONFIG_DIR"], str(home / ".claude"))
-            self.assertNotIn("CODEX_HOME", call["env"])
+            self.assertNotIn("CLAUDE_CONFIG_DIR", call["env"])
+            self.assertEqual(login["env"]["CODEX_HOME"], str(home / ".codex"))
             self.check_isolation(call, home)
-            flags = call["argv"]
-            for flag in ["-p", "--bare", "--strict-mcp-config", "--no-session-persistence"]:
-                self.assertIn(flag, flags)
-            self.assertEqual(flags[flags.index("--tools") + 1], "")
-            self.assertEqual(flags[flags.index("--system-prompt") + 1], connector.INSTRUCTIONS)
-            self.assertEqual(flags[flags.index("--model") + 1], connector.MODELS["claude"][1])
-            self.assertEqual(flags[flags.index("--effort") + 1], "medium")
-            self.assertEqual(json.loads(flags[flags.index("--json-schema") + 1]), connector.SCHEMA)
+            self.assertEqual(call["schema"], connector.SCHEMA)
+            self.assertEqual(call["instructions"], connector.INSTRUCTIONS)
+            self.assertEqual(call["argv"], probe["argv"])
+            self.assertNotIn("-p", call["argv"])
+            self.assertNotIn("invitations", call["argv"])
+            self.assertNotIn(str(home), call["stdin"])
         self.assertFalse(home.exists())
         self.assertFalse(session.env)
         with self.assertRaises(PermissionError):
             session.plan(["open"])
+
+    def test_removed_provider_refuses_before_any_prompt_or_process(self):
+        with self.assertRaises(PermissionError), self.session("claude_code"):
+            self.fail()
+        with self.assertRaises(ValueError):
+            connector.Native("claude_code", object())
+        self.credentials.assert_not_called()
+        self.assertFalse((self.root / "calls").exists())
 
     def check_isolation(self, call, home):
         self.assertEqual(home.stat().st_mode & 0o777, 0o700)
@@ -197,10 +199,10 @@ class Tests(unittest.TestCase):
             for topics in [[], ["raw question"], ["open", "open"], ["open", "access"], [123]]:
                 with self.assertRaises(ValueError):
                     session.plan(topics)
-        self.credentials.return_value = "subscription"
-        with self.assertRaises(PermissionError), self.session():
-            self.fail()
-        self.assertFalse((self.root / "calls").exists())
+        (login,) = self.calls()
+        self.assertIn("login", login["argv"])
+        self.assertFalse(Path(login["env"]["CODEX_HOME"]).exists())
+        self.credentials.assert_not_called()
 
     def test_missing_fresh_login_is_rejected_and_cleaned_up(self):
         self.mode.write_text("missing")
@@ -218,9 +220,18 @@ class Tests(unittest.TestCase):
                 '["overview"]',
                 "null",
             ]:
-                data = (
-                    '{"type":"result","subtype":"success","is_error":false,'
-                    '"structured_output":' + value + "}"
+                data = "\n".join(
+                    [
+                        '{"type":"thread.started"}',
+                        '{"type":"turn.started"}',
+                        json.dumps(
+                            {
+                                "type": "item.completed",
+                                "item": {"type": "agent_message", "text": value},
+                            }
+                        ),
+                        '{"type":"turn.completed"}',
+                    ]
                 )
                 with (
                     patch.object(session, "_run", return_value=data),

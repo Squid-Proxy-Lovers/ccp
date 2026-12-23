@@ -43,7 +43,7 @@ TOPICS = {
     "shelves",
     "workspaces",
 }
-NATIVE = ("claude_code", "codex_cli")
+NATIVE = ("codex_cli",)
 SKILLS = ("grants", "guidance", "shelves", "invitations", "workspaces")
 PLANS = ["overview", *SKILLS, "create_shelf", "create_workspace", "unknown"]
 SCHEMA = {
@@ -411,7 +411,7 @@ def main():
         sys.exit(
             "Usage: python3 -I -S connector.py {claude|codex} /absolute/private/directory\n"
             "   or: python3 -I connector.py chatgpt /absolute/private/directory\n"
-            "   or: python3 -I -S connector.py {claude_code|codex_cli} /absolute/private/directory /absolute/cli [--skills]"
+            "   or: python3 -I -S connector.py codex_cli /absolute/private/directory /absolute/path/to/codex [--skills]"
         )
     provider, directory = sys.argv[1], Path(sys.argv[2])
     os.environ.clear()

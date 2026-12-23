@@ -7,7 +7,7 @@ import type {Invitation} from '../views/access/actions';
 import type {Overview} from '../views/overview/types';
 import {creationConfirmedText} from '../views/context/creationConfirm.js';
 
-export const providers = {claude: 'Claude', codex: 'OpenAI', claude_code: 'Claude Code', codex_cli: 'Codex CLI'};
+export const providers = {claude: 'Claude', codex: 'OpenAI', codex_cli: 'Codex CLI'};
 export type Provider = keyof typeof providers;
 export type Change = 'create_workspace' | 'create_shelf';
 export type Read = 'overview' | 'invitations' | 'workspaces';
@@ -19,7 +19,7 @@ export type Summary = {title: string; details: string; items?: string[]; next?: 
 export const endpoint = '/api/v1/admin/manager';
 
 export function native(provider: Provider) {
-  return provider === 'claude_code' || provider === 'codex_cli';
+  return provider === 'codex_cli';
 }
 
 // There is no free-text field on the provider wire. Only these topic names, in
@@ -70,7 +70,7 @@ export interface ChatPreferences {
 export function modelInfo(localName: string | undefined, local: boolean, provider: string) {
   const name = localName?.trim();
   if (provider) {
-    const model = provider === providers.claude || provider === providers.claude_code ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
+    const model = provider === providers.claude ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
     return {label: model, description: `${provider} uses ${model} at medium effort to route tasks. Only the previewed topics are shared.`};
   }
   if (!local) return {label: 'Shortcuts only', description: 'CCP is using its built-in shortcuts. No AI model is active.'};
