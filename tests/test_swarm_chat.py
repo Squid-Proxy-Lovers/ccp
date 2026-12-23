@@ -3,12 +3,39 @@
 import json
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
 
 from tools import ccp_swarm_chat as chat
 
 
 class ChatTest(unittest.TestCase):
+    @patch.dict(os.environ, {"ANTHROPIC_API_KEY": "fixture"})
+    def test_worker_scope_is_explicit(self):
+        directory = Path.cwd()
+        base = ["--directory", str(directory)]
+        binary = directory / "claude"
+        cli = [*base, "--claude", str(binary)]
+        principal = str(uuid4())
+        self.assertEqual(chat.worker_config(base), (directory / "messages-api.sock", None))
+        self.assertEqual(
+            chat.worker_config([*cli, "--principal", principal]),
+            (directory / f"{principal}.sock", binary),
+        )
+        self.assertEqual(
+            chat.worker_config([*cli, "--single-operator"]),
+            (directory / "single-operator.sock", binary),
+        )
+        for invalid in (
+            cli,
+            [*cli, "--principal", principal, "--single-operator"],
+            [*base, "--single-operator"],
+            [*base, "--single-operator", "--claude", "relative"],
+        ):
+            with self.subTest(invalid=invalid), patch("sys.stderr"), self.assertRaises(SystemExit):
+                chat.worker_config(invalid)
+
     def test_bounded_snapshot(self):
         snapshot = json.loads(
             chat.context(

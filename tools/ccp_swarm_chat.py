@@ -184,27 +184,37 @@ class Worker(socketserver.ThreadingUnixStreamServer):
         print("Chat request failed", flush=True)
 
 
-def main():
+def worker_config(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", type=Path, required=True)
-    parser.add_argument("--principal", type=uuid.UUID)
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--principal", type=uuid.UUID)
+    scope.add_argument(
+        "--single-operator",
+        action="store_true",
+        help="Use Claude Code for all WebUI logins on an instance operated by one person",
+    )
     parser.add_argument("--claude", type=Path)
-    args = parser.parse_args()
-    if args.principal:
+    args = parser.parse_args(argv)
+    if args.principal or args.single_operator:
         if not args.claude or not args.claude.is_absolute():
-            parser.error("An absolute Claude Code executable is required for personal mode")
-        name = f"{args.principal}.sock"
+            parser.error("An absolute Claude Code executable is required")
+        name = "single-operator.sock" if args.single_operator else f"{args.principal}.sock"
     elif args.claude or not os.environ.get("ANTHROPIC_API_KEY"):
         parser.error("Set ANTHROPIC_API_KEY for shared Messages API mode")
     else:
         name = "messages-api.sock"
-    path = args.directory / name
+    return args.directory / name, args.claude
+
+
+def main():
+    path, binary = worker_config()
     os.umask(0o077)
     if path.is_socket():
         path.unlink()
     with Worker(str(path), Chat) as server:
         path.chmod(0o660)
-        server.binary = args.claude
+        server.binary = binary
         try:
             server.serve_forever()
         finally:

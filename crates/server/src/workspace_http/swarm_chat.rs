@@ -13,7 +13,7 @@ use hyper::Method;
 use protocol::workspace::mail::DashboardCommand;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 pub(super) const PATH: &str = "/api/v1/admin/swarm-chat";
@@ -75,6 +75,22 @@ fn authorize(
     Ok((actor, identity.principal_id))
 }
 
+fn worker_socket(directory: &Path, principal: Uuid) -> Option<PathBuf> {
+    if !cfg!(unix) || !directory.is_absolute() {
+        return None;
+    }
+    // Only a worker in the private server directory can opt in to instance-wide
+    // routing. The browser identity is still used for every workspace operation.
+    [
+        "messages-api.sock",
+        "single-operator.sock",
+        &format!("{principal}.sock"),
+    ]
+    .into_iter()
+    .map(|name| directory.join(name))
+    .find(|path| path.exists())
+}
+
 pub(super) fn dispatch(
     state: &State,
     store: &mut AccessStore<'_>,
@@ -91,17 +107,7 @@ pub(super) fn dispatch(
         .agent_dashboard(actor, workspace, &DashboardCommand::List, now)
         .map_err(work_status::operation)?;
     let path = std::env::var_os("CCP_CHAT_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .map(|p| {
-            let shared = p.join("messages-api.sock");
-            if shared.exists() {
-                shared
-            } else {
-                p.join(format!("{principal}.sock"))
-            }
-        })
-        .filter(|p| cfg!(unix) && p.exists());
+        .and_then(|directory| worker_socket(Path::new(&directory), principal));
     let Some(socket) = path else {
         return response::success(json!({"available":false}));
     };
@@ -172,6 +178,29 @@ fn ask(_: &std::path::Path, _: &serde_json::Value) -> Result<Answer, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn single_operator_serves_distinct_logins_only_when_configured() -> std::io::Result<()> {
+        use std::os::unix::net::UnixListener;
+
+        let owner = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("ccp-{}", std::process::id()));
+        std::fs::create_dir(&dir)?;
+        let personal = dir.join(format!("{owner}.sock"));
+        let operator = dir.join("single-operator.sock");
+        let api = dir.join("messages-api.sock");
+        let _personal = UnixListener::bind(&personal)?;
+        assert_eq!(worker_socket(&dir, owner).as_ref(), Some(&personal));
+        assert_eq!(worker_socket(&dir, other), None);
+        let _operator = UnixListener::bind(&operator)?;
+        assert_eq!(worker_socket(&dir, owner).as_ref(), Some(&operator));
+        assert_eq!(worker_socket(&dir, other).as_ref(), Some(&operator));
+        let _api = UnixListener::bind(&api)?;
+        assert_eq!(worker_socket(&dir, other).as_ref(), Some(&api));
+        std::fs::remove_dir_all(dir)
+    }
 
     #[test]
     fn constrain_chat_input() -> Result<(), Error> {

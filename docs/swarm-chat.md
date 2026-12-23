@@ -32,15 +32,28 @@ A setgid directory owned by the worker and the server group with mode `2750`
 works. Mount the directory read-only inside a server container. Keep the
 worker and provider credentials outside the server container and source tree.
 
-For one operator using their own signed-in Claude Code installation, run
-the worker as that user. Use the operator's CCP principal UUID, which stays
-the same across key rotations. The worker accepts only that principal's
-browser requests through the server.
+For Claude Code, run the worker as the person who signed in. On a server
+with multiple people, restrict each worker to the operator's CCP principal
+UUID, which stays the same across key rotations.
 
 ```sh
 python3 /opt/ccp/tools/ccp_swarm_chat.py --directory /run/ccp-chat \
   --principal "$CCP_OPERATOR_UUID" --claude /absolute/path/to/claude
 ```
+
+On a **single-operator instance** where every WebUI login belongs to the
+same person, that person can use their Claude Code login across their
+instance and workspace keys. This also covers new logins. Each request
+still uses the current CCP session's own workspace permissions.
+
+```sh
+python3 /opt/ccp/tools/ccp_swarm_chat.py --directory /run/ccp-chat \
+  --single-operator --claude /absolute/path/to/claude
+```
+
+Before giving another person a login, stop this worker, remove
+`single-operator.sock` and use per-principal workers or the Messages API.
+The two Claude Code scope flags are mutually exclusive.
 
 The CLI runs in print and safe modes with tools, MCP, slash commands and
 session persistence disabled. It uses its own local login. See the
@@ -50,7 +63,8 @@ before configuring access for multiple people.
 For shared inference, supply `ANTHROPIC_API_KEY` through the worker's service
 environment and omit both personal flags. This mode calls the Messages API
 directly. All authorized workspace administrators can incur API charges.
-A shared `messages-api.sock` takes precedence over personal sockets.
+A shared `messages-api.sock` takes precedence over `single-operator.sock`,
+which takes precedence over a personal socket.
 
 ```sh
 python3 /opt/ccp/tools/ccp_swarm_chat.py --directory /run/ccp-chat
