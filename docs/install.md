@@ -19,14 +19,29 @@ covers first-boot setup after installation.
 
 ## Hosted workspace client
 
-For the `ccp.spl.team` workspace service on macOS or Linux (ARM64 or x86_64),
-install or upgrade the CLI with:
+The hosted CLI supports x64 and ARM64 on Windows, Linux and macOS. It uses
+the current user's home directory and needs no administrator rights, Python
+installation or GitHub account. Choose the commands for your shell.
+
+**macOS, Linux and Git Bash on Windows**
 
 ```sh
 curl -fsSL https://ccp.spl.team/setup-client.sh | sh
 export PATH="$HOME/.local/bin:$PATH"
 ccp-client remote-sessions
 ```
+
+**Windows PowerShell 5.1 or PowerShell 7**
+
+```powershell
+irm https://ccp.spl.team/setup-client.ps1 | iex
+ccp-client remote-sessions
+```
+
+PowerShell adds `$env:USERPROFILE\.local\bin` to the current session's PATH.
+In a new session run `$env:Path = "$env:USERPROFILE\.local\bin;$env:Path"`
+or run the installer again. Git Bash uses the same executable when its home
+directory matches the Windows user profile. WSL installs the Linux client.
 
 On a new machine, run `ccp-client enroll`, paste the enrollment link at the
 hidden prompt, then retry `remote-sessions`. This command lists authorized
@@ -35,20 +50,35 @@ or a custom profile, pass `--profile /path/to/profile`. It uses the same
 `--limit` and `--after` pagination as `workspace workspaces`. Archived
 HTTP subscription keys cannot grant workspace access.
 
-The hosted script checks the installed executable against the embedded
-SHA-256 and skips the binary download when it matches. For upgrades, it
-verifies the download, checks for workspace support in the client help and
-backs up the existing binary before replacing
-`~/.local/bin/ccp-client`. It leaves profiles, MCP configuration and the
-server untouched. It trusts the HTTPS host for both the script and its hashes.
+Both installers check the executable against an embedded SHA-256 digest.
+Matching installations skip the binary download. Upgrades verify the download,
+test `remote-sessions --help` and preserve the previous client in a hidden
+backup beside the executable. The installers leave profiles, MCP settings and
+the server unchanged. The HTTPS host supplies both the scripts and hashes.
 
-To package a new build, place the four release binaries named
-`ccp-client-{darwin,linux}-{aarch64,x86_64}` in a directory and run
-`scripts/package-hosted-client.sh BUILD_ID BINARY_DIR NEW_OUTPUT_DIR`.
-Use a unique revision as the build ID. Publish the generated
-`downloads/BUILD_ID/` directory before replacing `setup-client.sh`.
-Serve only those public files and disable caching of the setup script.
-Keep previous download directories available for in-flight installs.
+### Package the hosted client
+
+Build all six clients from matching Rust sources. The
+[Windows workflow](../.github/workflows/hosted-windows.yml) builds and tests
+both Windows architectures. Place these files in one binary directory.
+
+| System | ARM64 | x64 |
+| --- | --- | --- |
+| Windows | `ccp-client-windows-aarch64.exe` | `ccp-client-windows-x86_64.exe` |
+| Linux | `ccp-client-linux-aarch64` | `ccp-client-linux-x86_64` |
+| macOS | `ccp-client-darwin-aarch64` | `ccp-client-darwin-x86_64` |
+
+Run `scripts/package-hosted-client.sh BUILD_ID BINARY_DIR NEW_OUTPUT_DIR`
+with a unique build ID. Publish `downloads/BUILD_ID/` with the six clients
+and `SHA256SUMS` before replacing `setup-client.sh` and `setup-client.ps1`.
+Allow GET and HEAD for just these files. Disable caching of both setup scripts.
+Keep older release directories available for in-flight installs.
+
+After publishing, run `shasum -a 256 setup-client.sh setup-client.ps1` in the
+local package output directory. Commit those two lines to
+`scripts/hosted-release.sha256` on the live branch. The
+[hosted smoke test](../.github/workflows/hosted-smoke.yml) verifies the public
+scripts against these pins before running them in fresh homes on all six targets.
 
 ## macOS and Linux
 

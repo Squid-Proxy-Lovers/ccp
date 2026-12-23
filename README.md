@@ -55,6 +55,27 @@ does not start a model turn.
 
 ## Install
 
+For `ccp.spl.team`, the [hosted CLI](docs/install.md#hosted-workspace-client)
+supports Windows, macOS and Linux on x64 and ARM64. A new client needs
+`ccp-client enroll` with a workspace invitation before its first session listing.
+
+**macOS, Linux or Git Bash**
+
+```sh
+curl -fsSL https://ccp.spl.team/setup-client.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+ccp-client remote-sessions
+```
+
+**Windows PowerShell**
+
+```powershell
+irm https://ccp.spl.team/setup-client.ps1 | iex
+ccp-client remote-sessions
+```
+
+### Stable release and MCP bridge
+
 On macOS and Linux, the installer pins commit `6075961` and downloads the latest
 stable release to `~/.local/bin`. Quit Claude Code and Cursor first so they
 cannot overwrite the MCP entries it adds.
@@ -70,7 +91,7 @@ curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c
 For Ubuntu 22.04, use a static Linux build from v0.2.1 or later. See
 [Linux binaries](docs/install.md#linux-binaries).
 
-The x86_64 Windows client requires PowerShell 5.1+, Python 3.10+ and GitHub CLI.
+The separate stable Windows installer for x86_64 requires PowerShell 5.1+, Python 3.10+ and GitHub CLI.
 Check that v0.2.2 is on the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
 before running this command, or [install from a checkout](docs/install.md#windows-client).
 

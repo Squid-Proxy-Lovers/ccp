@@ -5,15 +5,24 @@ install_ccp_client() (
     set -eu
     umask 077
     release='@RELEASE@'
+    suffix=''
     case "$(uname -s)-$(uname -m)" in
         Darwin-arm64|Darwin-aarch64) platform=darwin-aarch64; expected=@DARWIN_ARM@ ;;
         Darwin-x86_64) platform=darwin-x86_64; expected=@DARWIN_X64@ ;;
         Linux-aarch64|Linux-arm64) platform=linux-aarch64; expected=@LINUX_ARM@ ;;
         Linux-x86_64|Linux-amd64) platform=linux-x86_64; expected=@LINUX_X64@ ;;
-        *) echo "CCP requires macOS or Linux on ARM64 or x86_64." >&2; exit 1 ;;
+        MINGW*|MSYS*|CYGWIN*)
+            suffix=.exe
+            case "${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$(uname -m)}}" in
+                ARM64|aarch64|arm64) platform=windows-aarch64.exe; expected=@WINDOWS_ARM@ ;;
+                AMD64|x86_64|amd64) platform=windows-x86_64.exe; expected=@WINDOWS_X64@ ;;
+                *) echo "CCP requires x64 or ARM64 Windows." >&2; exit 1 ;;
+            esac
+            ;;
+        *) echo "CCP requires macOS, Linux or Windows on ARM64 or x86_64." >&2; exit 1 ;;
     esac
     bin="${HOME:?HOME is required}/.local/bin"
-    dest="$bin/ccp-client"
+    dest="$bin/ccp-client$suffix"
     mkdir -p "$bin"
     if [ -L "$dest" ] || { [ -e "$dest" ] && [ ! -f "$dest" ]; }; then
         echo "Refusing to replace a symlink or special file at $dest." >&2
@@ -40,22 +49,22 @@ install_ccp_client() (
         echo "CCP $release is already installed."
     else
         tmp=$(mktemp -d "$bin/.ccp-install.XXXXXXXX")
-        trap 'rm -f "$tmp/client"; rmdir "$tmp"' EXIT
+        trap 'rm -f "$tmp/client$suffix"; rmdir "$tmp"' EXIT
         trap 'exit 1' HUP INT TERM
         curl -qfsS --proto '=https' --retry 2 --connect-timeout 15 --max-time 180 \
-            "https://ccp.spl.team/downloads/$release/ccp-client-$platform" -o "$tmp/client"
-        if ! matches_release "$tmp/client"; then
+            "https://ccp.spl.team/downloads/$release/ccp-client-$platform" -o "$tmp/client$suffix"
+        if ! matches_release "$tmp/client$suffix"; then
             echo "CCP checksum mismatch. Existing installation unchanged." >&2
             exit 1
         fi
-        chmod 755 "$tmp/client"
-        check_cli "$tmp/client"
+        chmod 755 "$tmp/client$suffix"
+        check_cli "$tmp/client$suffix"
         if [ -f "$dest" ]; then
             backup=$(mktemp -d "$bin/.ccp-backup.XXXXXXXX")
-            cp -p "$dest" "$backup/ccp-client"
-            echo "Previous client saved to $backup/ccp-client"
+            cp -p "$dest" "$backup/ccp-client$suffix"
+            echo "Previous client saved to $backup/ccp-client$suffix"
         fi
-        mv -f "$tmp/client" "$dest"
+        mv -f "$tmp/client$suffix" "$dest"
         echo "Installed CCP $release at $dest"
     fi
     cat <<'USAGE'

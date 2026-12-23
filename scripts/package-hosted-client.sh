@@ -3,7 +3,7 @@
 # Usage: scripts/package-hosted-client.sh BUILD_ID BINARY_DIR NEW_OUTPUT_DIR
 set -eu
 release=${1:?supply a unique build ID}
-src=${2:?supply a directory containing the four release clients}
+src=${2:?supply a directory containing the six release clients}
 out=${3:?supply a new output directory}
 case "$release" in
     *[!A-Za-z0-9_-]*) echo "Invalid build ID" >&2; exit 1 ;;
@@ -38,10 +38,18 @@ digest linux-aarch64
 linux_arm=$digest_hex
 digest linux-x86_64
 linux_x64=$digest_hex
+digest windows-aarch64.exe
+windows_arm=$digest_hex
+digest windows-x86_64.exe
+windows_x64=$digest_hex
 sed -e "s/@RELEASE@/$release/g" \
     -e "s/@DARWIN_ARM@/$darwin_arm/g" -e "s/@DARWIN_X64@/$darwin_x64/g" \
     -e "s/@LINUX_ARM@/$linux_arm/g" -e "s/@LINUX_X64@/$linux_x64/g" \
+    -e "s/@WINDOWS_ARM@/$windows_arm/g" -e "s/@WINDOWS_X64@/$windows_x64/g" \
     "$(dirname "$0")/setup-client.sh.in" > "$out/setup-client.sh"
+sed -e "s/@RELEASE@/$release/g" \
+    -e "s/@WINDOWS_ARM@/$windows_arm/g" -e "s/@WINDOWS_X64@/$windows_x64/g" \
+    "$(dirname "$0")/setup-client.ps1.in" > "$out/setup-client.ps1"
 sh -n "$out/setup-client.sh"
-chmod 644 "$out/setup-client.sh" "$dir"/*
+chmod 644 "$out/setup-client.sh" "$out/setup-client.ps1" "$dir"/*
 chmod 755 "$dir" "$out/downloads" "$out"

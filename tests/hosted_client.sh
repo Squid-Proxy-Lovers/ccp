@@ -12,6 +12,9 @@ for os in darwin linux; do
         printf '%s\n' '#!/bin/sh' '[ "$*" = "remote-sessions --help" ] && echo --profile' "# $os-$arch" > "$tmp/ccp-client-$os-$arch"
     done
 done
+for arch in aarch64 x86_64; do
+    printf '%s\n' '#!/bin/sh' '[ "$*" = "remote-sessions --help" ] && echo --profile' "# windows-$arch" > "$tmp/ccp-client-windows-$arch.exe"
+done
 cat > "$tmp/tools/curl" <<'CURL'
 #!/bin/sh
 set -eu
@@ -44,6 +47,24 @@ done
 sh "$SITE/setup-client.sh"
 test "$(find "$HOME" -name '.ccp-backup.*' | wc -l)" -eq 3
 test "$(wc -l < "$HOME/downloads")" -eq 4
+# Git Bash can run as an x64 process on ARM64 Windows.
+(
+    unset PROCESSOR_ARCHITEW6432
+    export OS=MINGW64_NT-10.0 ARCH=x86_64 PROCESSOR_ARCHITECTURE=AMD64
+    sh "$SITE/setup-client.sh"
+    cmp "$dest.exe" "$tmp/ccp-client-windows-x86_64.exe"
+    export PROCESSOR_ARCHITEW6432=ARM64
+    sh "$SITE/setup-client.sh"
+    cmp "$dest.exe" "$tmp/ccp-client-windows-aarch64.exe"
+    sh "$SITE/setup-client.sh"
+    test "$(wc -l < "$HOME/downloads")" -eq 6
+    for arch in aarch64 x86_64; do
+        hash=$(awk -v name="ccp-client-windows-$arch.exe" '$2==name {print $1}' "$SITE/downloads/check/SHA256SUMS")
+        test -n "$hash"
+        grep -Fq "$hash" "$SITE/setup-client.ps1"
+    done
+    test "$(wc -l < "$SITE/downloads/check/SHA256SUMS")" -eq 6
+)
 cp "$tmp/ccp-client-darwin-aarch64" "$dest"
 echo broken > "$SITE/downloads/check/ccp-client-linux-x86_64"
 if sh "$SITE/setup-client.sh"; then exit 1; fi
@@ -66,3 +87,5 @@ mv "$dest" "$tmp/old-link"
 cp "$tmp/preserved" "$dest"
 if sh "$SITE/setup-client.sh"; then exit 1; fi
 cmp "$dest" "$tmp/preserved"
+mv "$tmp/ccp-client-windows-x86_64.exe" "$tmp/removed-exe"
+if scripts/package-hosted-client.sh check "$tmp" "$tmp/no-win"; then exit 1; fi

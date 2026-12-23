@@ -1,0 +1,66 @@
+name: Verify published clients
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/live-server-branch]
+    paths:
+      - scripts/hosted-release.sha256
+      - .github/workflows/hosted-smoke.yml
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install through sh or Git Bash
+        shell: bash
+        run: |
+          set -eu
+          export HOME
+          HOME=$(mktemp -d)
+          export CCP_CLIENT_HOME="$HOME/empty"
+          curl -qfsSL --retry 2 https://ccp.spl.team/setup-client.sh -o setup-client.sh
+          grep '  setup-client.sh$' scripts/hosted-release.sha256 > expected.sha256
+          if command -v sha256sum >/dev/null; then
+            sha256sum -c expected.sha256
+          else
+            shasum -a 256 -c expected.sha256
+          fi
+          sh setup-client.sh
+          export PATH="$HOME/.local/bin:$PATH"
+          ccp-client remote-sessions --help | grep -F -- '--profile'
+          if ccp-client remote-sessions > first-run.log 2>&1; then exit 1; fi
+          grep -F 'ccp-client enroll' first-run.log
+          sh setup-client.sh | grep -F 'already installed'
+      - name: Install through Windows PowerShell and PowerShell 7
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://ccp.spl.team/setup-client.ps1'
+          Invoke-WebRequest -Uri $url -OutFile setup-client.ps1
+          $expected = (Select-String -Path scripts/hosted-release.sha256 -Pattern '  setup-client\.ps1$').Line.Split(' ')[0]
+          if ((Get-FileHash setup-client.ps1).Hash -ne $expected) { throw 'Wrong installer' }
+          $test = {
+            $ErrorActionPreference = 'Stop'
+            $env:USERPROFILE = Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString())
+            $env:CCP_CLIENT_HOME = Join-Path $env:USERPROFILE 'empty'
+            & ./setup-client.ps1
+            if ((Get-Command ccp-client).Source -ne (Join-Path $env:USERPROFILE '.local\bin\ccp-client.exe')) { throw 'Unexpected client' }
+            $usage = ccp-client remote-sessions --help
+            if ($LASTEXITCODE -or "$usage" -notmatch '--profile') { throw 'Unexpected CLI' }
+            & ./setup-client.ps1
+          }
+          & powershell.exe -NoProfile -NonInteractive -Command $test
+          if ($LASTEXITCODE) { throw 'Windows PowerShell failed' }
+          & $test

@@ -4,6 +4,8 @@
 
 ### Added
 
+- The [hosted workspace client](docs/install.md#hosted-workspace-client) now
+  supports Windows x64 and ARM64 through PowerShell and Git Bash.
 - [Coding agent setup](docs/agent-hosts.md) adds 38 host and SDK presets, two
   generic formats, a compact coordination tool set and a JSON interface.
 - [Content changes](docs/workspace-content-http.md#follow-what-changes) lists
