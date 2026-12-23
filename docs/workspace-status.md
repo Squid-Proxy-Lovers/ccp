@@ -8,8 +8,7 @@ messages. The native interface is unchanged.
 
 A status message is a short, self-reported work description from a registered
 client. It is not a task assignment, reservation, completion record or proof that
-an agent is online. Normal CCP calls do not update its timestamp. Automatic
-last-contact collection remains deferred.
+an agent is online. Normal CCP calls do not update its timestamp. See [Live agents](agent-mail.md#live-agents) for optional bridge heartbeats.
 
 ## Identity and freshness
 

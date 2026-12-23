@@ -116,6 +116,7 @@ fn https(
         && !guidance::handles(&input.path)
         && !retention::handles(&input.path)
         && !workspace_deletion::handles(&input.path)
+        && input.path != "/api/v1/admin/agents"
         && !work_status::admin_handles(&input.path)
     {
         return Err(Error::NotFound);
@@ -123,6 +124,16 @@ fn https(
     let actor = browser::authenticate(state, store, &input, now)?;
     if super::invitation_link::handles(&input.path) {
         return super::invitation_link::dispatch(state, store, actor, &input, now);
+    }
+    if input.path == "/api/v1/admin/agents" {
+        if input.method != Method::POST {
+            return Err(Error::Method);
+        }
+        let request: api::mail::Dashboard = decode(&input.body)?;
+        let result = store
+            .agent_dashboard(actor, id(&request.workspace_id)?, &request.command, now)
+            .map_err(work_status::operation)?;
+        return response::success(result);
     }
     if work_status::admin_handles(&input.path) {
         return work_status::dispatch(store, actor, &input, now);

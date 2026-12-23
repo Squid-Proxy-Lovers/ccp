@@ -18,6 +18,7 @@ pub enum Actor {
 pub enum Action {
     ReadContext,
     WriteContext,
+    SendAgentMessage,
     SaveWorkspaceBoard,
     AdmitClient,
     RevokeGrant,

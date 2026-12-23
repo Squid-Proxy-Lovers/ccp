@@ -90,6 +90,13 @@ class WorkspaceMailTools:
         inbox = await self._inbox(profile, scope, agent)
         return await inbox.request("list")
 
+    async def workspace_presence(
+        self, profile: str, scope: ContentScope, agent: Name | None = None
+    ) -> dict[str, Any]:
+        """List agents, last heartbeats, state, recent reported tasks and pending inbox counts."""
+        inbox = await self._inbox(profile, scope, agent)
+        return await inbox.request("presence")
+
     # Separate public tool fields keep the recipient and retry UUID visible to both hosts.
     async def workspace_send_message(  # noqa: PLR0913
         self,

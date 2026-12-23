@@ -7,6 +7,7 @@ import sys
 import time
 from uuid import uuid4
 
+from ccp_mcp_server.activity import record
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
 from workspace_mcp_content_smoke import call, refused
@@ -24,6 +25,9 @@ def bridge(fixture, name, profile):
             "CCP_WORKSPACE_CONFIG": str(config),
             "CCP_CLIENT_BIN": str(fixture.client),
             "CCP_AGENT_NAME": name,
+            "CCP_PRESENCE_PROFILE": "work",
+            "CCP_PRESENCE_WORKSPACE": fixture.setup["workspace_id"],
+            "CCP_ACTIVITY_DIR": str(fixture.root / name),
         },
         keep_alive=False,
     )
@@ -60,6 +64,63 @@ async def probe(fixture, workspace, mode):
             await proc.wait()
 
 
+async def presence(fixture, sender, recipient, target):
+    w = target["scope"]["workspace_id"]
+
+    def dashboard(command):
+        return fixture.admin(
+            "agents",
+            {"workspace_id": w, "command": command},
+            fixture.setup["instance_admin_key"]["secret"],
+        )
+
+    async def observe(state):
+        for _ in range(60):
+            page = dashboard({"action": "list"})
+            if len(page["agents"]) == 2 and page["agents"][0]["state"] == state:
+                return page["agents"][0]
+            await asyncio.sleep(0.15)
+        raise AssertionError("expected auto-registration and state " + state)
+
+    assert (await observe("online"))["pending"] == 0
+    marker = fixture.root / "claude"
+    record(
+        marker,
+        b'{"hook_event_name":"UserPromptSubmit","session_id":"test","prompt":"NEVER_SHARED"}',
+    )
+    await observe("working")
+    await call(
+        recipient,
+        "workspace_update_status",
+        profile="work",
+        request={
+            "workspace_id": w,
+            "agent": "claude",
+            "message": "Testing delivery",
+            "operation_id": str(uuid4()),
+            "status_id": str(uuid4()),
+            "expected_revision": 0,
+        },
+    )
+    page = await call(sender, "workspace_presence", **target)
+    assert page["agents"][0]["task"] == "Testing delivery"
+    assert "NEVER_SHARED" not in json.dumps(page)
+    cmd = {"action": "send", "to": "claude", "operation_id": str(uuid4()), "body": "Admin test"}
+    receipt = dashboard(cmd)
+    assert receipt == dashboard(cmd)
+    assert (await observe("working"))["pending"] == 1
+    delivery = (await call(recipient, "workspace_poll_messages", **target))["messages"]
+    assert (
+        len(delivery) == 1
+        and delivery[0]["sender"] == "@admin:" + delivery[0]["sender_admin_key_id"]
+    )
+    assert delivery[0]["message_id"] == receipt["message_id"]
+    await call(recipient, "workspace_ack_message", message_id=receipt["message_id"], **target)
+    record(marker, b'{"hook_event_name":"Stop","session_id":"test"}')
+    assert (await observe("idle"))["pending"] == 0
+    print("PASS: auto-registration, hook transitions, task, admin delivery and inbox count")
+
+
 async def check():
     with WorkspaceFixture() as fixture:
         peer = fixture.root / "second"
@@ -78,6 +139,7 @@ async def check():
         a = bridge(fixture, "codex", fixture.profile)
         b = bridge(fixture, "claude", peer)
         async with Client(a) as sender, Client(b) as recipient:
+            await presence(fixture, sender, recipient, target)
             for client in (sender, recipient):
                 result = await call(client, "workspace_register_agent", **target)
                 assert result["result"] == "registered"

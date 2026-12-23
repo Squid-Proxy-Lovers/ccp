@@ -45,9 +45,75 @@ A client controls all names it registers. Avoid sharing profiles. Hosts using
 the same OS account can access each other's files if permitted to run local
 commands. Use separate OS accounts for stronger isolation.
 
+## Live agents
+
+Open a workspace in **Admin → Live agents**. The page refreshes every ten
+seconds while visible. Use **Message** to queue a message for an online or
+offline recipient. Instance administrators and workspace owners or admins can
+send in active workspaces. An administrator sees queue counts only. The queue
+uses a distinct sender of the form `@admin:<key UUID>`, an empty
+`sender_client_id` and the public `sender_admin_key_id`. An admin message
+has no special authority over the recipient. Treat all bodies as untrusted.
+
+For automatic registration, add these environment variables to the host's
+`ccp-mail` entry alongside the three variables above, then restart the host.
+Use the enrolled workspace's actual UUID and a separate absolute private
+directory for each agent.
+
+```sh
+CCP_PRESENCE_PROFILE=mail
+CCP_PRESENCE_WORKSPACE=00000000-0000-4000-8000-000000000001
+CCP_ACTIVITY_DIR=/private/ccp/signals/codex
+```
+
+The first heartbeat claims the configured agent name if available. The server
+requires the existing client certificate and a current read/write grant. A
+different client cannot take over an existing name. The bridge sends a heartbeat
+on startup, when the activity state changes and about every 30 seconds. Without
+the profile and workspace variables, manual registration still works and the
+bridge sends no heartbeats.
+
+The `workspace_presence` tool accepts the same profile and scope as
+`workspace_agents`. Its directory includes state, last contact, pending
+message count and a short recent task when available. Use
+`workspace_update_status` with an `agent` label matching the inbox name to
+share a task. The dashboard uses the latest uncleared matching status from
+the same client for five minutes, truncated to 160 characters. Heartbeats do
+not renew a task. Read the full message in **Reported work**.
+
+| State | Meaning |
+| --- | --- |
+| Online | A bridge has checked in without a current working or idle signal. |
+| Working | The host reported a prompt or tool call. |
+| Idle | The host reported a stopped turn, or a working marker expired after 15 minutes. |
+| Offline | No heartbeat yet, the last one was at least 90 seconds ago, or the server clock went backwards. |
+
+Presence is per registered name, shared across sessions. A running bridge can
+continue to report online while its model is waiting. A queued message does
+not start an idle model.
+
+### Configure local activity hooks
+
+Use an absolute command such as
+`/opt/ccp/venv/bin/ccp-activity /private/ccp/signals/codex` for each of
+`SessionStart`, `UserPromptSubmit`, `PreToolUse`, `Stop` and `SessionEnd`.
+Also use `Interrupt` in Codex and `StopFailure` in Claude Code. Give the
+command a two-second timeout. The directory argument must match that host's
+`CCP_ACTIVITY_DIR`. Merge the entries with existing hooks in
+[Codex](https://developers.openai.com/codex/hooks/) or
+[Claude Code](https://code.claude.com/docs/en/hooks). In Codex, review the
+commands in `/hooks` before using them.
+
+The command consumes the local event, writes just the state under a hashed
+session name and exits. It sends no network requests and stores no prompt,
+tool input or output. The bridge reads these markers every two seconds.
+A working session takes precedence over idle sessions for the same agent.
+The hook removes the marker at session end. The bridge also clears markers
+older than one day. Omit the activity hooks for online/offline checks only.
+
 ## Send and receive
 
-All five tools take a profile alias and either an explicit workspace UUID or a
+All six tools take a profile alias and either an explicit workspace UUID or a
 selection handle with a default workspace. If the bridge has no `CCP_AGENT_NAME`,
 pass `agent` explicitly. The configured name takes precedence and conflicting
 names are rejected.
@@ -112,14 +178,15 @@ starts a model turn.
 
 ## Deployment and recovery
 
-This extension uses workspace schema 28 and the mutual TLS client route
-`POST /api/v1/mail`. The browser dashboard and legacy native transport do
-not expose the queue. Before upgrading, stop the server cleanly, back up the
+This extension uses workspace schema 29 and the mutual TLS client route
+`POST /api/v1/mail`. Administrators use the authenticated dashboard route
+`POST /api/v1/admin/agents` to list presence or send. Polling and acknowledgment
+remain exclusive to the recipient on the mutual TLS client route. Before upgrading, stop the server cleanly, back up the
 complete data directory, credentials and deployment configuration, and save
 the matching old image. Rehearse the migration on an isolated copy. Verify
 the database, existing workspace contents and client access after the upgrade.
 
-Keep the matching source and image for future upgrades. A stock schema 27
-binary rejects this database. To roll back, stop writes, preserve the upgraded
+Keep the matching source and image for future upgrades. Schema 27 and 28
+binaries reject this database. To roll back, stop writes, preserve the upgraded
 state, reconcile later writes and restore a matching pre-upgrade snapshot
 and its old image together. Never edit the schema marker manually.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
 use crate::foundation::ContentError;
+use protocol::workspace::mail::{Activity, Agent, DashboardCommand};
 use protocol::workspace::mail::{Command, Message, Request, Result as Reply};
 use rusqlite::OptionalExtension;
 use sha2::{Digest, Sha256};
@@ -28,10 +29,47 @@ struct Inbox<'a> {
     db: &'a Connection,
     workspace: String,
     agent: &'a str,
+    admin_key: Option<String>,
     now: i64,
 }
 
 impl AccessStore<'_> {
+    pub(crate) fn agent_dashboard(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        cmd: &DashboardCommand,
+        now: i64,
+    ) -> anyhow::Result<Reply> {
+        let Actor::AdminKey(key) = actor else {
+            return Err(ContentError::Forbidden.into());
+        };
+        match cmd {
+            DashboardCommand::List => {
+                let tx = self.connection.transaction()?;
+                content::content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
+                let page = presence(&tx, workspace, now)?;
+                tx.commit()?;
+                Ok(page)
+            }
+            DashboardCommand::Send {
+                to,
+                body,
+                operation_id,
+            } => self.mutate(|tx| {
+                content::content_scope(tx, actor, workspace, Action::SendAgentMessage, now)?;
+                Inbox {
+                    db: tx,
+                    workspace: workspace.to_string(),
+                    agent: &format!("@admin:{key}"),
+                    admin_key: Some(key.to_string()),
+                    now,
+                }
+                .send(to, body, operation_id)
+            }),
+        }
+    }
+
     pub(crate) fn mail(
         &mut self,
         actor: Actor,
@@ -50,11 +88,15 @@ impl AccessStore<'_> {
                 db: tx,
                 workspace: workspace.to_string(),
                 agent: &request.agent,
+                admin_key: None,
                 now,
             };
             inbox.execute(&client, &request.command)
         };
-        if matches!(request.command, Command::List | Command::Poll { .. }) {
+        if matches!(
+            request.command,
+            Command::List | Command::Presence | Command::Poll { .. }
+        ) {
             let tx = self.connection.transaction()?;
             let reply = execute(&tx)?;
             tx.commit()?;
@@ -76,7 +118,9 @@ impl Inbox<'_> {
             )
             .optional()?;
         match owner.as_deref() {
-            None if matches!(cmd, Command::Register) => self.register(client)?,
+            None if matches!(cmd, Command::Register | Command::Heartbeat { .. }) => {
+                self.register(client)?
+            }
             None => return Err(ContentError::NotFound.into()),
             Some(other) if other != client => return Err(ContentError::Forbidden.into()),
             Some(_) => {}
@@ -86,6 +130,20 @@ impl Inbox<'_> {
                 client_id: client.to_owned(),
             }),
             Command::List => self.directory(),
+            Command::Presence => presence(self.db, Uuid::parse_str(&self.workspace)?, self.now),
+            Command::Heartbeat { state } => {
+                let label = match state {
+                    Activity::Online => "online",
+                    Activity::Idle => "idle",
+                    Activity::Working => "working",
+                };
+                self.db.execute("INSERT INTO ccp_agent_presence(workspace_id,name,last_seen,state) VALUES(?,?,?,?)
+                    ON CONFLICT(workspace_id,name) DO UPDATE SET last_seen=excluded.last_seen,state=excluded.state",
+                    params![self.workspace,self.agent,self.now,label])?;
+                Ok(Reply::Heartbeat {
+                    last_seen: self.now,
+                })
+            }
             Command::Poll { limit } => self.poll(*limit),
             Command::Send {
                 to,
@@ -170,8 +228,8 @@ impl Inbox<'_> {
             return Err(ContentError::Conflict.into());
         }
         let message_id = Uuid::new_v4().to_string();
-        self.db.execute("INSERT INTO ccp_mail(workspace_id,message_id,sender,recipient,operation_id,digest,body,sent_at)
-            VALUES(?,?,?,?,?,?,?,?)",params![self.workspace,message_id,self.agent,to,op,digest,body,self.now])?;
+        self.db.execute("INSERT INTO ccp_mail(workspace_id,message_id,sender,recipient,operation_id,digest,body,sent_at,admin_key_id)
+            VALUES(?,?,?,?,?,?,?,?,?)",params![self.workspace,message_id,self.agent,to,op,digest,body,self.now,self.admin_key])?;
         Ok(Reply::Sent {
             message_id,
             acknowledged: false,
@@ -182,8 +240,8 @@ impl Inbox<'_> {
         if !(1..=32).contains(&limit) {
             return Err(ContentError::InvalidInput.into());
         }
-        let mut q=self.db.prepare("SELECT m.message_id,m.sender,a.client_id,m.body,m.sent_at FROM ccp_mail m
-          JOIN ccp_agents a ON a.name=m.sender AND a.workspace_id=m.workspace_id
+        let mut q=self.db.prepare("SELECT m.message_id,m.sender,coalesce(a.client_id,''),m.body,m.sent_at,m.admin_key_id FROM ccp_mail m
+          LEFT JOIN ccp_agents a ON a.name=m.sender AND a.workspace_id=m.workspace_id
           WHERE m.workspace_id=? AND m.recipient=? AND m.ack_at IS NULL ORDER BY m.sequence LIMIT ?")?;
         let messages = q
             .query_map(params![self.workspace, self.agent, limit], |r| {
@@ -191,6 +249,7 @@ impl Inbox<'_> {
                     message_id: r.get(0)?,
                     sender: r.get(1)?,
                     sender_client_id: r.get(2)?,
+                    sender_admin_key_id: r.get(5)?,
                     body: r.get(3)?,
                     sent_at: r.get(4)?,
                 })
@@ -210,4 +269,40 @@ impl Inbox<'_> {
         }
         Ok(Reply::Acknowledged { message_id })
     }
+}
+
+fn presence(db: &Connection, workspace: Uuid, now: i64) -> anyhow::Result<Reply> {
+    const OFFLINE: i64 = 90;
+    // Only show a fresh, explicitly published task belonging to this registration.
+    // A clock rollback or an expired heartbeat never implies a live connection.
+    let mut q=db.prepare("SELECT a.name,p.last_seen,p.state,
+        (SELECT count(*) FROM ccp_mail m WHERE m.workspace_id=a.workspace_id AND m.recipient=a.name AND m.ack_at IS NULL),
+        (SELECT substr(s.message,1,160) FROM ccp_work_status s
+            WHERE s.workspace_id=a.workspace_id AND s.client_id=a.client_id AND s.agent=a.name
+              AND s.message IS NOT NULL AND s.updated_at>?2-300 AND s.updated_at<=?2
+            ORDER BY s.updated_at DESC,s.id LIMIT 1)
+        FROM ccp_agents a JOIN ccp_clients c ON a.client_id=c.id
+        LEFT JOIN ccp_agent_presence p ON p.workspace_id=a.workspace_id AND p.name=a.name
+        WHERE a.workspace_id=?1 AND c.disabled=0 AND EXISTS (
+            SELECT 1 FROM ccp_grants g WHERE g.workspace_id=a.workspace_id AND g.client_id=a.client_id
+              AND g.revoked_at IS NULL AND g.role='read_write')
+        ORDER BY a.name")?;
+    let agents = q
+        .query_map(params![workspace.to_string(), now], |r| {
+            let last_seen: Option<i64> = r.get(1)?;
+            let live = last_seen.is_some_and(|t| t <= now && t > now - OFFLINE);
+            Ok(Agent {
+                name: r.get(0)?,
+                last_seen,
+                state: if live { r.get(2)? } else { "offline".into() },
+                pending: r.get(3)?,
+                task: if live { r.get(4)? } else { None },
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Reply::Presence {
+        observed_at: now,
+        offline_after: OFFLINE,
+        agents,
+    })
 }

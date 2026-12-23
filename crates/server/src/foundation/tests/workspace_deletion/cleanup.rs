@@ -452,6 +452,9 @@ fn seed_mail(f: &mut Fixture, client: &Enrollment, ws: Uuid) {
     use protocol::workspace::mail::{Command, Request};
     for command in [
         Command::Register,
+        Command::Heartbeat {
+            state: protocol::workspace::mail::Activity::Idle,
+        },
         Command::Send {
             to: "agent".into(),
             body: "private".into(),

@@ -5,7 +5,7 @@
   import {app} from '../lib/app.svelte';
   let {onmenu, onrefresh}: {onmenu: () => void; onrefresh: () => void} = $props();
   const labels: Record<string, string> = {
-    overview: 'Overview', context: 'Context', access: 'Clients & access', reported: 'Reported work',
+    overview: 'Overview', context: 'Context', access: 'Clients & access', agents: 'Live agents', reported: 'Reported work',
     guidance: 'Guidance', settings: 'Settings', 'global-guidance': 'Global guidance', workspaces: 'Workspaces',
   };
   const scoped = $derived(app.workspace && app.view !== 'global-guidance' && app.view !== 'workspaces');

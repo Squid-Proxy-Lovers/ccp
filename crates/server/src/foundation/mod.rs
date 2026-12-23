@@ -112,7 +112,30 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     transaction.execute_batch(include_str!("entry_purge.sql"))?;
     transaction.execute_batch(include_str!("retention.sql"))?;
     transaction.execute_batch(include_str!("work_status.sql"))?;
+    // Schema 28 bound every sender to an enrolled client. Preserve the FIFO
+    // sequence and retry receipts when adding distinct administrator senders.
+    let old_mail: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ccp_mail') WHERE name='sender')
+         AND NOT EXISTS(SELECT 1 FROM pragma_table_info('ccp_mail') WHERE name='admin_key_id')",
+        [],
+        |row| row.get(0),
+    )?;
+    if old_mail {
+        transaction.execute_batch(
+            "DROP TRIGGER IF EXISTS ccp_no_incomplete_workspace_deletion;
+            DROP INDEX IF EXISTS ccp_mail_inbox;
+            DROP INDEX IF EXISTS ccp_mail_receipts;
+            ALTER TABLE ccp_mail RENAME TO ccp_mail_v28;",
+        )?;
+    }
     transaction.execute_batch(include_str!("mail.sql"))?;
+    if old_mail {
+        transaction.execute_batch("INSERT INTO ccp_mail
+            (sequence, workspace_id, message_id, sender, recipient, operation_id, digest, body, sent_at, ack_at)
+            SELECT sequence, workspace_id, message_id, sender, recipient, operation_id, digest, body, sent_at, ack_at
+            FROM ccp_mail_v28;
+            DROP TABLE ccp_mail_v28;")?;
+    }
     transaction.execute_batch(include_str!("native_provenance.sql"))?;
     workspace_deletion::migrate(transaction)?;
     let has_key_audit = transaction
