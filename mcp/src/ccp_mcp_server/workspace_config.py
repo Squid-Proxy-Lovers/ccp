@@ -114,3 +114,13 @@ def environment_config() -> WorkspaceConfig:
     if not path or not binary:
         raise ValueError("set CCP_WORKSPACE_CONFIG and CCP_CLIENT_BIN explicitly")
     return load_config(Path(path), Path(binary))
+
+
+def configured_agent(value: str | None) -> str:
+    configured = os.environ.get("CCP_AGENT_NAME")
+    if configured and value and configured != value:
+        raise ValueError("Use the agent configured for this host")
+    name = configured or value or ""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
+        raise ValueError("Set CCP_AGENT_NAME or pass an agent name of 1-64 letters, digits, . _ -")
+    return name

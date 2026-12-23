@@ -537,6 +537,13 @@ and status reads on the same profile. The child reopens the profile on every
 call. The server checks current access for each request. A change to the
 credential, key, trusted CA, endpoint or instance requires a new transport.
 
+The reader also handles inbox polls, presence, directory, thread and board
+reads when both client and bridge support reader version 3. Each call reloads
+the profile and rechecks access. The Rust client verifies the parsed action
+before sending it. Messages, acknowledgments, heartbeats and task edits use
+the one-shot path. Version 2 readers still serve their original operations
+when used with the updated bridge, with mail falling back to one-shot calls.
+
 At most two readers remain idle, with one per profile. They exit after four
 seconds of inactivity or when the bridge stops. Busy connections rotate after
 one minute. Concurrent calls can still use separate children. Write commands,

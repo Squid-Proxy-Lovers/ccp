@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import re
 from dataclasses import dataclass
 from typing import Annotated, Any
 from uuid import uuid4
@@ -14,6 +12,7 @@ from uuid import uuid4
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from .workspace_config import configured_agent
 from .workspace_content import ContentScope, PageLimit, validate_limit
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_values import canonical_uuid, object_result
@@ -23,13 +22,10 @@ Name = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,64}$")]
 
 
 def agent_name(value: str | None) -> str:
-    configured = os.environ.get("CCP_AGENT_NAME")
-    if configured and value and configured != value:
-        raise ToolError("Use the agent configured for this host")
-    name = configured or value or ""
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", name):
-        raise ToolError("Set CCP_AGENT_NAME or pass an agent name of 1-64 letters, digits, . _ -")
-    return name
+    try:
+        return configured_agent(value)
+    except ValueError as error:
+        raise ToolError(str(error)) from None
 
 
 @dataclass(frozen=True)
@@ -40,7 +36,10 @@ class Inbox:
     agent: str
 
     async def request(self, action: str, **fields: Any) -> dict[str, Any]:
-        args = ("mail", "--profile", str(self.runtime.profile(self.profile)))
+        # Only these requests may borrow a reader. The client independently
+        # checks the parsed command before opening the profile.
+        mode = "mail-read" if action in {"poll", "presence", "list", "board", "thread"} else "mail"
+        args = (mode, "--profile", str(self.runtime.profile(self.profile)))
         payload = json.dumps(
             {
                 "workspace_id": self.workspace_id,

@@ -167,6 +167,8 @@ async def check():
             notice = await probe(fixture, workspace, "--hook")
             assert notice["hookSpecificOutput"]["hookEventName"] == "UserPromptSubmit"
             assert "Line 1" not in json.dumps(notice)
+            stopped = await probe(fixture, workspace, "--after")
+            assert "pending" in stopped["systemMessage"] and "Line 1" not in json.dumps(stopped)
             assert messages[0]["sender"] == "codex"
             assert messages[0]["sender_client_id"] == fixture.client_id
             assert messages[0]["message_id"] == receipt["message_id"]
@@ -179,6 +181,7 @@ async def check():
             )
             assert not (await call(recipient, "workspace_poll_messages", **target))["messages"]
             assert not await probe(fixture, workspace, "--hook")
+            assert not await probe(fixture, workspace, "--after")
         await a.close()
         await b.close()
     print("PASS: two stdio hosts, mTLS delivery during wait, retry, redelivery and acknowledgement")

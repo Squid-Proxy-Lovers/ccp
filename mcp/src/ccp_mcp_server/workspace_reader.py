@@ -125,6 +125,7 @@ class ReadPool:
         self._closing: set[asyncio.Task[None]] = set()
         self._busy = 0
         self._legacy = False
+        self._mail_supported: bool | None = None
         self._version: tuple[int, ...] | None = None
         self._closed = False
 
@@ -164,7 +165,10 @@ class ReadPool:
         # Older clients exit before the greeting. No request has been sent yet.
         ready = False
         try:
-            ready = child.stdout is not None and await child.stdout.readline() == b"CCP-READ/2\n"
+            greeting = await child.stdout.readline() if child.stdout is not None else b""
+            ready = greeting in {b"CCP-READ/2\n", b"CCP-READ/3\n"}
+            if ready and self._version == version:
+                self._mail_supported = greeting == b"CCP-READ/3\n"
             if ready:
                 return child
             if self._version == version:
@@ -185,17 +189,31 @@ class ReadPool:
         return True
 
     @contextlib.asynccontextmanager
-    async def slot(self, profile: str | None) -> AsyncIterator[asyncio.subprocess.Process | None]:
+    async def slot(
+        self, profile: str | None, *, mail: bool = False
+    ) -> AsyncIterator[asyncio.subprocess.Process | None]:
         version = executable_version(self.binary)
         if version != self._version:
             self._version = version
             self._legacy = False
+            self._mail_supported = None
             for path in list(self._idle):
                 self._expire(path)
         self._busy += 1
         child = None
         try:
+            if mail and self._mail_supported is False:
+                profile = None
             child = await self._prepare(profile, version)
+            # Version 2 can still serve all original reads. For mail, fall
+            # back before sending any frame and keep the child budget intact.
+            if (
+                mail
+                and child is not None
+                and (version != self._version or not self._mail_supported)
+            ):
+                await stop_child(child)
+                child = None
             yield child
             if (
                 child is not None

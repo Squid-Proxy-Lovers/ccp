@@ -148,6 +148,10 @@ class Runner:
                 return
 
     async def serve(self) -> None:
+        async with self.inbox.runtime.process.lifespan(None):
+            await self._serve()
+
+    async def _serve(self) -> None:
         self.signals.mkdir(parents=True, mode=0o700, exist_ok=True)
         self.signal("SessionEnd")
         announced = False

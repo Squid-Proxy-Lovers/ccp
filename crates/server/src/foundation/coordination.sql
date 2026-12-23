@@ -10,6 +10,13 @@ CREATE TABLE IF NOT EXISTS ccp_agent_tasks (
 CREATE INDEX IF NOT EXISTS ccp_agent_tasks_board
     ON ccp_agent_tasks(workspace_id,(state='completed'),updated_at DESC);
 
+-- Keep per-agent presence and assignment probes proportional to open work.
+-- The board index also contains every completed task in the workspace.
+CREATE INDEX IF NOT EXISTS ccp_agent_tasks_working
+    ON ccp_agent_tasks(workspace_id, state, updated_at DESC) WHERE state='working';
+CREATE INDEX IF NOT EXISTS ccp_agent_tasks_open
+    ON ccp_agent_tasks(workspace_id) WHERE state!='completed';
+
 CREATE TABLE IF NOT EXISTS ccp_agent_operations (
     workspace_id TEXT NOT NULL REFERENCES ccp_workspaces(id),
     actor TEXT NOT NULL,

@@ -143,15 +143,7 @@ async fn dispatch(command: Command) -> anyhow::Result<()> {
         Command::Mail {
             profile,
             request_file,
-        } => {
-            use protocol::workspace::mail;
-            let request: mail::Request = serde_json::from_str(&read(&request_file, 65536, true)?)?;
-            let mut profile = WorkspaceProfile::open(&profile)?;
-            let result: mail::Result = profile
-                .authenticated_read(mail::PATH, &request, true, |_, _| Ok(()))
-                .await?;
-            output(&result)
-        }
+        } => mail(&profile, &request_file, false).await,
         Command::Status { args } => super::work_status::cli::run(args).await,
         Command::Content { args } => super::content::cli::run(args).await,
         Command::Selection { args } => selection::cli::run(args).await,
@@ -226,6 +218,21 @@ pub(crate) fn page_limit(value: &str) -> Result<u16, String> {
 /// Parse a workspace discovery `--limit` before any profile or network access.
 pub(crate) fn workspace_page_limit(value: &str) -> Result<u32, String> {
     bounded_limit(value, WORKSPACE_PAGE_LIMIT_MAX)
+}
+
+async fn mail(profile: &Path, file: &Path, reader: bool) -> anyhow::Result<()> {
+    use protocol::workspace::mail;
+    let request: mail::Request = serde_json::from_str(&read(file, 65536, true)?)?;
+    // Validate the same parsed object that goes over the wire. Never reopen
+    // the request file after checking the action.
+    if reader && !reader::mail_read(&request.command) {
+        bail!("expected a read-only mail command");
+    }
+    let mut profile = WorkspaceProfile::open(profile)?;
+    let result: mail::Result = profile
+        .authenticated_read(mail::PATH, &request, true, |_, _| Ok(()))
+        .await?;
+    output(&result)
 }
 
 fn bounded_limit(value: &str, max: u32) -> Result<u32, String> {

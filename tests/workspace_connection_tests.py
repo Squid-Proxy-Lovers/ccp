@@ -9,8 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from anyio import CancelScope
+from ccp_mcp_server.workspace_config import WorkspaceConfig
+from ccp_mcp_server.workspace_mail import Inbox
 from ccp_mcp_server.workspace_process import WorkspaceProcess
 from ccp_mcp_server.workspace_reader import read_profile
+from ccp_mcp_server.workspace_runtime import WorkspaceRuntime
 from fastmcp.exceptions import ToolError
 
 _READ = ("workspaces", "--profile", "/profile A")
@@ -81,6 +84,32 @@ class WorkspaceReaderTests(unittest.IsolatedAsyncioTestCase):
                 await runner.run_input(Path(d), b"{}", ("content", *_READ[1:], "mutate"))
                 self.assertEqual(self.calls[-1][5:7], ("mutate", "--request-file"))
             self.assertEqual(sum(c[2] == "mcp-read" for c in self.calls), 1)
+
+    async def test_v3_reuses_only_mail_reads_and_keeps_writes_one_shot(self):
+        config = WorkspaceConfig(Path(sys.executable), {"work": Path(_READ[-1])})
+        with WorkspaceRuntime(config) as runtime:
+            async with self.bridge(_SERVE.replace("READ/2", "READ/3")) as runner:
+                runtime.process = runner
+                box = Inbox(runtime, "work", "workspace", "codex")
+                for action in ("poll", "list", "board", "presence", "thread"):
+                    self.assertEqual((await box.request(action))["command"], "mail")
+                self.assertEqual(len(self.calls), 1)
+                self.assertEqual(self.calls[0][2], "mcp-read")
+                for action in ("register", "heartbeat", "ack", "task_create", "send"):
+                    await box.request(action)
+                    self.assertEqual(self.calls[-1][2], "mail")
+                self.assertEqual(len(self.calls), 6)
+                self.assertFalse(list(runtime.root.glob("request-*.json")))
+
+    async def test_v2_keeps_original_reads_but_sends_mail_one_shot(self):
+        async with self.bridge() as runner:
+            with tempfile.TemporaryDirectory() as root:
+                for _ in range(2):
+                    await runner.run_input(Path(root), b"{}", ("mail-read", *_READ[1:]))
+                self.assertEqual([c[2] for c in self.calls], ["mcp-read", "mail", "mail"])
+                self.assertEqual((await runner.run(*_READ))["command"], "workspaces")
+                await runner.run(*_READ)
+                self.assertEqual(len(self.calls), 4)
 
     async def test_old_binary_falls_back_only_before_any_request(self):
         async with self.bridge("import sys; sys.exit(2)") as runner:

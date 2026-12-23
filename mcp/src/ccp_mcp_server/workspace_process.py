@@ -85,9 +85,19 @@ class WorkspaceProcess:
             raise ToolError("workspace client returned invalid JSON") from None
 
     async def _execute(self, arguments: tuple[str, ...]) -> Any:
+        # mail-read is a bridge-only routing marker. Both the reader and
+        # legacy one-shot clients receive the original private-file command.
+        mail = (
+            len(arguments) == 5
+            and arguments[:2] == ("mail-read", "--profile")
+            and arguments[3] == "--request-file"
+        )
+        if mail:
+            arguments = ("mail", *arguments[1:])
         if self._pool is None:
             return await self._once(arguments)
-        async with self._pool.slot(read_profile(arguments)) as reader:
+        profile = arguments[2] if mail else read_profile(arguments)
+        async with self._pool.slot(profile, mail=mail) as reader:
             if reader is None:
                 return await self._once(arguments)
             return await query(reader, arguments, self._budget(arguments))

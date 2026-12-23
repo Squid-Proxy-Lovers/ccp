@@ -21,13 +21,20 @@ pub(super) async fn serve(profile: &Path) -> anyhow::Result<()> {
         let stdin = std::io::stdin();
         let mut input = std::io::BufReader::new(stdin);
         let mut stdout = std::io::stdout();
-        writeln!(stdout, "CCP-READ/2")?;
+        writeln!(stdout, "CCP-READ/3")?;
         stdout.flush()?;
         while let Some((id, command)) = receive(&mut input, profile)? {
             // Prefix the handler's compact JSON line with the request number
             // so a late or duplicate response cannot satisfy a different read.
             write!(stdout, "{id} ")?;
-            if dispatch(command).await.is_err() {
+            let result = match command {
+                Command::Mail {
+                    profile,
+                    request_file,
+                } => super::mail(&profile, &request_file, true).await,
+                other => dispatch(other).await,
+            };
+            if result.is_err() {
                 writeln!(stdout, "null")?;
             }
             stdout.flush()?;
@@ -35,6 +42,14 @@ pub(super) async fn serve(profile: &Path) -> anyhow::Result<()> {
         Ok(())
     })
     .await
+}
+
+pub(super) fn mail_read(command: &protocol::workspace::mail::Command) -> bool {
+    use protocol::workspace::mail::Command as Mail;
+    matches!(
+        command,
+        Mail::List | Mail::Presence | Mail::Board | Mail::Poll { .. } | Mail::Thread { .. }
+    )
 }
 
 fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<(u64, Command)>> {
@@ -52,6 +67,9 @@ fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<(u
             .map_err(|_invalid| anyhow::anyhow!("invalid reader arguments"))?;
     let allowed = match &args.command {
         Command::Guidance {
+            profile: requested, ..
+        }
+        | Command::Mail {
             profile: requested, ..
         }
         | Command::Workspaces {
@@ -158,6 +176,52 @@ mod tests {
             &["workspaces", "--profile", "office", "--limit", "501"],
         ] {
             assert!(!parse(args), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn mail_reader_is_bound_to_the_profile_and_rejects_mutations() {
+        use protocol::workspace::mail::{Activity, Command as Mail};
+        assert!(parse(&[
+            "mail",
+            "--profile",
+            "office",
+            "--request-file",
+            "private"
+        ]));
+        assert!(!parse(&[
+            "mail",
+            "--profile",
+            "other",
+            "--request-file",
+            "private"
+        ]));
+        for command in [
+            Mail::Poll { limit: 1 },
+            Mail::Board,
+            Mail::Presence,
+            Mail::List,
+            Mail::Thread {
+                message_id: String::new(),
+            },
+        ] {
+            assert!(mail_read(&command));
+        }
+        for command in [
+            Mail::Register,
+            Mail::Ack {
+                message_id: String::new(),
+            },
+            Mail::Heartbeat {
+                state: Activity::Idle,
+            },
+            Mail::Send {
+                to: String::new(),
+                body: String::new(),
+                operation_id: String::new(),
+            },
+        ] {
+            assert!(!mail_read(&command));
         }
     }
 

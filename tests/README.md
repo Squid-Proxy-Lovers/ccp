@@ -53,6 +53,27 @@ The first check exercises registration, presence, delivery and acknowledgment.
 The second checks groups, broadcast replies, task handoffs, reservations,
 usage and the archive lifecycle, including a conflicting schedule change.
 
+### Compare workspace read performance
+
+Run the following from the repository root in the same Python environment.
+The benchmark creates a disposable local instance, enrolls a temporary
+client and compares one-shot and pooled mail polls. It also measures hook
+startup and checks dashboard responses with both the old and new indexes.
+Only the fixture database is modified.
+
+```bash
+cargo build --release --locked -p server -p client
+export CCP_SERVER_BIN="$PWD/target/release/server"
+export CCP_CLIENT_BIN="$PWD/target/release/client"
+PYTHONPATH=mcp/src python tests/workspace_performance.py
+```
+
+The directory workload uses 32 agents, eight working tasks and 10,000
+completed tasks. The overview uses 31,000 recent entry versions from one
+writer. The script checks result equality and reports local median latency.
+Compare repeated runs on the same machine under similar load. The hook
+measurement includes starting Python and invoking the client.
+
 ## Admin panel tests
 
 Run `node --test tests/*.mjs` with Node.js 24 or later. Install dependencies with

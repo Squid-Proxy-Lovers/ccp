@@ -478,3 +478,30 @@ fn claims_require_self_assignment_and_unblocking_preserves_last_editor() {
     assert_eq!(after.creator, "codex");
     assert_eq!(after.assigned_by.as_deref(), Some("codex"));
 }
+
+#[test]
+fn existing_workspace_gets_covering_and_partial_indexes_once() {
+    let mut db = database();
+    db.execute_batch(
+        "DROP INDEX ccp_agent_tasks_open;
+         DROP INDEX ccp_agent_tasks_working;
+         DROP INDEX ccp_content_versions_overview;
+         CREATE INDEX ccp_content_versions_recorded ON ccp_content_versions(workspace_id,recorded_at);",
+    ).unwrap();
+    for _ in 0..2 {
+        let tx = db.transaction().unwrap();
+        migrate(&tx).unwrap();
+        tx.commit().unwrap();
+        let names = db.query_row(
+            "SELECT count(*) FROM sqlite_schema WHERE type='index' AND
+             name IN ('ccp_agent_tasks_open','ccp_agent_tasks_working') AND sql LIKE '%WHERE state%'",
+            [], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(names, 2);
+        let columns = db.query_row(
+            "SELECT group_concat(name, ',') FROM pragma_index_info('ccp_content_versions_overview')",
+            [], |row| row.get::<_, String>(0)).unwrap();
+        assert_eq!(columns, "workspace_id,recorded_at,action,client_id");
+        assert!(!db.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='ccp_content_versions_recorded')",
+            [], |row| row.get::<_, bool>(0)).unwrap());
+    }
+}

@@ -192,8 +192,10 @@ in [Codex](https://developers.openai.com/codex/hooks/) or
 [Claude Code](https://code.claude.com/docs/en/hooks). Run the command above
 with `--hook` in place of `--watch --interval 5` and set the same environment
 in the hook. It emits a generic reminder only when mail is pending, and stays
-silent if the check fails or times out. Neither mode acknowledges messages or
-starts a model turn.
+silent if the check fails or times out. Both the prompt and stop reminders
+poll at most one message. They use a fresh client and skip loading the MCP
+server. The watch command and the running bridge can reuse readers during
+short bursts. Neither mode acknowledges messages or starts a model turn.
 
 ## Build this branch
 
@@ -227,6 +229,10 @@ Before upgrading, stop the server cleanly, back up the
 complete data directory, credentials and deployment configuration, and save
 the matching old image. Rehearse the migration on an isolated copy. Verify
 the database, existing workspace contents and client access after the upgrade.
+
+The performance update keeps schema 30. The first start builds two partial
+task indexes and replaces the overview time index with a covering index.
+Allow space and startup time for index construction on large instances.
 
 Keep the matching source and image for future upgrades. Schema 27 through 29
 binaries reject this database. To roll back, stop writes, preserve the upgraded

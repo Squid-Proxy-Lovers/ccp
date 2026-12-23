@@ -32,9 +32,11 @@ CREATE TABLE IF NOT EXISTS ccp_content_versions (
     FOREIGN KEY(entry_id, workspace_id)
         REFERENCES ccp_content_entries(id, workspace_id) ON DELETE RESTRICT
 );
--- Bounded overview reads scan one workspace's recent versions by time.
-CREATE INDEX IF NOT EXISTS ccp_content_versions_recorded
-    ON ccp_content_versions(workspace_id, recorded_at);
+-- Cover both overview aggregates without fetching the version content. Use
+-- a new name so existing databases get the wider index exactly once.
+DROP INDEX IF EXISTS ccp_content_versions_recorded;
+CREATE INDEX IF NOT EXISTS ccp_content_versions_overview
+    ON ccp_content_versions(workspace_id, recorded_at, action, client_id);
 CREATE TRIGGER IF NOT EXISTS ccp_immutable_content_version
 BEFORE UPDATE ON ccp_content_versions
 BEGIN SELECT RAISE(ABORT, 'content versions are immutable'); END;

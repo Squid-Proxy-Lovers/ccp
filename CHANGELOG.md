@@ -18,6 +18,15 @@
 - [Temporary workspaces](docs/coordination.md#temporary-workspaces) with an
   optional automatic archive deadline, rescheduling, early archive and restore.
 
+### Performance
+
+- Prompt and stop reminders check one queued message without importing the
+  MCP framework. They preserve unread mail and keep its text out of hooks.
+- Repeated inbox, directory, thread and board reads can reuse a short-lived
+  client and its authenticated connection. Mail changes still run separately.
+- Workspace overview queries read activity and writer metadata from an index.
+  Presence and group assignment lookups skip completed task history.
+
 ### Upgrade notes
 
 The workspace database advances to schema 30. Existing workspaces keep their
