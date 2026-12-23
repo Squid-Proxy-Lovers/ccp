@@ -4,6 +4,8 @@ import json
 
 from mcp_smoke import data
 from workspace_mcp_content_smoke import call, refused
+from workspace_mcp_entry_smoke import count as entry_count
+from workspace_mcp_entry_smoke import profile_sql
 from workspace_mcp_write_smoke import count, no_requests
 
 
@@ -58,5 +60,33 @@ async def check_templates(fixture, client, scratch):
     assert all(step["outcome"] == "reused" for step in again["steps"])
     assert count(fixture, "ccp_content_shelves") == 1
     assert count(fixture, "ccp_content_books") == 6
+    assert entry_count(fixture, "operations") == 7
+    await interrupted_seed(fixture, client, request)
     assert await call(client, "workspace_guidance", **guidance_args) == live
     no_requests(scratch)
+
+
+async def interrupted_seed(fixture, client, request):
+    # Fail the local receipt after the server commits an additional seed.
+    entries = request["manifest"]["shelves"][0]["books"][0]["seed_entries"]
+    entries.append({"name": "Follow-up", "text": "PRIVATE_BODY {{topic}}"})
+    profile_sql(
+        fixture,
+        "CREATE TRIGGER interrupt BEFORE UPDATE ON content_state WHEN NEW.pending IS NULL "
+        "BEGIN SELECT RAISE(ABORT,'fixture'); END",
+    )
+    tool = "workspace_apply_template"
+    await refused(client, tool, profile="office", request=request)
+    profile_sql(fixture, "DROP TRIGGER interrupt")
+    pending = await call(client, "workspace_entry_pending", profile="office")
+    assert pending["pending"]["workspace_id"] == request["workspace_id"]
+    assert entry_count(fixture, "operations") == 8
+    changed = {**request, "variables": {"topic": "different"}}
+    await refused(client, tool, profile="office", request=changed)
+    assert await call(client, "workspace_entry_pending", profile="office") == pending
+    result = await call(client, tool, profile="office", request=request)
+    resumed = [step["name"] for step in result["steps"] if step["outcome"] == "resumed"]
+    assert resumed == ["Follow-up"] and "PRIVATE_BODY" not in json.dumps(result)
+    assert entry_count(fixture, "operations") == 8
+    state = await call(client, "workspace_entry_pending", profile="office")
+    assert state["pending"] is None and state["target"] == pending["target"]

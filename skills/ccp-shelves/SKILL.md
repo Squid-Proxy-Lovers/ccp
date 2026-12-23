@@ -7,7 +7,7 @@ metadata:
 
 # Archive or restore one shelf
 
-Minimum CLI is the 0.3.0 development client with #56. Run `ccp admin --version` and `ccp admin shelves --help` first. A development build may still report 0.2.2. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
+Minimum CLI is the 0.3.0 development client with #56. Run `ccp-client admin --version` and `ccp-client admin shelves --help` first. A development build may still report 0.2.2. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
 
 Use a workspace owner or delegated admin key with workspace read access and the corresponding `archive_shelf` or `restore_shelf` permission.
 
@@ -15,7 +15,7 @@ Use the operator's verified HTTPS origin, instance UUID and pinned CA PEM. Keep 
 
 ```sh
 ccp_admin() {
-  ccp admin --https-origin "$ORIGIN" --instance-id "$INSTANCE" \
+  ccp-client admin --https-origin "$ORIGIN" --instance-id "$INSTANCE" \
     --ca-file "$CA_FILE" --key-file "$KEY_FILE" "$@"
 }
 ```

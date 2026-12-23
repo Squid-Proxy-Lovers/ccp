@@ -1,8 +1,12 @@
 # Workspace templates
 
 Use a template to add shelves, books and starter entries to an existing workspace.
-Nothing runs automatically. A read/write profile can apply a template. Guidance
-stays in a **Guidance draft** entry for a workspace owner to review and publish
+Apply requires a read/write profile. In **Settings → Shelf and book creation**,
+the workspace owner can restrict either action independently. Check that the
+profile can create any missing shelves and books before applying. A dry run
+previews the layout offline and cannot verify access.
+
+Guidance stays in a **Guidance draft** entry for a workspace owner to review and publish
 separately. Applying a template never updates a guidance board.
 
 | Built-in | When to use it | Variables |
@@ -52,8 +56,9 @@ workspace. Keep secrets out of templates and inputs.
 ## Manifest schema, version 1
 
 Use a UTF-8 JSON object with the fields below. Unknown fields are rejected.
-The client accepts one version today. A minimal example with a variable,
-entry label and board draft follows.
+Configure your editor with the [version 1 JSON Schema](manifest-v1.schema.json)
+to check the structure. Run a preview to check substitutions, byte limits and
+name collisions. This example includes a variable, entry label and board draft.
 
 ```json
 {

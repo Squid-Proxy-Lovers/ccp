@@ -16,6 +16,8 @@ from ccp_mcp_server.workspace_runtime import WorkspaceRuntime
 from fastmcp import Client
 from jsonschema import validate
 
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class WorkspaceTemplateTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
@@ -30,7 +32,7 @@ class WorkspaceTemplateTests(unittest.IsolatedAsyncioTestCase):
         self.runtime.run = AsyncMock()
 
     async def test_documented_examples_fit_discovered_tool_schemas(self):
-        reference = (Path(__file__).resolve().parents[1] / "templates/README.md").read_text()
+        reference = (ROOT / "templates/README.md").read_text()
         async with Client(build_server(self.runtime)) as client:
             tools = {tool.name: tool.inputSchema for tool in await client.list_tools()}
         sections = re.split(r"^### `(workspace_[a-z_]+)`$", reference, flags=re.M)
@@ -40,6 +42,26 @@ class WorkspaceTemplateTests(unittest.IsolatedAsyncioTestCase):
             self.assertGreaterEqual(len(examples), 2)
             for example in examples:
                 validate(json.loads(example), tools[name])
+
+    def test_manifest_schema_covers_builtins_and_both_documented_layouts(self):
+        schema = json.loads((ROOT / "templates/manifest-v1.schema.json").read_text())
+        files = list((ROOT / "crates/client/src/workspace/cli/template").glob("*.json"))
+        self.assertEqual(len(files), 3)
+        for path in files:
+            manifest = json.loads(path.read_text())
+            self.assertEqual(manifest["name"], path.stem)
+            validate(manifest, schema)
+        reference = (ROOT / "templates/README.md").read_text()
+        examples = [json.loads(raw) for raw in re.findall(r"```json\n(.*?)\n```", reference, re.S)]
+        layouts = [value for value in examples if "shelves" in value]
+        layouts.extend(
+            value["request"]["manifest"]
+            for value in examples
+            if "manifest" in value.get("request", {})
+        )
+        self.assertEqual(len(layouts), 2)
+        for layout in layouts:
+            validate(layout, schema)
 
     async def test_catalog_and_preview_use_the_same_client_without_profile_reads_or_delivery(self):
         process = self.runtime.process
@@ -85,6 +107,8 @@ class WorkspaceTemplateTests(unittest.IsolatedAsyncioTestCase):
             {**valid, "name": "--file=PRIVATE_BODY"},
             {**valid, "manifest": {}},
             {**valid, "variables": {"scope": 1}},
+            {**valid, "variables": {"scope": " "}},
+            {**valid, "variables": {"invalid-name": "PRIVATE_BODY"}},
             {**valid, "variables": {"scope": "x" * (512 * 1024)}},
             {**valid, "dry_run": "false"},
             {**valid, "file": "/PRIVATE_BODY"},

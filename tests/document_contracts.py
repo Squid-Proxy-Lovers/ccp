@@ -235,4 +235,5 @@ class ToolReferenceTests(unittest.IsolatedAsyncioTestCase):
         additions = set(re.findall(r"^### `(workspace_[a-z_]+)`$", templates, re.M))
         self.assertEqual(additions, {"workspace_templates", "workspace_apply_template"})
         self.assertTrue(additions <= registered)
-        self.assertEqual(names - {"workspace_id", "workspace_ids"}, registered - additions)
+        self.assertEqual(len(registered), 34)
+        self.assertEqual(names - {"workspace_id", "workspace_ids"}, registered)

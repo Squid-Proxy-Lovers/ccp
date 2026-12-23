@@ -107,6 +107,7 @@ AREAS = (
             "mcp/src/ccp_mcp_server/workspace_template.py",
             "tests/workspace_template_tests.py",
             "tests/workspace_mcp_template_smoke.py",
+            "templates/*.schema.json",
         ),
         "templates/README.md#manifest-schema-version-1",
         "crates/client/src/workspace/cli/template.rs",

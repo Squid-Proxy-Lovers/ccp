@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 from fastmcp.exceptions import ToolError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from .workspace_payload import encode_request
 from .workspace_runtime import WorkspaceRuntime
@@ -23,9 +23,7 @@ def builtin_name(value: Any) -> None:
         raise ToolError("choose a built-in template name from workspace_templates")
 
 
-class TemplateRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
-
+class TemplateRequest(BaseModel, extra="forbid", strict=True, hide_input_in_errors=True):
     workspace_id: str
     name: str | None = Field(default=None, description="Built-in name, exclusive with manifest.")
     manifest: dict[str, Any] | None = Field(
@@ -43,6 +41,11 @@ class TemplateRequest(BaseModel):
             raise ToolError("choose one built-in name or one inline manifest")
         if self.name is not None:
             builtin_name(self.name)
+        if any(
+            not re.fullmatch("[a-zA-Z0-9_]{1,64}", key) or not value.strip()
+            for key, value in self.variables.items()
+        ):
+            raise ToolError("invalid template variable name or blank value")
         return encode_request(self.model_dump(exclude_none=True), 512 * 1024)
 
 
