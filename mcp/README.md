@@ -1,5 +1,8 @@
 # MCP bridge
 
+Use [ccp-agents](../docs/agent-hosts.md) to configure a workspace host or
+connect a subprocess harness.
+
 Use CCP from Claude, Cursor, Codex, or another MCP-compatible host. The Python
 FastMCP bridge invokes the Rust client for data operations.
 

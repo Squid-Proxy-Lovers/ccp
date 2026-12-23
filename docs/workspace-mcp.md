@@ -1,5 +1,8 @@
 # Read workspace context through MCP
 
+For generated host configurations, connection checks and a one-shot JSON
+interface, see [coding agents and custom harnesses](agent-hosts.md).
+
 This stdio bridge connects an agent host to configured workspace
 client profiles. It exposes current workspace metadata and explicit caller
 selections, shelves, books, entries and revision history, plus shelf/book creation.

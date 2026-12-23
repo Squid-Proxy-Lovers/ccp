@@ -101,13 +101,13 @@ class WorkspaceMailTools:
         return await inbox.request("presence")
 
     # Separate public tool fields keep the recipient and retry UUID visible to both hosts.
+    # FastMCP 2 loses keyword-only defaults when wrapping bound methods.
     async def workspace_send_message(  # noqa: PLR0913
         self,
         profile: str,
         scope: ContentScope,
         to: Name,
         body: str,
-        *,
         agent: Name | None = None,
         operation_id: str | None = None,
     ) -> dict[str, Any]:

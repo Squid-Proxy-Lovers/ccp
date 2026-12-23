@@ -51,8 +51,15 @@ python tests/workspace_coordination_smoke.py
 ```
 
 The first check exercises registration, presence, delivery and acknowledgment.
-The second checks groups, broadcast replies, task handoffs, reservations,
+The second checks real-time delivery and reconnects. The third checks groups, broadcast replies, task handoffs, reservations,
 usage and the archive lifecycle, including a conflicting schedule change.
+
+Install this checkout in a virtual environment with `python -m pip install ./mcp`.
+The generated host commands use isolated Python mode and ignore PYTHONPATH.
+With the same client and server paths, run `python tests/workspace_hosts_smoke.py`
+for cross-host registration, mail, assignment and the JSON subprocess harness.
+Add `--all-hosts` on Python 3.11+ with PyYAML to parse every preset, launch its
+command and discover a workspace. This tests the bridge independently of host UIs.
 
 ### Compare workspace read performance
 

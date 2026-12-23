@@ -109,12 +109,12 @@ class CoordinationTools(WorkspaceMailTools):
         inbox = await self._inbox(profile, scope, agent)
         return await inbox.request("board")
 
+    # FastMCP 2 loses keyword-only defaults when wrapping bound methods.
     async def workspace_create_task(
         self,
         profile: str,
         scope: ContentScope,
         task: NewTask,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -170,7 +170,6 @@ class CoordinationTools(WorkspaceMailTools):
         profile: str,
         scope: ContentScope,
         task: TaskChange,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -184,7 +183,6 @@ class CoordinationTools(WorkspaceMailTools):
         profile: str,
         scope: ContentScope,
         capabilities: Capabilities,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -201,7 +199,6 @@ class CoordinationTools(WorkspaceMailTools):
         profile: str,
         scope: ContentScope,
         reservation: Reservation,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -216,7 +213,6 @@ class CoordinationTools(WorkspaceMailTools):
         scope: ContentScope,
         repo: str,
         path: str,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -230,7 +226,6 @@ class CoordinationTools(WorkspaceMailTools):
         profile: str,
         scope: ContentScope,
         body: str,
-        *,
         group_id: str | None = None,
         operation_id: str | None = None,
         agent: Name | None = None,
@@ -250,7 +245,6 @@ class CoordinationTools(WorkspaceMailTools):
         scope: ContentScope,
         message_id: str,
         body: str,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:
@@ -277,7 +271,6 @@ class CoordinationTools(WorkspaceMailTools):
         profile: str,
         scope: ContentScope,
         usage: Usage,
-        *,
         operation_id: str | None = None,
         agent: Name | None = None,
     ) -> dict[str, Any]:

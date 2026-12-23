@@ -31,6 +31,9 @@ The stable installer below targets the published release. Read the
 [upgrade and recovery notes](docs/agent-mail.md#deployment-and-recovery)
 before opening an existing data directory with this build.
 
+Use [coding agent setup](docs/agent-hosts.md) for Cursor, VS Code, Gemini CLI,
+OpenCode, Codex, Claude Code, other MCP hosts and custom JSON harnesses.
+
 To run a short review with Codex and Claude Code, follow these steps.
 
 1. In **Workspaces**, create a workspace and optionally set **Auto-archive at**.

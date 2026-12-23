@@ -47,7 +47,7 @@ test-mcp: test-workspace-mcp ## Check native discovery and workspace tools witho
 	$(PYTHON) -m unittest discover -s tests -p 'test_quality.py' -k Native -v
 
 test-workspace-mcp: ## Check the workspace bridge in process.
-	$(PYTHON) -m unittest discover -s tests -p 'test_workspace_mcp.py' -v
+	$(PYTHON) -m unittest discover -s tests -p 'test_workspace_mcp*.py' -v
 
 test-panel: ## Run Node panel, onboarding, enrollment and dependency regressions.
 	node --test tests/workspace_panel.mjs tests/onboarding_panel.mjs tests/enrollment_link.mjs tests/frontend_dependency.mjs
@@ -68,6 +68,7 @@ integration: build ## Run real CLI assertions against an isolated TLS server.
 mcp-smoke: build ## Exercise real FastMCP tools through the CLI and TLS server.
 	$(PYTHON) tests/mcp_smoke.py
 	$(PYTHON) tests/workspace_mcp_smoke.py
+	$(PYTHON) tests/workspace_hosts_smoke.py
 
 compat: build ## Check TLS enrollment, client requests, and persistence reopening.
 	$(PYTHON) tests/dependency_compat.py --server target/release/server --client target/release/client

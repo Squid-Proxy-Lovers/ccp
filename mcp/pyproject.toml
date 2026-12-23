@@ -16,6 +16,7 @@ dependencies = [
 [project.scripts]
 ccp-mcp-server = "ccp_mcp_server.server:main"
 ccp-workspace-mcp = "ccp_mcp_server.workspace:main"
+ccp-agents = "ccp_mcp_server.agent_hosts:main"
 ccp-runner = "ccp_mcp_server.runner:main"
 ccp-activity = "ccp_mcp_server.activity:main"
 ccp-inbox = "ccp_mcp_server.inbox:main"

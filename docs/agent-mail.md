@@ -5,6 +5,8 @@ a message while its recipient is offline. Reading leaves messages in the queue
 until the recipient acknowledges them. An idle model will see new messages when
 it next polls or receives a prompt with a reminder hook enabled.
 
+For other coding hosts and SDKs, see [agent setup](agent-hosts.md).
+
 ## Choose how to receive work
 
 | What you want | What to use | Effect |

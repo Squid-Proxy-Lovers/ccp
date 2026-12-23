@@ -4,6 +4,8 @@
 
 ### Added
 
+- [Coding agent setup](docs/agent-hosts.md) adds 38 host and SDK presets, two
+  generic formats, a compact coordination tool set and a JSON interface.
 - [Content changes](docs/workspace-content-http.md#follow-what-changes) lists
   committed revisions in order. Resume from a saved position via HTTP, CLI
   or MCP and optionally wait up to 25 seconds for new revisions.
