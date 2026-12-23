@@ -2,11 +2,10 @@
   // Recovery (same client UUID, still-authorized grants) or targeted readmission
   // (a new grant after every prior one was revoked) for one registered client.
   import {onMount} from 'svelte';
-  import Alert from '../../lib/ui/Alert.svelte';
+  import {ChevronDown, TriangleAlert} from '@lucide/svelte';
+  import ClientMark from '../../components/ClientMark.svelte';
+  import PixelArt from '../../components/PixelArt.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Input from '../../lib/ui/Input.svelte';
   import Select from '../../lib/ui/Select.svelte';
@@ -15,13 +14,14 @@
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {stamp} from '../../lib/notify.svelte';
   import {clientRecoveryScope, invitationDeadline} from '../../lib/model.js';
-  import {changeClientAccess, FormDraft, roleLabel, roles, scopeLabel, type Grant, type RecoveryScope, type Report} from './actions';
+  import {changeClientAccess, FormDraft, roleLabel, roles, type Grant, type RecoveryScope, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
-  let {client, action, onclose, onoutcome}: {
-    client: Grant; action: 'recover' | 'readmit'; onclose: () => void; onoutcome: Report;
+  let {client, action, unused, onclose, onchangeclient, onoutcome}: {
+    client: Grant; action: 'recover' | 'readmit'; unused: boolean;
+    onclose: () => void; onchangeclient?: () => void; onoutcome: Report;
   } = $props();
 
   const workspace = $derived(app.workspace!);
@@ -29,8 +29,7 @@
   const readmit = $derived(action === 'readmit');
   const form = $derived(new FormDraft(`client-access:${app.workspace?.id}:${client.client_id}:${action}`, {role: 'read', hours: '24'}));
   const id = $derived(`client-access-${action}`);
-  let hoursInput: HTMLInputElement | null = $state(null);
-  onMount(() => hoursInput?.focus());
+  onMount(() => document.getElementById(`${id}-${readmit ? 'role' : 'hours'}`)?.focus());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -41,8 +40,18 @@
       const role = readmit ? submitted.get('role') : undefined;
       const change = {action, expires_at, role};
       await changeClientAccess(app, onoutcome, workspace, client, change, () => confirmAction({
-        title: readmit ? 'Issue explicit new membership?' : 'Issue credential recovery?',
-        body: `${readmit ? 'Issue explicit new membership' : 'Issue credential recovery'} for ${client.client_id}? Scope: ${scopeLabel(scope, workspace)}.${role ? ' New role: ' + roleLabel(role) + '.' : ''} Deadline: ${stamp(expires_at)}.`,
+        title: readmit ? 'Readmit this client?' : 'Recover credentials?',
+        body: readmit
+          ? (unused ? 'This permanently closes group enrollment, even if nobody joins.' : 'The client gets new access when it joins. Earlier grants stay revoked.')
+          : 'Redeeming this invitation replaces credentials for the client’s eligible grants.',
+        details: [
+          {label: 'Client', value: client.client_name},
+          {label: 'Client ID', value: client.client_id, identifier: true},
+          {label: 'Scope', value: scope.kind === 'instance' ? 'All workspaces with access' : workspace.name},
+          ...(scope.kind === 'workspace' ? [{label: 'Workspace ID', value: workspace.id, identifier: true}] : []),
+          ...(role ? [{label: 'New role', value: roleLabel(role)}] : []),
+          {label: 'Expires', value: stamp(expires_at)},
+        ],
         confirm: readmit ? 'Create readmission invitation' : 'Create recovery invitation',
       }), () => submitted.drop());
     }, `client-access-submit:${action}`);
@@ -59,40 +68,74 @@
   }
 </script>
 
-<Card>
-  <CardHeader title={readmit ? 'Explicit targeted readmission' : 'Recover existing client credentials'}
-    description={`Target client ${client.client_name} · ${client.client_id}. ${scopeLabel(scope, workspace)}.`} />
-  <CardContent>
-    <form class="grid max-w-xl gap-5" onsubmit={submit}>
-      <fieldset disabled={frozen} class="contents">
-      <Alert tone="warning">
-        {#if readmit}
-          <p>Creates a new grant with the chosen role for this same registered client. Every prior grant in this workspace must be revoked; the server rechecks complete history. Any later admission makes this pending invitation stale, even if that later grant is revoked. It preserves old revocations and unrelated access, and does not select the workspace.</p>
-          <p>Issuing this targeted readmission invitation permanently closes an unused initial group phase, even if the invitation is never redeemed or is later revoked. Use a fresh client key.</p>
-        {:else}
-          <p>Recovery preserves this client UUID and captures only still-authorized grants in this scope at issuance. Later grants are not included; grants revoked before redemption are excluded. It never restores revoked access or bypasses a disabled client.</p>
-          <p>Issuance alone does not rotate credentials. On redemption, older credential bindings for captured grants are replaced; unrelated workspace bindings remain. Use a fresh key and a separate empty recovery profile.</p>
-        {/if}
-      </Alert>
-      {#if !readmit}
-        <p class="text-sm text-muted-foreground">Issuing another recovery invitation does not revoke earlier ones. Deliver the secret privately; revoke undelivered invitations deliberately.</p>
-      {/if}
+<form class="@container/recovery max-w-5xl space-y-6" onsubmit={submit} aria-labelledby={`${id}-title`}>
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    <div class="flex min-w-0 items-center gap-3">
+      <ClientMark id={client.client_id} />
+      <div class="min-w-0">
+        <h2 id={`${id}-title`} class="text-lg font-semibold tracking-tight">{readmit ? 'Readmit client' : 'Recover credentials'}</h2>
+        <p class="text-sm text-muted-foreground">
+          <bdi class="font-medium text-foreground">{client.client_name}</bdi>
+          {#if scope.kind === 'instance'}across all workspaces where it has access
+          {:else}in <bdi>{workspace.name}</bdi>{readmit ? '' : ' only'}{/if}
+        </p>
+      </div>
+    </div>
+    {#if onchangeclient}
+      <Button variant="outline" size="sm" class="@max-[26rem]/recovery:ml-11" disabled={app.busy} onclick={onchangeclient}>Change client</Button>
+    {/if}
+  </div>
+  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 text-sm @min-[40rem]/recovery:grid-cols-2 @min-[40rem]/recovery:grid-rows-[auto_1fr] @min-[40rem]/recovery:gap-x-12">
+    <div class="grid min-w-0 gap-4">
       {#if readmit}
-        <Field id={`${id}-role`} label="Readmission data access">
+        <Field id={`${id}-role`} label="Workspace access">
           <Select id={`${id}-role`} options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
         </Field>
       {/if}
-      <Field id={`${id}-hours`} label="Invitation lifetime (hours)" hint="1 to 168 whole hours.">
-        <Input id={`${id}-hours`} type="number" min="1" max="168" step="1" required aria-describedby={`${id}-hours-hint`}
-          bind:ref={hoursInput} bind:value={() => form.get('hours'), value => form.set('hours', value)} />
+      <Field id={`${id}-hours`} label="Invitation lifetime">
+        <div class="relative">
+          <Input id={`${id}-hours`} type="number" min="1" max="168" step="1" required aria-describedby={`${id}-hours-hint`}
+            class="pr-16" bind:value={() => form.get('hours'), value => form.set('hours', value)} />
+          <span class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-muted-foreground" aria-hidden="true">{form.get('hours') === '1' ? 'hour' : 'hours'}</span>
+          <span class="sr-only" id={`${id}-hours-hint`}>1 to 168 whole hours</span>
+        </div>
       </Field>
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" busy={app.working(`client-access-submit:${action}`)}>
-          {readmit ? 'Create targeted readmission invitation' : 'Create recovery invitation'}
-        </Button>
-        <Button variant="ghost" onclick={discard}>Discard draft</Button>
-      </div>
-      </fieldset>
-    </form>
-  </CardContent>
-</Card>
+    </div>
+    <div role="note" aria-labelledby={`${id}-note`}
+      class={['min-w-0 space-y-2.5 leading-relaxed @min-[40rem]/recovery:row-span-2 [&_strong]:font-semibold [&_strong]:text-foreground',
+        readmit ? 'text-muted-foreground' : 'rounded-xl bg-primary/[0.055] p-5 text-[15px] text-foreground/80 dark:bg-primary/[0.09]']}>
+      {#if readmit}
+        <h3 id={`${id}-note`} class="font-medium leading-none text-foreground">When the client rejoins</h3>
+        <p>The client needs a <strong>fresh key</strong> for the new grant. Previous grants stay revoked.</p>
+        {#if unused}
+          <p class="flex items-start gap-2">
+            <TriangleAlert aria-hidden="true" class="mt-0.5 size-4 shrink-0 text-warning-text" />
+            <span>Creating this invitation <strong>permanently closes group enrollment</strong>, even if nobody joins.</span>
+          </p>
+        {/if}
+      {:else}
+        <h3 id={`${id}-note`} class="flex items-center gap-2.5 text-lg font-semibold tracking-tight text-foreground">
+          <PixelArt icon="letter" class="w-5 text-primary" /> Before you share
+        </h3>
+        <p>Share privately. The client needs a <strong>fresh key</strong> and a <strong>new, empty profile</strong>.</p>
+        <p>Earlier invitations <strong>aren’t canceled</strong>. Revoke any you couldn’t deliver.</p>
+      {/if}
+      <details class="group">
+        <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded font-medium text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          {readmit ? 'How readmission works' : 'Which credentials change?'} <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        {#if readmit}
+          <p>All earlier grants here must be revoked. A later admission invalidates this invitation, even if revoked. Other workspaces and the client’s workspace selection stay unchanged.</p>
+        {:else}
+          <p>When redeemed, the invitation replaces credentials only for grants the client still holds from the time of issue. The client ID stays the same. Recovery can’t restore revoked access or enable a disabled client.</p>
+        {/if}
+      </details>
+    </div>
+    <div class="flex min-w-0 flex-wrap gap-2">
+      <Button type="submit" busy={app.working(`client-access-submit:${action}`)}>
+        {readmit ? 'Create readmission invitation' : 'Create recovery invitation'}
+      </Button>
+      {#if form.touched}<Button variant="ghost" onclick={discard}>Discard draft</Button>{/if}
+    </div>
+  </fieldset>
+</form>

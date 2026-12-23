@@ -5,22 +5,28 @@
   import Delayed from '../lib/ui/Delayed.svelte';
   import PageSkeleton from './PageSkeleton.svelte';
   import Logo from './Logo.svelte';
+  let {compact = false}: {compact?: boolean} = $props();
 </script>
 <div class="flex min-h-svh bg-background" role="status" aria-busy="true">
   <span class="sr-only">Opening your workspace</span>
   <Delayed>
-    <aside class="hidden w-64 shrink-0 flex-col gap-6 border-r border-sidebar-border bg-sidebar p-4 lg:flex" aria-hidden="true">
-      <div class="flex items-center gap-2.5">
-        <Logo class="size-8 shrink-0" motion="loading" />
-        <div class="space-y-1.5"><Skeleton class="h-3.5 w-24" /><Skeleton class="h-3 w-16 opacity-70" /></div>
+    <aside class={['hidden shrink-0 flex-col bg-sidebar dark:bg-card lg:flex', compact ? 'w-[4.5rem]' : 'w-60']} aria-hidden="true">
+      <div class="flex h-16 items-center gap-2 px-5">
+        <Logo bare class="size-8 shrink-0" motion="loading" />
+        {#if !compact}<span class="text-xl font-semibold tracking-tight">CCP</span>{/if}
       </div>
-      <div class="space-y-3">
-        {#each ['w-28', 'w-20', 'w-32', 'w-24', 'w-22', 'w-18'] as width, index (index)}<div class="flex items-center gap-2.5"><Skeleton class="size-4" /><Skeleton class={['h-3.5', width]} /></div>{/each}
+      <div class={['space-y-7 px-7', compact ? 'pt-8' : 'pt-14']}>
+        {#each ['w-20', 'w-16', 'w-20', 'w-24', 'w-28', 'w-16'] as width, index (index)}
+          <div class="flex items-center gap-3">
+            <Skeleton class="size-4" />
+            {#if !compact}<Skeleton class={['h-3.5', width]} />{/if}
+          </div>
+        {/each}
       </div>
     </aside>
     <div class="flex min-w-0 flex-1 flex-col">
-      <div class="flex h-14 items-center justify-between border-b px-4" aria-hidden="true">
-        <div class="flex items-center gap-3"><Logo class="size-7 lg:hidden" motion="loading" /><Skeleton class="h-3.5 w-40" /></div>
+      <div class="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-4 md:px-6 lg:px-8" aria-hidden="true">
+        <div class="flex items-center gap-3"><Skeleton class="size-6" /><Skeleton class="h-3.5 w-24" /></div>
         <div class="flex gap-2"><Skeleton class="size-8" /><Skeleton class="size-8" /></div>
       </div>
       <div class="mx-auto w-full max-w-[1400px] p-4 md:p-6 lg:p-8"><PageSkeleton /></div>

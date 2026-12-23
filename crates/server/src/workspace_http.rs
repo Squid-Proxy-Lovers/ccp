@@ -76,7 +76,7 @@ struct State {
     identity: InstanceTls,
     database: PathBuf,
     browser_sessions: browser::Sessions,
-    setup: Option<crate::setup_code::SetupCode>,
+    setup: Option<setup::FirstBoot>,
     mtls_port: u16,
 }
 
@@ -106,7 +106,7 @@ impl WorkspaceServer {
         if !setup::owned(&existing)
             .map_err(|_database| anyhow::anyhow!("cannot inspect workspace initialization"))?
         {
-            bail!("setup is pending; use server up to obtain a setup link");
+            bail!("setup is pending; use server up to finish initialization");
         }
         drop(existing);
         let browser_sessions = browser::Sessions::new()

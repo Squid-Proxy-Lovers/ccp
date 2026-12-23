@@ -1,128 +1,140 @@
 <script lang="ts">
-  // Owner-only ownership transfer to another enabled workspace administrator.
-  // The request has no operation ID and is never resent; on success every
-  // former-owner key, including this login, loses authority.
+  // The transfer has no operation ID and is never resent. Every former-owner
+  // key for this workspace loses authority after a successful transfer.
+  import {tick} from 'svelte';
   import {ChevronLeft, ChevronRight, UserRoundCog} from '@lucide/svelte';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Input from '../../lib/ui/Input.svelte';
   import Delayed from '../../lib/ui/Delayed.svelte';
-  import SkeletonTable from '../../lib/ui/skeleton/SkeletonTable.svelte';
-  import {table} from '../../lib/ui/table';
+  import Skeleton from '../../lib/ui/Skeleton.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {canTransferOwnership} from '../../lib/model.js';
   import type {Session, Workspace} from '../../lib/types';
+  import SettingRow from './SettingRow.svelte';
   import type {SettingsState} from './state.svelte';
 
   const app = mountedView(panelApp);
 
   let {ctl, workspace, session}: {ctl: SettingsState; workspace: Workspace; session: Session} = $props();
-
+  let choosing = $state(false);
   let delivered: HTMLInputElement | null = $state(null);
-  $effect(() => { if (ctl.admin && delivered) delivered.focus(); });
+  const blocked = $derived(ctl.frozen || app.busy);
+  $effect(() => { if (ctl.admin && delivered && !app.working('transfer-prepare')) delivered.focus(); });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    void app.run(() => ctl.submitTransfer(), 'transfer');
+    if (!blocked) void app.run(() => ctl.submitTransfer(), 'transfer');
+  }
+
+  async function discard() {
+    await ctl.discardTransfer();
+    if (ctl.admin) return;
+    await tick();
+    app.effect(() => document.getElementById('transfer-choose')?.focus());
   }
 </script>
 
-<Card>
-  <CardHeader title="Transfer ownership"
-    description="There is one owner at a time. Transfer to another enabled administrator of this workspace who already holds a workspace key." />
-  <CardContent class="space-y-4">
+<SettingRow icon={UserRoundCog} title="Ownership">
+  {#snippet description()}
     {#if workspace.archived}
-      <p class="text-sm text-muted-foreground">Reactivate this workspace before transferring ownership.</p>
+      Reactivate this workspace before transferring ownership.
     {:else if ctl.admin}
-      {@const admin = ctl.admin}
-      <form class="space-y-4" onsubmit={submit} oninput={() => ctl.transferDraft()}>
-        <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
-          <dt class="text-muted-foreground">Workspace</dt>
-          <dd class="min-w-0 break-all">{workspace.name} · <code class="font-mono text-[13px]">{workspace.id}</code></dd>
-          <dt class="text-muted-foreground">Current owner</dt>
-          <dd class="min-w-0 break-all"><code class="font-mono text-[13px]">{session.identity.principal_id}</code></dd>
-          <dt class="text-muted-foreground">New owner</dt>
-          <dd class="min-w-0 break-all">{admin.name} · <code class="font-mono text-[13px]">{admin.id}</code></dd>
-        </dl>
-        <Alert tone="warning" title="Your keys lose authority">
-          The recipient’s existing workspace key gains owner powers. Every workspace key of the former owner is revoked, including this login key. Unrelated roles, keys and stored content are preserved. No new key secret is returned.
-        </Alert>
-        <p class="text-sm text-muted-foreground">
-          The server requires an enabled current workspace administrator with a live scoped key record. A record does not prove delivery; verify privately that the recipient can use their key before transferring.
-        </p>
-        <label class="flex items-start gap-3 text-sm">
-          <input bind:this={delivered} type="checkbox" required class="mt-0.5 size-4 shrink-0 accent-primary"
-            disabled={ctl.frozen} bind:checked={ctl.transfer.delivered} />
-          <span>I have delivered this administrator’s workspace key and confirmed that they can use it.</span>
-        </label>
-        <Field id="transfer-target" label="Confirm new owner principal ID" hint="Type the new owner’s exact principal ID.">
-          <Input id="transfer-target" required autocomplete="off" spellcheck={false} aria-describedby="transfer-target-hint"
-            class="font-mono" disabled={ctl.frozen} bind:value={ctl.transfer.target} />
-        </Field>
-        <div class="flex flex-wrap gap-2">
-          <Button type="submit" variant="destructive" disabled={ctl.frozen} busy={app.working('transfer')}>Confirm ownership transfer</Button>
-          <Button variant="ghost" disabled={ctl.frozen} onclick={() => app.run(() => ctl.discardTransfer(), 'transfer-discard')}>Discard transfer draft</Button>
-        </div>
-      </form>
-    {:else if ctl.rosterLoading && !ctl.roster.length}
-      <div class="-mx-5 border-y"><Delayed><SkeletonTable rows={2} columns={['w-48', 'w-16', 'w-32']} label="Loading administrators" /></Delayed></div>
-    {:else if ctl.rosterError}
-      <Alert tone="warning" title="Administrators unavailable" live>{ctl.rosterError}</Alert>
-      <Button variant="outline" disabled={ctl.frozen} busy={app.working('roster')}
-        onclick={() => app.run(() => ctl.rosterPage(ctl.rosterAfter), 'roster')}>Read administrators</Button>
+      Transfer <strong><bdi>{workspace.name}</bdi></strong> to <strong><bdi>{ctl.admin.name}</bdi></strong>.
     {:else}
-      <p class="text-sm text-muted-foreground">
-        A principal ID identifies the registered administrator; names and shared keys do not prove which person is using them.
-      </p>
-      <div class={['-mx-5 border-y', table.wrap]}>
-        <table class={table.table}>
-          <caption class="sr-only">Workspace administrators</caption>
-          <thead class={table.head}>
-            <tr><th scope="col" class={table.headCell}>Principal</th><th scope="col" class={table.headCell}>Role</th>
-              <th scope="col" class={table.headCell}><span class="sr-only">Actions</span></th></tr>
-          </thead>
-          <tbody class={table.body}>
-            {#each ctl.roster as admin (admin.id)}
-              <tr class={table.row}>
-                <td class={table.cell}>
-                  <div class="font-medium">{admin.name}</div>
-                  <code class="font-mono text-xs break-all text-muted-foreground">{admin.id}</code>
-                </td>
-                <td class={table.cell}>
-                  <div class="flex flex-wrap gap-1.5">
-                    <Badge tone={admin.is_owner ? 'info' : 'neutral'}>{admin.is_owner ? 'Owner' : 'Administrator'}</Badge>
-                    {#if !admin.enabled}<Badge tone="warning">Principal disabled</Badge>{/if}
-                  </div>
-                </td>
-                <td class={[table.cell, 'text-right']}>
-                  {#if canTransferOwnership(session, workspace, admin)}
-                    <Button variant="outline" size="sm" disabled={ctl.frozen}
-                      onclick={() => app.run(() => ctl.prepareTransfer(admin), 'transfer-prepare')}>
-                      <UserRoundCog /> Transfer ownership<span class="sr-only"> to {admin.name}</span>
-                    </Button>
-                  {/if}
-                </td>
-              </tr>
-            {:else}
-              <tr><td colspan="3" class={[table.cell, 'text-muted-foreground']}>No administrators on this page.</td></tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-      {#if ctl.rosterNext || ctl.rosterAfter}
-        <div class="flex justify-end gap-2">
-          <Button variant="outline" size="sm" disabled={ctl.frozen || !ctl.rosterAfter} busy={app.working('roster-first')}
-            onclick={() => app.run(() => ctl.rosterPage(null), 'roster-first')}><ChevronLeft /> First administrators</Button>
-          <Button variant="outline" size="sm" disabled={ctl.frozen || !ctl.rosterNext} busy={app.working('roster-next')}
-            onclick={() => app.run(() => ctl.rosterPage(ctl.rosterNext), 'roster-next')}>Next administrators <ChevronRight /></Button>
-        </div>
-      {/if}
+      Transfer ownership to an enabled workspace administrator with a working key.
     {/if}
-  </CardContent>
-</Card>
+  {/snippet}
+  {#snippet action()}
+    {#if !workspace.archived && !ctl.admin}
+      <Button id="transfer-choose" variant={choosing ? 'ghost' : 'outline'} size="sm" class="min-h-9"
+        aria-expanded={choosing} aria-controls={choosing ? 'transfer-roster' : undefined}
+        disabled={blocked} onclick={() => choosing = !choosing}>
+        {choosing ? 'Close list' : 'Transfer ownership'}
+      </Button>
+    {/if}
+  {/snippet}
+
+  {#if !workspace.archived && ctl.admin}
+    {@const admin = ctl.admin}
+    <form class="space-y-4" onsubmit={submit} oninput={() => ctl.transferDraft()} onchange={() => ctl.transferDraft()}>
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-xs @min-[43rem]:grid-cols-2 [&_dd]:mt-1 [&_dd]:font-mono [&_dd]:break-all [&_dt]:text-muted-foreground">
+        <div><dt>Workspace ID</dt><dd>{workspace.id}</dd></div>
+        <div><dt>Current owner ID</dt><dd>{session.identity.principal_id}</dd></div>
+        <div><dt>New owner ID</dt><dd>{admin.id}</dd></div>
+      </dl>
+      <Alert tone="warning" title="You’ll lose owner access">
+        <p>All your keys for this workspace will be <strong class="font-semibold text-foreground">revoked</strong>, including this login.
+          The new owner’s existing key gains owner access. No new key is issued.</p>
+        <p>Other roles, keys and stored content stay unchanged.</p>
+      </Alert>
+      <p class="text-muted-foreground">Verify the recipient’s identity and access privately. A name or key record alone can’t confirm who has the key.</p>
+      <label class="flex items-start gap-3">
+        <input bind:this={delivered} type="checkbox" required class="mt-1 size-4 shrink-0 accent-primary"
+          disabled={blocked} bind:checked={ctl.transfer.delivered} />
+        <span>I have delivered the workspace key to <strong class="font-semibold"><bdi>{admin.name}</bdi></strong> and confirmed that they can use it.</span>
+      </label>
+      <Field id="transfer-target" label="Confirm new owner principal ID" hint="Type the new owner’s exact principal ID." class="max-w-lg">
+        <Input id="transfer-target" required autocomplete="off" spellcheck={false} aria-describedby="transfer-target-hint"
+          class="font-mono" disabled={blocked} bind:value={ctl.transfer.target} />
+      </Field>
+      <div class="flex flex-wrap gap-2">
+        <Button type="submit" variant="destructive" disabled={blocked} busy={app.working('transfer')}>Confirm ownership transfer</Button>
+        <Button variant="ghost" disabled={blocked} busy={app.working('transfer-discard')}
+          onclick={() => app.run(discard, 'transfer-discard')}>Discard transfer draft</Button>
+      </div>
+    </form>
+  {:else if choosing && !workspace.archived}
+    <div id="transfer-roster" class="space-y-3">
+      {#if ctl.rosterLoading && !ctl.roster.length}
+        <Delayed>
+          <span class="sr-only" role="status">Loading administrators</span>
+          <Skeleton class="h-12 w-full" />
+        </Delayed>
+      {:else if ctl.rosterError}
+        <Alert tone="warning" title="Administrators unavailable" live>{ctl.rosterError}</Alert>
+        <Button variant="outline" size="sm" disabled={blocked} busy={app.working('roster')}
+          onclick={() => app.run(() => ctl.rosterPage(ctl.rosterAfter), 'roster')}>Retry</Button>
+      {:else}
+        <ul aria-label="Workspace administrators" class="grid min-w-0 grid-cols-1 gap-3">
+          {#each ctl.roster as admin (admin.id)}
+            <li class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <bdi class="font-medium">{admin.name}</bdi>
+                  <Badge>{admin.is_owner ? 'Owner' : 'Administrator'}</Badge>
+                  {#if !admin.enabled}<Badge tone="warning">Disabled</Badge>{/if}
+                </div>
+                <code class="font-mono text-xs break-all text-muted-foreground">{admin.id}</code>
+              </div>
+              {#if canTransferOwnership(session, workspace, admin)}
+                <Button variant="outline" size="sm" disabled={blocked}
+                  onclick={() => app.run(() => ctl.prepareTransfer(admin), 'transfer-prepare')}>
+                  Choose<span class="sr-only"> <bdi>{admin.name}</bdi> as new owner</span>
+                </Button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+        {#if !ctl.roster.some(admin => canTransferOwnership(session, workspace, admin))}
+          <p class="text-muted-foreground">No eligible administrators on this page.</p>
+        {/if}
+        {#if ctl.rosterNext || ctl.rosterAfter}
+          <div class="flex flex-wrap justify-end gap-1">
+            <Button variant="ghost" size="sm" disabled={blocked || !ctl.rosterAfter} busy={app.working('roster-first')}
+              onclick={() => app.run(() => ctl.rosterPage(null), 'roster-first')}>
+              <ChevronLeft aria-hidden="true" /> First<span class="sr-only"> administrators</span>
+            </Button>
+            <Button variant="ghost" size="sm" disabled={blocked || !ctl.rosterNext} busy={app.working('roster-next')}
+              onclick={() => app.run(() => ctl.rosterPage(ctl.rosterNext), 'roster-next')}>
+              Next<span class="sr-only"> administrators</span> <ChevronRight aria-hidden="true" />
+            </Button>
+          </div>
+        {/if}
+      {/if}
+    </div>
+  {/if}
+</SettingRow>

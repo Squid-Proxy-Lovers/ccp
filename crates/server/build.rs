@@ -9,18 +9,23 @@ use std::{
     process::Command,
 };
 
-const ASSETS: [&str; 10] = [
+const ASSETS: [&str; 13] = [
     "index.html",
     "app.js",
     "app.css",
     "theme.js",
     "favicon.svg",
-    "fonts/FragmentMono-OFL.txt",
-    "fonts/OverusedGrotesk-OFL.txt",
-    "fonts/OverusedGroteskRoman-VF.woff2",
-    "fonts/fragment-mono-latin-400-normal.woff2",
-    "fonts/fragment-mono-latin-ext-400-normal.woff2",
+    "squid-smoke.png",
+    "paper-shaders-license.txt",
+    "fonts/InstrumentSans-OFL.txt",
+    "fonts/JetBrainsMono-OFL.txt",
+    "fonts/instrument-sans-latin-wght-normal.woff2",
+    "fonts/instrument-sans-latin-ext-wght-normal.woff2",
+    "fonts/jetbrains-mono-latin-wght-normal.woff2",
+    "fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
 ];
+const GZIP_ASSETS: [&str; 2] = ["app.js.gz", "app.css.gz"];
+
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-env-changed=CCP_PANEL_DIST");
     for path in [
@@ -61,7 +66,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err(io::Error::other("frontend build failed").into());
         }
     }
-    for asset in ASSETS {
+    for asset in ASSETS.into_iter().chain(GZIP_ASSETS) {
         if !fs::symlink_metadata(output.join(asset))?.is_file() {
             return Err(io::Error::other("frontend asset must be a regular file").into());
         }
@@ -69,10 +74,20 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 fn copy_assets(input: &Path, output: &Path) -> io::Result<()> {
-    for asset in ASSETS {
+    for asset in ASSETS.into_iter().chain(GZIP_ASSETS) {
         let source = input.join(asset);
         let destination = output.join(asset);
-        if !fs::symlink_metadata(&source)?.is_file() {
+        let optional = GZIP_ASSETS.contains(&asset);
+        let metadata = match fs::symlink_metadata(&source) {
+            Err(error) if optional && error.kind() == io::ErrorKind::NotFound => {
+                // Older prebuilds only contain plain assets. Clear any stale
+                // sidecar in Cargo's reused output directory for include_bytes!.
+                fs::write(destination, [])?;
+                continue;
+            }
+            result => result?,
+        };
+        if !metadata.is_file() {
             return Err(io::Error::other(
                 "prebuilt frontend asset must be a regular file",
             ));

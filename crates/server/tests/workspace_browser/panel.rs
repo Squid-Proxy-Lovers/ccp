@@ -5,6 +5,73 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn panel_negotiates_only_the_embedded_script_and_stylesheet() {
+    let f = Fixture::new().await;
+    let client = f.public_client();
+    let panel = PathBuf::from(env!("OUT_DIR")).join("panel");
+    for name in ["app.js", "app.css"] {
+        let url = f.url(&format!("/admin/{name}"));
+        let plain = client.get(&url).send().await.unwrap();
+        assert_eq!(plain.status(), 200);
+        let headers = plain.headers().clone();
+        assert!(!headers.contains_key("content-encoding"));
+        let bytes = plain.bytes().await.unwrap();
+        assert_eq!(bytes.as_ref(), std::fs::read(panel.join(name)).unwrap());
+
+        let sidecar = std::fs::read(panel.join(format!("{name}.gz"))).unwrap();
+        if !sidecar.is_empty() {
+            assert_eq!(headers["vary"], "Accept-Encoding");
+            assert!(sidecar.starts_with(&[0x1f, 0x8b, 8]));
+            assert!(sidecar.len() < bytes.len());
+            assert!(sidecar.ends_with(&u32::try_from(bytes.len()).unwrap().to_le_bytes()));
+        }
+        for (value, accepts) in [
+            ("br, GZIP;q=0.8", true),
+            ("gzip;q=0, *", false),
+            ("gzip;q=invalid", false),
+        ] {
+            let response = client
+                .get(&url)
+                .header("accept-encoding", value)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 200);
+            for key in [
+                "content-type",
+                "cache-control",
+                "content-security-policy",
+                "x-content-type-options",
+                "vary",
+            ] {
+                assert_eq!(response.headers().get(key), headers.get(key));
+            }
+            if accepts && !sidecar.is_empty() {
+                assert_eq!(response.headers()["content-encoding"], "gzip");
+                assert_eq!(response.bytes().await.unwrap().as_ref(), sidecar);
+            } else {
+                assert!(!response.headers().contains_key("content-encoding"));
+                assert_eq!(response.bytes().await.unwrap(), bytes);
+            }
+        }
+        let direct = client.get(format!("{url}.gz")).send().await.unwrap();
+        assert_eq!(direct.status(), 404);
+    }
+    for path in ["/admin/", "/admin/theme.js", "/admin/favicon.svg"] {
+        let response = client
+            .get(f.url(path))
+            .header("accept-encoding", "gzip")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert!(!response.headers().contains_key("content-encoding"));
+        assert!(!response.headers().contains_key("vary"));
+    }
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
     let f = Fixture::new().await;
     for (path, mime) in [
@@ -14,13 +81,22 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
         ("/admin/app.js", "text/javascript"),
         ("/admin/theme.js", "text/javascript"),
         ("/admin/favicon.svg", "image/svg+xml"),
-        ("/admin/fonts/OverusedGroteskRoman-VF.woff2", "font/woff2"),
+        ("/admin/squid-smoke.png", "image/png"),
+        ("/admin/paper-shaders-license.txt", "text/plain"),
         (
-            "/admin/fonts/fragment-mono-latin-400-normal.woff2",
+            "/admin/fonts/instrument-sans-latin-wght-normal.woff2",
             "font/woff2",
         ),
         (
-            "/admin/fonts/fragment-mono-latin-ext-400-normal.woff2",
+            "/admin/fonts/instrument-sans-latin-ext-wght-normal.woff2",
+            "font/woff2",
+        ),
+        (
+            "/admin/fonts/jetbrains-mono-latin-wght-normal.woff2",
+            "font/woff2",
+        ),
+        (
+            "/admin/fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
             "font/woff2",
         ),
     ] {
@@ -50,7 +126,14 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
             assert!(csp.contains(directive));
         }
         assert!(!csp.contains("unsafe-inline"));
-        let body = response.text().await.unwrap();
+        let bytes = response.bytes().await.unwrap();
+        if mime == "image/png" {
+            assert_eq!(
+                bytes.as_ref(),
+                include_bytes!("../../web/public/squid-smoke.png")
+            );
+        }
+        let body = String::from_utf8_lossy(&bytes);
         assert!(!body.is_empty());
         assert!(!body.contains(f.setup.owner_key.secret()));
         assert!(!body.contains(&f.setup.workspace_id.to_string()));
@@ -81,7 +164,7 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
     .await;
     let (receipt, key) = f.enroll().await;
     let private = f.private_client(receipt["certificate_pem"].as_str().unwrap(), &key);
-    for path in ["/admin", "/admin/app.js"] {
+    for path in ["/admin", "/admin/app.js", "/admin/squid-smoke.png"] {
         json_reply(private.get(f.mtls(path)).send().await.unwrap(), 404).await;
     }
     f.finish().await;

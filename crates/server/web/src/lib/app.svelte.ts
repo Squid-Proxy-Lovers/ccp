@@ -37,11 +37,14 @@ export class App {
   workspaces = $state.raw<Workspace[]>([]);
   workspacesNext = $state<string | null>(null);
   workspacesAfter = $state<string | null>(null);
+  workspaceListFailed = $state(false);
   view = $state<View>('overview');
+  accessStart: 'clients' | 'invitations' = 'clients';
   generation = $state(0);
   /** Session replacement/reset, separate from stale-read generations. */
   sessionEpoch = $state(0);
   dirty = $state(false);
+  navigationBlocked = $state(false);
   draft = $state('');
   pending = $state.raw<PendingWork | null>(null);
   locked = $state(false);
@@ -87,7 +90,7 @@ export class App {
 
   // ---- drafts -------------------------------------------------------------
   setDraft(text: string): void { this.dirty = true; this.draft = text; }
-  clean(): void { this.dirty = false; this.draft = ''; }
+  clean(): void { this.dirty = false; this.draft = ''; this.navigationBlocked = false; }
   formDraft(key: string): Record<string, string> { return acquireDraft(this.drafts, key); }
   /** Reads a form draft without creating it, for a check that must not mutate during render. */
   peekFormDraft(key: string): Record<string, string> { return peekDraft(this.drafts, key); }
@@ -98,19 +101,34 @@ export class App {
    * one-time owner key. See lib/unsavedWork.js -- shared with beforeunload
    * and LockedView's own discard decision. */
   get hasUnsavedIdentityWork(): boolean { return hasUnsavedWork({drafts: this.drafts, createdWorkspace: this.createdWorkspace}) || this.accessSecret !== null; }
-  /** Unsaved local work as plain text: the pending or edited body, then each form draft by name. */
-  recoveryText(): string { return draftsRecoveryText(this.pending, this.draft, this.drafts); }
+  // The deletion tracker already retains its original request across sign-in.
+  // Only include work the user would actually discard in the recovery field.
+  get recoveryRequest(): PendingWork | null {
+    return this.pending === this.deletion?.reference ? null : this.pending;
+  }
+  recoveryText(): string { return draftsRecoveryText(this.recoveryRequest, this.draft, this.drafts); }
+
+  get canResumeDrafts(): boolean {
+    return Boolean(this.locked && this.session && (this.draft || this.hasFormDrafts)
+      && !this.recoveryRequest && !this.createdWorkspace && !this.accessSecret);
+  }
+
+  /** A submitted deletion stays in the tracker. Everything else needs a
+   * separate recovery decision before a different identity can take over. */
+  get canSignInAgain(): boolean {
+    return this.locked && !this.waitingForWorkspaceCreate && !this.dirty && !this.draft
+      && !this.hasUnsavedIdentityWork && !this.recoveryRequest;
+  }
 
   mayLeave(): boolean {
-    if (this.dirty || this.pending) {
-      notice('Save or explicitly discard your draft and resolve the pending write before leaving.', 'warning');
-      return false;
-    }
-    return true;
+    // Show one warning in the header so the editor's actions stay reachable.
+    this.navigationBlocked = Boolean(this.dirty || this.pending);
+    return !this.navigationBlocked;
   }
 
   // ---- session ------------------------------------------------------------
   lock(message: string): void {
+    this.navigationBlocked = false;
     this.locked = true;
     this.lockMessage = message;
     this.generation += 1;
@@ -119,13 +137,14 @@ export class App {
   }
 
   get lockAdvice(): string {
-    if (!this.pending && !this.draft) return '';
-    if (this.pending?.kind === 'transfer') {
-      return 'The transfer has no operation ID or safe retry. Your former-owner keys may already be revoked. Ask the intended new owner to inspect with their key, an instance admin to read the owner metadata, or the host operator to inspect local owner recovery. Forgetting locally does not cancel a transfer.';
+    const request = this.recoveryRequest;
+    if (!request) return '';
+    if (request.kind === 'transfer') {
+      return 'Do not retry the transfer. Your owner keys may already be revoked. Ask the new owner, an instance admin or the server operator to check ownership. Discarding this copy cannot cancel the transfer.';
     }
-    return NO_OPERATION_ID.includes(this.pending?.kind ?? '')
-      ? 'This action has no operation ID. Discarding locally does not cancel execution. Copy the original endpoint and target, then read the current metadata before another action.'
-      : 'A pending write may already have completed. Discarding here does not cancel it on the server. Keep the original request details to investigate.';
+    return NO_OPERATION_ID.includes(request.kind ?? '')
+      ? 'This request has no operation ID. Keep the endpoint and target, then check the server before trying again. Discarding this copy cannot cancel the request.'
+      : 'The server may have saved this change. Keep the original request to check its status. Discarding this copy cannot cancel it.';
   }
 
   reset(): void {
@@ -198,6 +217,11 @@ export class App {
     this.lockMessage = '';
     this.workspace = null;
     this.inspection = null;
+    this.workspaces = [];
+    this.workspacesNext = null;
+    this.workspacesAfter = null;
+    this.workspaceListFailed = false;
+    this.accessStart = 'clients';
     this.view = session.identity.scope.kind === 'instance' ? 'workspaces' : 'overview';
     await this.loadWorkspaces();
     if (session !== this.session) return;
@@ -205,8 +229,55 @@ export class App {
       const scoped = this.workspaces.find(item => item.id === session.identity.scope.workspace_id) ?? this.workspaces[0];
       if (scoped) await this.openWorkspace(scoped, 'overview');
     }
-    if (session !== this.session) return;
-    notice('Signed in. Each action checks your current key permissions.', 'success');
+  }
+
+  async signInAgain(key: string): Promise<void> {
+    if (!this.canSignInAgain) throw new Error('Review your local work before signing in.');
+    const {session, generation, actionOwner, deletion} = this;
+    const next: Session = await wire('/api/v1/admin/session/login', JSON.stringify({key}), 'login');
+    if (!this.canSignInAgain || this.session !== session || this.generation !== generation
+      || this.actionOwner !== actionOwner || this.deletion !== deletion) return;
+    // Retire the previous workspace and any pending deletion reference. Keep
+    // the receipt and the current login's busy slot while loading the new view.
+    Object.assign(this, clearedSessionState());
+    await this.activate(next);
+  }
+
+  /** Resume the previous view only after checking the same key and scope.
+   * A pending server write or an undismissed credential requires its own decision. */
+  async resumeDrafts(key: string): Promise<void> {
+    const previous = this.session, generation = this.generation, owner = this.actionOwner;
+    const current = () => this.canResumeDrafts && !this.waitingForWorkspaceCreate
+      && this.session === previous && this.generation === generation && this.actionOwner === owner;
+    if (!previous || !current()) throw new Error('Review your local work before signing in.');
+    const next: Session = await wire('/api/v1/admin/session/login', JSON.stringify({key}), 'login');
+    if (!current()) return;
+    if (identityKey(next) !== identityKey(previous)) {
+      throw new Error('Use the same admin key to resume this draft.');
+    }
+
+    const workspaceId = this.workspace?.id;
+    if (workspaceId) {
+      const info: Inspection = await wire('/api/v1/admin/workspaces/inspect', JSON.stringify({workspace_id: workspaceId}), next.csrf_token);
+      if (!current()) return;
+      if (info.workspace?.id !== workspaceId) throw new Error('Couldn’t confirm the original workspace.');
+      this.workspace = info.workspace;
+      this.inspection = info;
+    }
+
+    // Mounted forms already own records in drafts. Move the active editor's
+    // recovery copy there too, so a remount can read a fresh revision first.
+    if (this.draft) {
+      this.drafts[`saved:${crypto.randomUUID()}`] = {
+        text: this.draft, view: this.view,
+        label: this.view === 'context' ? 'Context draft' : this.view.endsWith('guidance') ? 'Guidance draft' : 'Saved draft',
+        workspaceId: this.view === 'global-guidance' ? '' : workspaceId ?? '',
+      };
+    }
+    this.clean();
+    // A tracked deletion survives in this.deletion, never as a retryable write.
+    this.pending = null;
+    adoptSession(this, next);
   }
 
   /** A new identity must never see a previous one's creation drafts or
@@ -248,11 +319,17 @@ export class App {
     const session = this.session, generation = this.generation;
     const query = new URLSearchParams({limit: '32'});
     if (after) query.set('after', after);
-    const data = await this.read<WorkspacePage>(`/api/v1/admin/workspaces?${query}`);
-    if (session !== this.session || generation !== this.generation) return;
-    this.workspaces = data.workspaces;
-    this.workspacesNext = data.next_cursor;
-    this.workspacesAfter = after;
+    try {
+      const data = await this.read<WorkspacePage>(`/api/v1/admin/workspaces?${query}`);
+      if (session !== this.session || generation !== this.generation) return;
+      this.workspaces = data.workspaces;
+      this.workspacesNext = data.next_cursor;
+      this.workspacesAfter = after;
+      this.workspaceListFailed = false;
+    } catch (error) {
+      if (session === this.session && generation === this.generation) this.workspaceListFailed = true;
+      throw error;
+    }
   }
 
   async approveAccessNavigation(action: string): Promise<boolean> {
@@ -260,11 +337,13 @@ export class App {
   }
 
   async openWorkspace(workspace: Workspace, view: View = this.view === 'workspaces' || this.view === 'global-guidance' ? 'overview' : this.view): Promise<void> {
-    if (!await this.approveAccessNavigation('Open workspace')) return;
     const retained = workspace.id === this.workspace?.id && view === this.view;
     if (retained) { await this.refreshView(); return; }
+    // The same workspace can still leave an edited global board for Overview.
+    if (!this.mayLeave() || !await this.approveAccessNavigation('Open workspace')) return;
     this.generation += 1;
     if (workspace.id !== this.workspace?.id) this.inspection = null;
+    this.accessStart = 'clients';
     this.workspace = workspace;
     this.view = view;
     await this.inspectWorkspace();
@@ -309,10 +388,11 @@ export class App {
   }
 
   /** Switch view inside the current workspace (or a global view). */
-  async navigate(view: View): Promise<void> {
+  async navigate(view: View, accessStart: 'clients' | 'invitations' = 'clients'): Promise<void> {
     if (view === this.view) return;
     if (!this.mayLeave() || !await this.approveAccessNavigation('Navigate')) return;
     this.generation += 1;
+    this.accessStart = view === 'access' ? accessStart : 'clients';
     this.view = view;
     if (view === 'global-guidance' || view === 'workspaces') return;
     if (this.workspace) await this.inspectWorkspace();

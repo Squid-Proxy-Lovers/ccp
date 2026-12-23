@@ -8,6 +8,7 @@ covers first-boot setup after installation.
 [Nightly builds](nightly-builds.md)
 
 - [macOS and Linux](#macos-and-linux)
+  - [Local web setup](#local-web-setup)
   - [Linux binaries](#linux-binaries)
 - [Windows client](#windows-client)
 - [Docker server](#docker-server)
@@ -53,6 +54,30 @@ manual setup. You still need to
 From a source checkout, run `bash ./install.sh --client --workspace-mcp --from-source`
 to build the client and install the bridge locally. For preview builds and exact
 nightly pins, see [nightly builds](nightly-builds.md).
+
+### Local web setup
+
+From this checkout, run `bash install.sh --local --from-source` to build and
+start the panel. The pinned installer above predates `--local`. To use release
+binaries with this checkout’s installer, run `bash install.sh --local`. It
+checks for `ccp-server up` support before replacing the binaries.
+
+On a first interactive install, accept the local setup prompt to start CCP
+without configuring MCP. Updates and unattended installs require an explicit
+`--local` to start the server. Use `--workspace-mcp` separately for bridge
+registration. It skips the setup prompt and cannot be combined with `--local`.
+
+Keep the terminal open while using the panel. Follow the
+[first-boot steps](workspace-foundation.md#start-an-instance-in-one-command)
+before sharing the server. Press **Ctrl+C** to stop. The printed restart
+command reuses `~/.ccp-server/workspace`, including the workspace identity.
+On a supported desktop the new server can open the browser automatically:
+
+```bash
+"$HOME/.local/bin/ccp-server" up --data-dir "$HOME/.ccp-server/workspace" --open
+```
+
+Omit `--open` on older servers and use the printed URL.
 
 ### Linux binaries
 

@@ -1,64 +1,131 @@
 <script lang="ts">
-  import Card from '../../lib/ui/Card.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import Tabs from '../../lib/ui/Tabs.svelte';
-  import {table} from '../../lib/ui/table';
+  import {ArrowDownRight, ArrowUpRight, ChartSpline, Check, ChevronDown, Table2} from '@lucide/svelte';
+  import Menu from '../../lib/ui/Menu.svelte';
+  import MenuItem from '../../lib/ui/MenuItem.svelte';
   import ActivityChart from './ActivityChart.svelte';
-  import {SERIES, total, whole, dayLabel, type ActivityDay} from './types';
+  import QuietActivity from './QuietActivity.svelte';
+  import {ACTIONS, MEASURES, dayLabel, share, summarize, total, whole, type ActivityDay, type Measure} from './types';
 
-  let {days, range}: {days: ActivityDay[]; range: number} = $props();
-  let mode = $state<'chart' | 'table'>('chart');
-  const sums = $derived(SERIES.map(series => ({...series, sum: days.reduce((acc, day) => acc + series.value(day), 0)})));
-  const grand = $derived(days.reduce((acc, day) => acc + total(day), 0));
-  const rows = $derived([...days].reverse());
+  let {days, previous, comparing, quiet, onextend, oncontext, measure = $bindable(), compare = $bindable(), table = $bindable()}: {
+    quiet: boolean; onextend: () => void; oncontext: () => void;
+    measure: Measure; compare: boolean; table: boolean;
+    days: ActivityDay[]; previous: ActivityDay[] | null; comparing: boolean;
+  } = $props();
+  const label = $derived(MEASURES.find(item => item.key === measure)?.label ?? 'Entry writes');
+  const current = $derived(summarize(days, measure));
+  const prior = $derived(previous ? summarize(previous, measure) : null);
+  const delta = $derived(prior ? current.sum - prior.sum : 0);
+  const peak = $derived(days[current.peakIndex]);
+  const resting = $derived(quiet && !table && !(compare && prior?.sum));
+  const control = 'inline-flex min-h-9 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground/10 aria-pressed:text-foreground';
 </script>
 
-<Card class="min-w-0">
-  <CardHeader title="Content activity" description={`Entry writes per UTC day, last ${range} days`}>
-    {#snippet action()}
-      <Tabs label="Activity display" bind:value={mode} items={[{value: 'chart', label: 'Chart'}, {value: 'table', label: 'Table'}]} />
-    {/snippet}
-  </CardHeader>
-  <CardContent class="space-y-4">
-    <ul class="flex flex-wrap gap-x-5 gap-y-2 text-sm" aria-label="Totals by action">
-      {#each sums as series (series.key)}
-        <li class="flex items-center gap-2">
-          <span class={['size-2.5 shrink-0 rounded-[3px]', series.swatch]} aria-hidden="true"></span>
-          <span class="text-muted-foreground">{series.label}</span>
-          <span class="tabular font-medium">{whole.format(series.sum)}</span>
-        </li>
-      {/each}
-    </ul>
-    {#if mode === 'chart'}
-      <div class="relative">
-        <ActivityChart {days} />
-        {#if grand === 0}
-          <p class="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center text-sm text-muted-foreground">No entry writes in this period.</p>
-        {/if}
-      </div>
+<section class="flex min-w-0 flex-col justify-between rounded-2xl bg-muted/60 px-4 py-4 dark:bg-card sm:px-6 sm:py-5" aria-label="Entry activity">
+  <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2">
+    {#if resting}
+      <p class="text-base font-semibold tracking-tight">Entry writes</p>
     {:else}
-      <div class={[table.wrap, 'max-h-72 overflow-y-auto rounded-md border']}>
-        <table class={table.table}>
-          <caption class="sr-only">Entry writes per UTC day, newest first</caption>
-          <thead class={[table.head, 'sticky top-0 bg-card']}>
-            <tr>
-              <th scope="col" class={table.headCell}>Day</th>
-              {#each SERIES as series (series.key)}<th scope="col" class={[table.headCell, 'text-right']}>{series.label}</th>{/each}
-              <th scope="col" class={[table.headCell, 'text-right']}>Total</th>
-            </tr>
-          </thead>
-          <tbody class={table.body}>
-            {#each rows as day (day.day)}
-              <tr class={table.row}>
-                <th scope="row" class={[table.cell, 'text-left font-normal whitespace-nowrap']}>{dayLabel(day.day, true)}</th>
-                {#each SERIES as series (series.key)}<td class={[table.cell, 'tabular text-right']}>{whole.format(series.value(day))}</td>{/each}
-                <td class={[table.cell, 'tabular text-right font-medium']}>{whole.format(total(day))}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+      <Menu label="Activity metric" description={label} class="w-56"
+        triggerClass="flex min-h-9 items-center gap-2 rounded-md text-base font-semibold tracking-tight">
+        {#snippet trigger()}{label} <ChevronDown class="size-4 text-muted-foreground" aria-hidden="true" />{/snippet}
+        {#snippet children(close)}
+          {#each MEASURES as metric (metric.key)}
+            <MenuItem checked={measure === metric.key} onselect={() => { measure = metric.key; close(); }}>
+              <span class="min-w-0 flex-1">{metric.label}</span>
+              <span class="tabular text-muted-foreground">{whole.format(summarize(days, metric.key).sum)}</span>
+              {#if measure === metric.key}<Check aria-hidden="true" />{/if}
+            </MenuItem>
+          {/each}
+        {/snippet}
+      </Menu>
     {/if}
-  </CardContent>
-</Card>
+    <div class="-mr-2 flex items-center gap-1">
+      {#if prior && (current.sum || prior.sum) && !table}
+        <button type="button" class={control} aria-label="Compare with previous period" aria-pressed={compare} onclick={() => compare = !compare}>
+          <svg width="17" height="10" aria-hidden="true"><path d="M0 8 L6 2 L11 7 L17 1" stroke="currentColor" fill="none" stroke-width="1.5" stroke-dasharray="3 2" /></svg>
+          Compare
+        </button>
+      {/if}
+      <button type="button" class={control} aria-label={table ? 'Show chart' : 'Show table'} title={table ? 'Show chart' : 'Show table'}
+        onclick={() => table = !table}>
+        {#if table}<ChartSpline class="size-4" />{:else}<Table2 class="size-4" />{/if}
+      </button>
+    </div>
+  </div>
+  {#if resting}
+    <QuietActivity {days} {previous} {onextend} {oncontext} />
+  {:else}
+    <div class="mt-2 flex min-h-10 flex-wrap items-center gap-x-3 gap-y-2">
+      <p class="tabular text-4xl leading-none font-medium tracking-tight">{whole.format(current.sum)}</p>
+      <p class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+        {#if prior && (current.sum || prior.sum)}
+          <span class="tabular inline-flex items-center gap-0.5 font-medium text-foreground" title={`${whole.format(prior.sum)} in previous ${days.length} days`}>
+            {#if delta > 0}<ArrowUpRight class="size-4" aria-hidden="true" /><span class="sr-only">Up</span>{:else if delta < 0}<ArrowDownRight class="size-4" aria-hidden="true" /><span class="sr-only">Down</span>{/if}
+            {delta === 0 ? 'No change' : prior.sum ? share(Math.abs(delta), prior.sum) : '+' + whole.format(delta)}
+          </span>
+          <span>vs {whole.format(prior.sum)} in prior {days.length} days</span>
+        {:else if days.length <= 45 && !prior && !comparing}
+          Comparison unavailable
+        {:else}
+          Last {days.length} days
+        {/if}
+      </p>
+    </div>
+
+    <div class="my-5">
+      {#if table}
+        <!-- Keyboard users need to scroll the daily rows and reach all columns on phones. -->
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+        <div class="h-[200px] overflow-auto rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring" role="region" tabindex="0" aria-label="Activity table">
+          <table class="tabular w-full text-right text-xs whitespace-nowrap">
+            <caption class="sr-only">Entry writes by UTC day, newest first</caption>
+            <thead class="sticky top-0 z-10 bg-muted text-muted-foreground dark:bg-secondary">
+              <tr>
+                <th scope="col" class="sticky left-0 bg-inherit px-2 py-2 text-left font-medium">Day (UTC)</th>
+                {#each ACTIONS as action (action.key)}
+                  <th scope="col" class={['px-2 py-2 font-medium', action.key === measure && 'text-foreground']}>{action.label}</th>
+                {/each}
+                <th scope="col" class="px-2 py-2 font-medium">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each [...days].reverse() as day (day.day)}
+                <tr class="hover:bg-foreground/5">
+                  <th scope="row" class="sticky left-0 bg-muted px-2 py-2 text-left font-medium dark:bg-card">{dayLabel(day.day)}</th>
+                  {#each ACTIONS as action (action.key)}
+                    <td class={['px-2 py-2', action.key === measure ? 'bg-primary/10 font-semibold' : 'text-muted-foreground']}>{whole.format(day[action.key])}</td>
+                  {/each}
+                  <td class="px-2 py-2 font-semibold">{whole.format(total(day))}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {:else if current.sum || (prior?.sum && compare)}
+        <ActivityChart {days} counts={current.counts} {label} {previous} priorCounts={compare && prior ? prior.counts : null} />
+      {:else}
+        <div class="flex h-[200px] flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+          No writes of this type in this period.
+          <button type="button" class="cursor-pointer font-medium text-primary underline underline-offset-4" onclick={() => measure = 'all'}>Show all writes</button>
+        </div>
+      {/if}
+    </div>
+    <dl class="grid grid-cols-3 gap-2">
+      <div>
+        <dt class="text-xs text-muted-foreground" title="Partial UTC day">Today (UTC)</dt>
+        <dd class="tabular mt-1 font-medium">{whole.format(current.today)}</dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted-foreground">Active days</dt>
+        <dd class="tabular mt-1 font-medium">{current.active} <span class="text-sm text-muted-foreground">/ {days.length}</span></dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted-foreground">Daily peak</dt>
+        <dd class="tabular mt-1 flex flex-wrap items-baseline gap-x-2 font-medium">
+          {whole.format(current.peak)}
+          {#if peak}<span class="text-xs font-normal text-muted-foreground">{dayLabel(peak.day)}</span>{/if}
+        </dd>
+      </div>
+    </dl>
+  {/if}
+</section>

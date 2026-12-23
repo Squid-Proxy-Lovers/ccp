@@ -1,7 +1,7 @@
 <script lang="ts">
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   // Signed in, but no workspace is open.
-  import {Building2, ChevronRight, Globe} from '@lucide/svelte';
+  import {ChevronRight, Globe} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
@@ -21,12 +21,16 @@
 
 <div class="space-y-6">
   <PageHeader title="No workspace open" />
-  {#if app.workspaces.length}
-    <Empty icon={Building2} title="Choose a workspace"
+  {#if app.workspaceListFailed && !app.workspaces.length}
+    <Empty art="search" title="Couldn’t load workspaces">
+      <Button size="sm" variant="outline" busy={app.working('refresh')} onclick={() => void app.run(() => app.refreshView(), 'refresh')}>Retry</Button>
+    </Empty>
+  {:else if app.workspaces.length}
+    <Empty art="squid" title="Choose a workspace"
       description="Select a workspace to manage access or read shared context.">
       {#each app.workspaces.slice(0, 6) as workspace (workspace.id)}
         <Button variant="outline" size="sm" busy={app.working(`open:${workspace.id}`)} onclick={() => open(workspace)}>
-          <WorkspaceAvatar id={workspace.id} class="size-4" />{workspace.name}{#if workspace.archived}<span class="text-muted-foreground"> · Archived</span>{/if} <ChevronRight />
+          <WorkspaceAvatar id={workspace.id} class="size-4" /><bdi>{workspace.name}</bdi>{#if workspace.archived}<span class="text-muted-foreground">Archived</span>{/if} <ChevronRight />
         </Button>
       {/each}
       {#if app.instanceScope}
@@ -34,7 +38,7 @@
       {/if}
     </Empty>
   {:else}
-    <Empty icon={Building2} title="No accessible workspace"
+    <Empty art="squid" title="No accessible workspace"
       description={app.instanceScope
         ? 'This instance has no workspaces yet. Create one from the workspace list.'
         : 'This key has no accessible workspace. It may have been deleted or your role removed. Ask the workspace owner or an instance admin.'}>

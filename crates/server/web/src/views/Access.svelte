@@ -5,8 +5,9 @@
   // After a write, the outcome replaces the sections until the user reads
   // current state again, so nothing else can be sent while it is unresolved.
   import {onMount, tick} from 'svelte';
-  import PageHeader from '../components/PageHeader.svelte';
+  import {CircleHelp} from '@lucide/svelte';
   import Badge from '../lib/ui/Badge.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
@@ -32,12 +33,20 @@
     ...(manager ? [{value: 'invitations' as Section, label: 'Invitations'}, {value: 'enrollment' as Section, label: 'Enrollment'}] : []),
     ...(owner ? [{value: 'team' as Section, label: 'Team'}] : []),
   ]);
-  let chosen = $state<Section>('clients');
+  let chosen = $state<Section>(app.accessStart);
   const section = $derived(sections.some(item => item.value === chosen) ? chosen : 'clients');
 
   let outcome = $state.raw<Result | null>(null);
   let generation = $state(0);
   let configuring = $state(false);
+  let composing = $state(false);
+
+  function invite() {
+    if (!manager || workspace.archived || enrollment?.phase === 'open' || !app.mayLeave()) return;
+    configuring = false;
+    composing = true;
+    chosen = 'invitations';
+  }
 
   let grants = $state.raw<GrantPage | null>(null);
   let grantsAfter = $state<string | null>(null);
@@ -76,6 +85,7 @@
     app.clean();
     outcome = null;
     configuring = false;
+    composing = false;
     generation += 1;
     await Promise.all([readGrants(grantsAfter), readWindow()]);
     // The button that asked for this read was removed with the outcome.
@@ -86,29 +96,47 @@
   const report = (next: Result) => app.effect(() => { outcome = next; });
 </script>
 
-<div class="space-y-6">
-  <PageHeader title="Clients & access"
-    description="Client identities, their grants and how new clients join this workspace. Agent names and recent changes do not prove that a client is online.">
-    {#snippet meta()}
-      <Badge tone="outline">{app.instanceScope ? 'Instance key' : owner ? 'Workspace owner' : manager ? 'Workspace admin' : 'Workspace key'}</Badge>
-      {#if workspace.archived}<Badge tone="warning">Archived · new admission paused</Badge>{/if}
-    {/snippet}
-  </PageHeader>
+<div class="@container space-y-6 [overflow-wrap:anywhere]">
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Clients &amp; access</h1>
+      {#if workspace.archived}<Badge tone="warning">Archived</Badge>{/if}
+    </div>
+    <Popover label="How access works" class="max-h-[65dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+      triggerClass="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+      {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
+      {#snippet children()}
+        <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
+          <h2 class="font-semibold">How access works</h2>
+          <p>Each grant connects a client to <strong>one workspace</strong>. It doesn’t show whether the client is online.</p>
+          {#if app.instanceScope}
+            <p>Disabling a client affects <strong>every workspace</strong>. Use a workspace owner or admin key to manage invitations or revoke a single grant.</p>
+          {:else}
+            <p><strong>Invitations</strong> let individual clients join. <strong>Enrollment</strong> is for the first group of clients.</p>
+            <p>Only the <strong>workspace owner</strong> can manage administrators and keys in Team.</p>
+          {/if}
+          {#if workspace.archived}<p>New clients can join after the workspace is <strong>reactivated</strong>.</p>{/if}
+        </div>
+      {/snippet}
+    </Popover>
+  </div>
 
   {#if outcome}
     <Outcome bind:outcome={() => outcome as Result, value => (outcome = value)} onreread={reread} />
   {:else}
     {#if sections.length > 1}
-      <Tabs label="Access sections" items={sections} bind:value={() => section, value => (chosen = value)} />
+      <Tabs label="Access sections" items={sections} bind:value={() => section, value => (chosen = value)}
+        class="@max-[22rem]:[&_[role=tab]]:px-2 @max-[22rem]:[&_[role=tab]]:text-[13px]" />
     {/if}
     {#key generation}
       <div role={sections.length > 1 ? 'tabpanel' : undefined} aria-label={sections.find(item => item.value === section)?.label} class="space-y-6">
         {#if section === 'clients'}
-          <ClientsTab page={grants} after={grantsAfter} error={grantsError} onpage={readGrants} onoutcome={report} />
+          <ClientsTab page={grants} after={grantsAfter} error={grantsError} onpage={readGrants} onoutcome={report}
+            oninvite={manager && !workspace.archived && enrollment && enrollment.phase !== 'open' ? invite : undefined} />
         {:else if section === 'invitations'}
-          <InvitationsTab {enrollment} grants={grants?.grants ?? []} bind:configuring onoutcome={report} />
+          <InvitationsTab {enrollment} grants={grants?.grants ?? []} bind:configuring bind:composing onoutcome={report} />
         {:else if section === 'enrollment'}
-          <EnrollmentTab {enrollment} error={enrollmentError} onread={readWindow}
+          <EnrollmentTab {enrollment} error={enrollmentError} onread={readWindow} oninvite={invite}
             onconfigure={() => { configuring = true; chosen = 'invitations'; }} onoutcome={report} />
         {:else}
           <TeamTab onoutcome={report} />
