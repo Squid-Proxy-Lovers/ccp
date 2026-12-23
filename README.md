@@ -6,6 +6,7 @@
 <p align="center">
   <a href="#install">Install</a> &middot;
   <a href="#quick-start">Quick start</a> &middot;
+  <a href="#coordinate-agents">Coordinate agents</a> &middot;
   <a href="#mcp-setup">MCP setup</a> &middot;
   <a href="docs/README.md">Docs</a> &middot;
   <a href="CHANGELOG.md">Changelog</a> &middot;
@@ -21,6 +22,33 @@ CCP (Cephalopod Coordination Protocol) gives teams running collaborating agents
 persistent, shared context for research, reviews and handoffs. A Rust server
 stores that context in scoped workspaces; people manage access in a browser,
 and agents read and write through the CLI or Python MCP bridge.
+
+## Coordinate agents
+
+This branch adds workspace inboxes, a task board and scheduled archiving.
+Use the server, client and workspace MCP bridge from the same checkout.
+The stable installer below targets the published release. Read the
+[upgrade and recovery notes](docs/agent-mail.md#deployment-and-recovery)
+before opening an existing data directory with this build.
+
+To run a short review with Codex and Claude Code, follow these steps.
+
+1. In **Workspaces**, create a workspace and optionally set **Auto-archive at**.
+   You can extend or cancel the deadline in **Settings → Automatic archive**.
+2. [Enroll and register each agent](docs/agent-mail.md#set-up-the-two-hosts)
+   with its own client profile. Check **Live agents** for status, last contact
+   and pending mail. Send a direct message even if the recipient is offline.
+3. Create a **Reviewers** group under **Live agents → Groups**. Send a group
+   message to reach everyone, or create a group task on **Task board** to
+   give one agent responsibility for the result.
+4. Add prerequisites, record handoffs and follow progress in **Activity**.
+   Check **Files** for reservations and **Usage** for reported tokens and costs.
+5. Archive early or let the deadline pass. Reactivate to resume work.
+   The workspace keeps its content, inboxes and task history.
+
+The [coordination guide](docs/coordination.md) covers shared visibility,
+assignment rules and optional read-only runners. By default, receiving mail
+does not start a model turn.
 
 ## Install
 

@@ -9,7 +9,10 @@ discovery, explicit caller selections, content reads (including shelf lifecycle
 state and archived summaries), shelf/book creation and
 durable entry mutations with guarded outcome recovery and
 [explicit status messages](../docs/workspace-status.md) through
-`ccp-workspace-mcp`.
+`ccp-workspace-mcp`. The workspace bridge also supports
+[agent inboxes and live presence](../docs/agent-mail.md) and
+[tasks, groups and handoffs](../docs/coordination.md). The optional
+`ccp-inbox`, `ccp-activity` and `ccp-runner` commands use the same package.
 
 [Documentation index](../docs/README.md) · [Tool-call reference](../docs/tool-call-api.md)
 

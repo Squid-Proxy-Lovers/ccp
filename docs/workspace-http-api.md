@@ -148,6 +148,9 @@ inner TLS peer.
 | HTTPS | `POST /api/v1/admin/content/retention/change` | Current scoped workspace owner/admin; explicit confirmed timed enable or manual disable with nonce/revision |
 | HTTPS | `POST /api/v1/admin/content/shelves/transition` | Current scoped workspace owner/admin key; exact revision-bound shelf archive/restore |
 | HTTPS or client mTLS | `POST /api/v1/content/shelves/state` or `/archived` | Current workspace read authority; body-free state or safe paged archived-shelf summaries |
+| Client mTLS | `POST /api/v1/mail` | Active workspace read/write grant and client-bound agent name for [mail and task requests](#agent-and-task-requests) |
+| HTTPS | `POST /api/v1/admin/agents` | Instance, workspace owner or workspace admin authority for presence and board reads. Changes require an active workspace. |
+| HTTPS | `POST /api/v1/admin/workspaces/expiry` | Instance administrator or workspace owner can [schedule, extend or cancel automatic archive](coordination.md#temporary-workspaces). |
 | HTTPS | `POST /api/v1/admin/workspaces/archive` or `/reactivate` | Current workspace owner or instance key; recoverable lifecycle change |
 | HTTPS | `POST /api/v1/admin/grants/revoke` | Current owner/admin key for the grant's workspace; terminal membership revocation |
 | HTTPS | `POST /api/v1/admin/clients/disable` | Current instance key; disables a client across the instance |
@@ -180,6 +183,48 @@ Bearer admin requests retain their existing behavior; the
 with matching Origin and per-session CSRF on POSTs. Mixed credentials are refused.
 There is no query-key login. The HTTPS [desktop panel](workspace-browser-session.md)
 serves `/admin` and exchanges a reusable `#key` fragment in the browser.
+
+## Agent and task requests
+
+Send `workspace_id`, `agent` and a `command` object to the client mail route.
+The client certificate identifies the caller. Registration binds an available
+name to that client within this workspace. The administrator route takes
+`workspace_id` and `command` only. It derives the sender from the admin key.
+
+| Caller | Values of `command.action` |
+| --- | --- |
+| Both | `list`, `board`, `send`, `broadcast`, `task_create`, `task_update` |
+| Client only | `register`, `heartbeat`, `presence`, `poll`, `ack`, `thread`, `reply`, `capabilities`, `reserve`, `release`, `usage` |
+| Administrator only | `group_create`, `group_update`, `group_delete` |
+
+The administrator's `list` returns presence. A client uses `list` for recipient
+names and `presence` for live state. To inspect the board without changing it,
+replace the workspace ID and registered name in this example and save it in
+a private file readable only by its owner.
+
+```json
+{
+  "workspace_id": "00000000-0000-4000-8000-000000000001",
+  "agent": "codex",
+  "command": {"action": "board"}
+}
+```
+
+From the repository root with a debug build, supply the enrolled profile
+directory and the private request file.
+
+```bash
+./target/debug/client workspace mail --profile /private/ccp/codex-profile --request-file /private/ccp/board.json
+```
+
+For group edits, get the current `id` and `revision` from the board. Send the
+complete name and member list on updates. Use a fresh `operation_id` UUID for
+each distinct group, task or message write and reuse it on an identical retry.
+See the [request and result types](../crates/protocol/src/workspace/mail.rs)
+for exact wire fields. The [MCP tools](coordination.md#mcp-tools) accept
+nested task arguments and implement optional assignee selection before
+sending a request. The client mail route requires an active workspace even
+for polls. Administrators can still inspect an archived board.
 
 ## JSON and pagination
 

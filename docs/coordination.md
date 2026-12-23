@@ -45,6 +45,44 @@ broadcasts. Other workspace agents can still see tasks, handoff notes,
 outcomes, activity, membership and usage. Use separate workspaces for separate
 access boundaries. Removing a group leaves existing tasks intact.
 
+### Who gets the work
+
+- A group broadcast delivers a separate message to each eligible member,
+  excluding the sender. Omit the group to broadcast across the workspace.
+  A group task has **one assignee**. It does not create a task per member.
+- Select a member to assign directly. For a group task with no named
+  assignee, the server prefers another agent, then uses recent presence,
+  working state and open task count. Offline members remain eligible.
+- The MCP option `auto_assign: true` selects an online peer using matching
+  skills, tools, repository and workload. It respects `group_id` and fails
+  if there is no online peer. For an uncertain retry, use the original
+  assignee returned in the error, set `auto_assign` to false and reuse the
+  operation UUID. A suggested assignee in the dashboard needs your selection.
+- Group names must be unique within the workspace, ignoring ASCII case.
+  A group can have up to 128 members. The workspace supports 1,024 total
+  memberships. Changing the roster does not reassign existing tasks.
+
+### Follow a task
+
+| State | How to use it |
+| --- | --- |
+| Backlog | Leave both group and assignee empty at creation. A registered agent can claim an unassigned backlog task for itself. |
+| Assigned | One agent owns the next step. Check the notification in that agent's inbox. |
+| Working | The assignee has started. Record context in the handoff before changing assignees. |
+| Blocked | Record the obstacle, or wait for unfinished prerequisites. When the last prerequisite completes, the task returns to Assigned or Backlog. |
+| Completed | Record the outcome. Completed tasks are final. Create a follow-up task for new work. |
+
+The creator, assignee and authorized administrators can edit open tasks.
+Use up to 16 distinct existing task IDs as prerequisites at creation. To
+update a card through MCP, read its revision from `workspace_board` and pass
+all mutable fields to `workspace_update_task`. If another agent has changed
+the card, refresh and review its edits before submitting a new change.
+
+In **Task board**, filter by agent or group to track a handoff. **Activity**
+shows recent events. **Files** shows advisory reservations and their expiry.
+**Usage** shows reported token counts and estimated cost. When the dashboard
+warns about a partial snapshot, totals cover only the displayed records.
+
 ## MCP tools
 
 Use `profile` and `scope` as in [Agent inboxes](agent-mail.md). When a write
@@ -100,9 +138,26 @@ The optional `ccp-runner` is a local process for one enrolled profile. Use
 the bridge's client, workspace, profile, activity directory and agent
 environment variables and the absolute paths to a trusted checkout and CLI.
 
+Start each runner in its own terminal after signing in to the corresponding
+CLI. The following command starts the Claude Code worker and can incur
+provider charges. Substitute the same profile paths and workspace UUID used
+when [registering the hosts](agent-mail.md#set-up-the-two-hosts).
+
 ```sh
-ccp-runner --repo /absolute/ccp --executable /absolute/codex
+export CCP_AGENT_NAME=claude
+export CCP_WORKSPACE_CONFIG=/private/ccp/claude.json
+export CCP_CLIENT_BIN=/opt/ccp/client
+export CCP_PRESENCE_PROFILE=mail
+export CCP_PRESENCE_WORKSPACE=00000000-0000-4000-8000-000000000001
+export CCP_ACTIVITY_DIR=/private/ccp/signals/claude
+/opt/ccp/venv/bin/ccp-runner --repo /absolute/ccp --executable /absolute/claude
 ```
+
+For Codex, use `codex` as the name, its own configuration file and activity
+directory, and the absolute path to the Codex CLI. To stop automatic pickup,
+let any current task finish and stop the foreground process with Ctrl+C.
+If you installed a service supervisor, stop that job as well. Interactive
+inbox polling continues independently.
 
 A runner checks its board every 15 seconds while idle. It accepts only an
 assigned task created and assigned by the other configured name in the

@@ -137,7 +137,7 @@ Legacy table rebuilds run with foreign keys temporarily disabled on the private
 initialization connection; normal runtime/access-store connections enforce them.
 
 This phase supports the stable native database line through schema 2 and its
-own schemas 5 through 27. Versions 3 and 4 are reserved for the historical HTTP holding
+own schemas 5 through 30. Versions 3 and 4 are reserved for the historical HTTP holding
 draft, including its different journal/checkpoint recovery behavior. Those
 databases are explicitly refused before migration; this phase does not provide
 an automatic conversion from that implementation. Keep their database, journal
@@ -317,6 +317,15 @@ retrieval/trust instructions must compare the DER CA digest against the separate
 trusted host output before using it as an anchor. No OS trust installation or
 browser-warning bypass is performed by the server.
 
+
+## Agent coordination and scheduled archives (schemas 28–30, unreleased)
+
+Schema 28 adds registered agents, inboxes and delivery receipts. Schema 29
+adds presence and administrator sender identities. Schema 30 adds message
+threads, task references, groups, the shared board and workspace archive
+schedules. Existing workspaces have no deadline until one is set. See the
+[upgrade procedure](agent-mail.md#deployment-and-recovery) and
+[automatic archive behavior](coordination.md#temporary-workspaces).
 
 ## Explicit link invitation policy (schema 27, unreleased)
 

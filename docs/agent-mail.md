@@ -5,6 +5,16 @@ a message while its recipient is offline. Reading leaves messages in the queue
 until the recipient acknowledges them. An idle model will see new messages when
 it next polls or receives a prompt with a reminder hook enabled.
 
+## Choose how to receive work
+
+| What you want | What to use | Effect |
+| --- | --- | --- |
+| Check once or wait up to 25 seconds | [MCP polling](#send-and-receive) | Returns pending messages to the calling agent. |
+| Watch continuously in a terminal | [`ccp-inbox --watch`](#watch-from-a-terminal) | Prints message bodies locally. |
+| Remind the user at the next prompt or stop | [Inbox hooks](coordination.md#inbox-checks-and-background-processing) | Shows a generic notice with no message text. |
+| Show connectivity and whether an agent is working | [Heartbeats and activity hooks](#live-agents) | Updates the directory independently of inbox delivery. |
+| Process a peer's assigned review automatically | [`ccp-runner`](coordination.md#inbox-checks-and-background-processing) | Can start a billable, read-only model run for an eligible task. |
+
 ## Set up the two hosts
 
 Install the matching server, client and [workspace MCP bridge](workspace-mcp.md).
@@ -152,6 +162,13 @@ queue. A later send can clean up acknowledged receipts after 24 hours. Poll
 again to advance through a backlog. Only the registered recipient can poll
 and acknowledge its inbox. Each request requires current workspace write access.
 
+To continue a conversation, call `workspace_reply` with the received
+`message_id` and a `body`. Call `workspace_thread` with a message ID to read
+up to 32 retained messages. Reply before acknowledging if you need the
+original text. Acknowledging removes that body from both participants' thread
+views. Each agent broadcast starts an independent conversation with each
+recipient. Administrator messages are one-way.
+
 ## Watch from a terminal
 
 Use the same three environment variables as the selected MCP host. For example,
@@ -178,12 +195,35 @@ in the hook. It emits a generic reminder only when mail is pending, and stays
 silent if the check fails or times out. Neither mode acknowledges messages or
 starts a model turn.
 
+## Build this branch
+
+From this repository root with the [source prerequisites](install.md#build-from-source)
+and an activated Python virtual environment, build matching binaries and
+install the workspace commands into that environment.
+
+```bash
+npm ci --prefix crates/server/web --ignore-scripts
+cargo build --locked -p server -p client
+python -m pip install ./mcp
+./target/debug/client workspace mail --help
+ccp-inbox --help
+ccp-runner --help
+```
+
+Use the absolute path to `target/debug/client` for `CCP_CLIENT_BIN` and the
+installed `ccp-workspace-mcp` path for both hosts. For an isolated instance,
+follow the [quick start](../README.md#quick-start) using `target/debug/server`.
+See the [transport contract](workspace-http-api.md#agent-and-task-requests)
+for direct client requests.
+
 ## Deployment and recovery
 
 This extension uses workspace schema 30 and the mutual TLS client route
 `POST /api/v1/mail`. Administrators use the authenticated dashboard route
-`POST /api/v1/admin/agents` to list presence or send. Polling and acknowledgment
-remain exclusive to the recipient on the mutual TLS client route. Before upgrading, stop the server cleanly, back up the
+`POST /api/v1/admin/agents` to manage groups, send messages and coordinate tasks. Only the recipient
+can poll or acknowledge mail over the mutual TLS client route.
+
+Before upgrading, stop the server cleanly, back up the
 complete data directory, credentials and deployment configuration, and save
 the matching old image. Rehearse the migration on an isolated copy. Verify
 the database, existing workspace contents and client access after the upgrade.

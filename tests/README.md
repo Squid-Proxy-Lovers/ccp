@@ -32,6 +32,27 @@ cargo test --locked -p client --test workspace status -- --test-threads=1
 A quick pass omits expensive suites. Run `make check` before handoff and
 record any additional CI-only or platform-specific verification still needed.
 
+## Verify agent coordination
+
+Run from the repository root with the workspace MCP dependencies installed
+in your active Python environment. These checks start disposable local
+servers and two enrolled MCP bridges. They do not use your configured
+inboxes. The runner test substitutes a model response and incurs no
+provider charge.
+
+```bash
+cargo build --locked -p server -p client
+export CCP_SERVER_BIN="$PWD/target/debug/server"
+export CCP_CLIENT_BIN="$PWD/target/debug/client"
+export PYTHONPATH="$PWD/mcp/src"
+python tests/workspace_mail_smoke.py
+python tests/workspace_coordination_smoke.py
+```
+
+The first check exercises registration, presence, delivery and acknowledgment.
+The second checks groups, broadcast replies, task handoffs, reservations,
+usage and the archive lifecycle, including a conflicting schedule change.
+
 ## Admin panel tests
 
 Run `node --test tests/*.mjs` with Node.js 24 or later. Install dependencies with

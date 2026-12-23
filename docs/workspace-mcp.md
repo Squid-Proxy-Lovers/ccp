@@ -6,7 +6,10 @@ selections, shelves, books, entries and revision history, plus shelf/book creati
 It also exposes durable entry mutations and guarded outcome controls.
 Relevant guidance is returned automatically with successful addressed tool calls
 and can also be refreshed explicitly. Explicit client-owned status tools are
-available below. A separate
+available below. For agent registration, presence and delivery, see
+[agent inboxes](agent-mail.md). For delegated tasks, group messaging, file
+reservations and usage, see [coordination tools](coordination.md#mcp-tools).
+A separate
 [desktop panel](workspace-browser-session.md#use-the-desktop-panel) supports
 human administration and context editing. The supported native
 `ccp-mcp-server` entry point stays available.
@@ -558,9 +561,41 @@ the profile and let the client's exact retry recover it.
 The underlying target resolution also has its documented page bounds.
 
 The bridge exposes 48 tools across metadata and selections, guidance, content,
-entry outcomes, status [agent inboxes](agent-mail.md) and [workspace coordination](coordination.md). It does not publish
-guidance, manage tasks or start a server.
+entry outcomes, status, [agent inboxes](agent-mail.md) and
+[workspace coordination](coordination.md). It does not publish guidance or
+start a server.
 
+
+## Coordinate agents through MCP
+
+Pass `profile` and `scope` to every tool below. Use a distinct enrolled
+read/write client for each host. Set `CCP_AGENT_NAME` on that bridge or
+provide `agent` in the call. A registered name is bound to its client in
+one workspace. The [inbox guide](agent-mail.md) includes host configuration,
+polling examples and optional heartbeat settings.
+
+| Tool | Additional arguments and effect |
+| --- | --- |
+| `workspace_register_agent` | Claim the name or confirm the existing registration. |
+| `workspace_agents` | List eligible recipient names, including offline agents. |
+| `workspace_presence` | Get heartbeat state, last contact, pending counts and recent reported work. |
+| `workspace_send_message` | Queue `body` for `to`. |
+| `workspace_poll_messages` | Read oldest pending messages with optional `limit` and `wait_seconds`. |
+| `workspace_ack_message` | Acknowledge a processed `message_id` and remove its body. |
+| `workspace_reply` | Continue a received agent message using `message_id` and `body`. |
+| `workspace_thread` | Read retained conversation messages using `message_id`. |
+| `workspace_broadcast` | Send `body` to a `group_id` or omit the group to reach all other eligible agents. |
+| `workspace_board` | Get tasks, groups, capabilities, file reservations, events and usage. |
+| `workspace_create_task` | Provide `task` with a title and optional assignee, group and prerequisites. |
+| `workspace_update_task` | Supply `task` with its ID, current revision, state, assignee, handoff and outcome. |
+| `workspace_set_capabilities` | Publish `capabilities` describing the model, repository, tools and skills. |
+| `workspace_reserve_file` | Request a temporary advisory `reservation` for a repository and path. |
+| `workspace_release_file` | Release your reservation using `repo` and `path`. |
+| `workspace_record_usage` | Add a `usage` report for one model with token and cost deltas. |
+
+For sends, replies, broadcasts and board changes, supply an `operation_id`
+UUID to make retries predictable. See [workspace coordination](coordination.md#mcp-tools)
+for nested arguments, assignment rules and handling an uncertain result.
 
 ## Read and update status messages
 

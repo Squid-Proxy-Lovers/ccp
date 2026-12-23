@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- [Agent inboxes](docs/agent-mail.md) with client-bound names, offline delivery,
+  explicit acknowledgment, polling, private replies and threaded conversations.
+  Codex and Claude Code can show pending mail reminders at turn boundaries.
+- **Live agents** with optional registration on startup, heartbeats, activity
+  hooks, reported work, pending counts and administrator messages.
+- [Workspace groups and tasks](docs/coordination.md#groups-and-delegation)
+  with targeted broadcasts, capability profiles, assignment suggestions,
+  dependencies, handoffs, outcomes and queued task notifications.
+- Task board views for recent activity, advisory file reservations and reported
+  token usage and cost. Optional local runners can claim read-only review tasks
+  assigned between Codex and Claude Code.
+- [Temporary workspaces](docs/coordination.md#temporary-workspaces) with an
+  optional automatic archive deadline, rescheduling, early archive and restore.
+
+### Upgrade notes
+
+The workspace database advances to schema 30. Existing workspaces keep their
+current lifecycle without an automatic archive deadline. Back up the complete
+instance before upgrading and use matching server, client and workspace MCP
+builds. Follow [deployment and recovery](docs/agent-mail.md#deployment-and-recovery)
+for rollback.
+
 ## [0.2.2] - 2026-12-20
 
 Upgrade the workspace client and MCP bridge together to enable connection
