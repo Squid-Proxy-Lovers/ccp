@@ -4,11 +4,13 @@
   import Input from '../../lib/ui/Input.svelte';
   import {providers} from '../../lib/oauth.js';
 
-  let {provider, busy, save}: {
+  let {provider, busy, cancel, save}: {
     provider: keyof typeof providers;
     busy: boolean;
+    cancel: () => void;
     save: (data: Record<string, string>) => void;
   } = $props();
+  let setupForm: HTMLFormElement;
   const discord = $derived(provider === 'discord');
   function submit(event: SubmitEvent & {currentTarget: HTMLFormElement}) {
     event.preventDefault();
@@ -22,7 +24,15 @@
   }
 </script>
 
-<form class="mt-4 grid gap-4" autocomplete="off" onsubmit={submit}>
+<svelte:window onkeydown={event => {
+  if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && !busy
+    && event.target instanceof Node && setupForm.contains(event.target)) {
+    event.preventDefault();
+    cancel();
+  }
+}} />
+
+<form bind:this={setupForm} class="grid max-w-xl gap-4" autocomplete="off" onsubmit={submit}>
   <Field id={provider + '-client'} label="Client ID">
     <Input id={provider + '-client'} name="client" required maxlength={41} spellcheck={false}
       pattern={discord ? '[1-9][0-9]*' : '[1-9][0-9]*[.][1-9][0-9]*'} disabled={busy} />
@@ -35,5 +45,8 @@
     <Input id={provider + '-tenant'} name="tenant" required={!discord} maxlength={64} spellcheck={false}
       aria-describedby={provider + '-tenant-hint'} pattern={discord ? '[1-9][0-9]*' : 'T[A-Z0-9]+'} disabled={busy} />
   </Field>
-  <Button type="submit" disabled={busy} class="justify-self-start">Save {providers[provider]} setup</Button>
+  <div class="flex flex-wrap items-center gap-2">
+    <Button type="submit" disabled={busy}>Save {providers[provider]} setup</Button>
+    <Button variant="ghost" disabled={busy} onclick={cancel}>Cancel</Button>
+  </div>
 </form>
