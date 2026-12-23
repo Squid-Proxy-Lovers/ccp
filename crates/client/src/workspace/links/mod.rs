@@ -6,6 +6,7 @@ mod path_display;
 mod profiles;
 use super::{Operation, WorkspaceProfile, crypto, network, store};
 use anyhow::{Context, bail};
+pub(crate) use profiles::single_managed;
 use protocol::{enrollment_link::EnrollmentLink, workspace as api};
 use serde::Serialize;
 use std::path::{Path, PathBuf};

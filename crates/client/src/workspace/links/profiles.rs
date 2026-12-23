@@ -25,22 +25,12 @@ pub(super) fn same_instance(trust: &WorkspaceTrust, target: &LinkTarget) -> anyh
     }
     Ok(())
 }
-pub(super) fn choose(
-    link: &EnrollmentLink,
-    explicit: Option<&Path>,
-    root: &Path,
-) -> anyhow::Result<PathBuf> {
-    if let Some(path) = explicit {
-        return absolute(path);
-    }
-    let root = absolute(root)?;
-    let mut matching = Vec::new();
-    let candidate = root.join(slug(&link.target().workspace_name));
-    let mut other_instance_at_candidate = false;
-    match fs::symlink_metadata(&root) {
+fn managed_profiles(root: &Path) -> anyhow::Result<Vec<PathBuf>> {
+    let mut paths = Vec::new();
+    match fs::symlink_metadata(root) {
         Ok(_) => {
-            store::private_directory(&root, false)?;
-            for (index, entry) in fs::read_dir(&root)?.enumerate() {
+            store::private_directory(root, false)?;
+            for (index, entry) in fs::read_dir(root)?.enumerate() {
                 if index >= 1024 {
                     bail!("too many profile entries; choose an explicit --profile");
                 }
@@ -57,22 +47,50 @@ pub(super) fn choose(
                 {
                     continue;
                 }
-                let (trust, _, _) = store::inspect_update(&entry.path()).context(
-                    "profile discovery cannot inspect existing state; choose an explicit --profile",
-                )?;
-                if entry.path() == candidate
-                    && trust.instance_id != link.target().instance_id.to_string()
-                {
-                    other_instance_at_candidate = true;
-                }
-                if trust.instance_id == link.target().instance_id.to_string() {
-                    same_instance(&trust, link.target())?;
-                    matching.push(entry.path());
-                }
+                paths.push(entry.path());
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
+    }
+    Ok(paths)
+}
+
+pub(crate) fn single_managed() -> anyhow::Result<PathBuf> {
+    let root = absolute(&crate::storage::client_home_dir()?.join("workspaces"))?;
+    let mut profiles = managed_profiles(&root)?;
+    match profiles.len() {
+        0 => bail!(
+            "no managed workspace profile. Run `ccp-client enroll` with an enrollment link or specify --profile <path>"
+        ),
+        1 => profiles.pop().context("profile selection changed"),
+        _ => bail!("multiple workspace profiles found. Specify --profile <path>"),
+    }
+}
+
+pub(super) fn choose(
+    link: &EnrollmentLink,
+    explicit: Option<&Path>,
+    root: &Path,
+) -> anyhow::Result<PathBuf> {
+    if let Some(path) = explicit {
+        return absolute(path);
+    }
+    let root = absolute(root)?;
+    let mut matching = Vec::new();
+    let candidate = root.join(slug(&link.target().workspace_name));
+    let mut other_instance_at_candidate = false;
+    for path in managed_profiles(&root)? {
+        let (trust, _, _) = store::inspect_update(&path).context(
+            "profile discovery cannot inspect existing state; choose an explicit --profile",
+        )?;
+        if path == candidate && trust.instance_id != link.target().instance_id.to_string() {
+            other_instance_at_candidate = true;
+        }
+        if trust.instance_id == link.target().instance_id.to_string() {
+            same_instance(&trust, link.target())?;
+            matching.push(path);
+        }
     }
     match matching.len() {
         0 if other_instance_at_candidate => Ok(root.join(format!(

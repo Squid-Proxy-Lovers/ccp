@@ -110,6 +110,31 @@ enum Command {
         limit: u32,
     },
 }
+#[derive(clap::Args)]
+pub(crate) struct RemoteSessions {
+    #[arg(long)]
+    profile: Option<PathBuf>,
+    #[arg(long)]
+    after: Option<String>,
+    #[arg(long, default_value_t = 100, value_parser = workspace_page_limit)]
+    limit: u32,
+}
+
+impl RemoteSessions {
+    pub(crate) async fn run(self) -> anyhow::Result<()> {
+        let profile = match self.profile {
+            Some(path) => path,
+            None => super::links::single_managed()?,
+        };
+        dispatch(Command::Workspaces {
+            profile,
+            after: self.after,
+            limit: self.limit,
+        })
+        .await
+    }
+}
+
 pub(crate) async fn run(args: WorkspaceArgs) -> anyhow::Result<()> {
     match args.command {
         Command::McpRead { profile } => reader::serve(&profile).await,

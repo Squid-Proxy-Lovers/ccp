@@ -23,6 +23,7 @@ use crate::transport::{
 
 const CLIENT_INPUT_FORMATS: &str = r#"Input formats:
   client workspace --help
+  client remote-sessions [--profile <path>]
   client enroll --redeem-url <url> --token <token>
   client sessions
   client delete-session <session>
@@ -59,6 +60,8 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     Workspace(crate::workspace::cli::WorkspaceArgs),
+    /// List accessible workspaces using the only managed profile or an explicit one.
+    RemoteSessions(crate::workspace::cli::RemoteSessions),
     #[command(flatten)]
     Native(NativeCommand),
 }
@@ -266,6 +269,7 @@ struct GetEntryAtArgs {
 pub(crate) async fn run() -> anyhow::Result<()> {
     match parse_cli().command {
         Command::Workspace(args) => crate::workspace::cli::run(args).await,
+        Command::RemoteSessions(args) => args.run().await,
         Command::Native(command) => run_native(command).await,
     }
 }
@@ -677,7 +681,9 @@ fn print_json(body: &str) -> anyhow::Result<()> {
 
 fn parse_cli() -> Cli {
     let args: Vec<_> = std::env::args_os().collect();
-    let workspace = args.get(1).is_some_and(|arg| arg == "workspace");
+    let workspace = args
+        .get(1)
+        .is_some_and(|arg| arg == "workspace" || arg == "remote-sessions");
     let input_formats = if workspace { "" } else { CLIENT_INPUT_FORMATS };
     let native = args.get(1).is_some_and(|arg| arg == "enroll")
         && args.iter().skip(2).any(|arg| {

@@ -7,6 +7,7 @@ covers first-boot setup after installation.
 [Documentation index](README.md) · [Workspace MCP](workspace-mcp.md) ·
 [Nightly builds](nightly-builds.md)
 
+- [Hosted workspace client](#hosted-workspace-client)
 - [macOS and Linux](#macos-and-linux)
   - [Linux binaries](#linux-binaries)
 - [Windows client](#windows-client)
@@ -15,6 +16,37 @@ covers first-boot setup after installation.
 - [Verify release assets](#verify-release-assets)
 - [Upgrade from 0.1.x](#upgrade-from-01x)
 - [Uninstall](#uninstall)
+
+## Hosted workspace client
+
+For the `ccp.spl.team` workspace service on macOS or Linux (ARM64 or x86_64),
+install or upgrade the CLI with:
+
+```sh
+curl -fsSL https://ccp.spl.team/setup-client.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+ccp-client remote-sessions
+```
+
+On a new machine, run `ccp-client enroll`, paste the enrollment link at the
+hidden prompt, then retry `remote-sessions`. This command lists authorized
+workspaces as JSON using the only managed profile. For multiple identities
+or a custom profile, pass `--profile /path/to/profile`. It uses the same
+`--limit` and `--after` pagination as `workspace workspaces`. Archived
+HTTP subscription keys cannot grant workspace access.
+
+The hosted script checks the CLI against the SHA-256 embedded in the script,
+tests that it runs, and backs up a different existing binary before replacing
+`~/.local/bin/ccp-client`. It leaves profiles, MCP configuration and the
+server untouched. It trusts the HTTPS host for both the script and its hashes.
+
+To package a new build, place the four release binaries named
+`ccp-client-{darwin,linux}-{aarch64,x86_64}` in a directory and run
+`scripts/package-hosted-client.sh BUILD_ID BINARY_DIR NEW_OUTPUT_DIR`.
+Use a unique revision as the build ID. Publish the generated
+`downloads/BUILD_ID/` directory before replacing `setup-client.sh`.
+Serve only those public files and disable caching of the setup script.
+Keep previous download directories available for in-flight installs.
 
 ## macOS and Linux
 

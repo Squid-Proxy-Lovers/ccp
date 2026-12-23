@@ -474,3 +474,39 @@ async fn same_workspace_names_on_different_instances_have_distinct_default_profi
     f.finish().await;
     other.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn remote_sessions_uses_only_an_unambiguous_managed_profile() {
+    let f = Fixture::new().await;
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_client"));
+    command
+        .env("CCP_CLIENT_HOME", &f.root)
+        .arg("remote-sessions");
+    let empty = command.output().unwrap();
+    assert!(!empty.status.success());
+    assert!(String::from_utf8_lossy(&empty.stderr).contains("ccp-client enroll"));
+    let root = f.root.join("workspaces");
+    assert!(!root.exists());
+
+    let uri = link(&f, &f.invitation(), f.setup.workspace_id, "first");
+    let enrolled = enroll_link(&uri, None, &root).await.unwrap();
+    let listed = command.output().unwrap();
+    assert!(listed.status.success());
+    let page: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(page["workspaces"][0]["id"], enrolled.workspace.id);
+
+    let other = root.join("other");
+    fs::create_dir(&other).unwrap();
+    fs::write(other.join("workspace-profile.sqlite3"), []).unwrap();
+    let ambiguous = command.output().unwrap();
+    assert!(!ambiguous.status.success());
+    assert!(String::from_utf8_lossy(&ambiguous.stderr).contains("--profile"));
+    let explicit = command
+        .arg("--profile")
+        .arg(enrolled.profile)
+        .output()
+        .unwrap();
+    assert!(explicit.status.success());
+    assert_eq!(explicit.stdout, listed.stdout);
+    f.finish().await;
+}

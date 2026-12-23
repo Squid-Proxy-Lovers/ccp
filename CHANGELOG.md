@@ -4,6 +4,8 @@
 
 ### Added
 
+- [Hosted client updates](docs/install.md#hosted-workspace-client) for macOS
+  and Linux, plus authenticated workspace discovery with `remote-sessions`.
 - [Agent inboxes](docs/agent-mail.md) with client-bound names, offline delivery,
   explicit acknowledgment, polling, private replies and threaded conversations.
   Codex and Claude Code can show pending mail reminders at turn boundaries.

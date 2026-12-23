@@ -29,7 +29,9 @@ describes a different transport and feature set from current main.
 
 These features remain documented in the archive. Current main uses token enrollment
 and a framed binary protocol over mTLS. It does not expose the archived commands
-or hosted-script endpoints listed below.
+or hosted-script endpoints listed below. The [hosted workspace client](install.md#hosted-workspace-client)
+on this branch reuses the shell installer URL and `remote-sessions` command
+with authenticated workspace access. It does not restore HTTP subscriptions.
 
 | Archive feature | Behavior and archived reference |
 | --- | --- |
