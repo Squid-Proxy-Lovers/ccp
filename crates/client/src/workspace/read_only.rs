@@ -62,6 +62,30 @@ impl ReadOnlyProfile {
             .await
     }
 
+    pub(super) fn supports_mail(command: &protocol::workspace::mail::Command) -> bool {
+        use protocol::workspace::mail::Command as Mail;
+        matches!(
+            command,
+            Mail::List | Mail::Presence | Mail::Board | Mail::Poll { .. } | Mail::Thread { .. }
+        )
+    }
+
+    pub(super) async fn mail(
+        &mut self,
+        request: &api::mail::Request,
+    ) -> anyhow::Result<api::mail::Result> {
+        // The retry path may replay a request after credential rotation.
+        // Never allow a mutation through this handle.
+        if !Self::supports_mail(&request.command) {
+            bail!("expected a read-only mail command");
+        }
+        self.read(async |p: &mut WorkspaceProfile| {
+            p.authenticated_read(api::mail::PATH, request, true, |_, _| Ok(()))
+                .await
+        })
+        .await
+    }
+
     pub async fn guidance(&mut self, workspace: Option<&str>) -> anyhow::Result<guidance::Bundle> {
         self.read(async |p: &mut WorkspaceProfile| p.guidance(workspace).await)
             .await

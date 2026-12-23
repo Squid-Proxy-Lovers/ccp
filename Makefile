@@ -35,7 +35,8 @@ check: lint-fast lint-panel quality-tests coverage integration test-integrity se
 nightly-tests: ## Check nightly packaging, failure recovery, and channel installation.
 	$(PYTHON) -m unittest discover -s tests -p 'test_nightly.py' -v
 
-installer-tests: ## Run isolated Docker installer regressions.
+installer-tests: ## Run isolated Docker and hosted client installer regressions.
+	sh tests/hosted_client.sh
 	$(PYTHON) tests/docker_install.py
 
 quality-tests: check-guides test-workspace-mcp test-panel ## Run quality-tool, bridge, panel and CLI-accounting regressions.

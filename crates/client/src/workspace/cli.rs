@@ -104,7 +104,7 @@ enum Command {
     Workspaces {
         #[arg(long)]
         profile: PathBuf,
-        #[arg(long)]
+        #[arg(long, value_parser = workspace_cursor)]
         after: Option<String>,
         #[arg(long, default_value_t = 100, value_parser = workspace_page_limit)]
         limit: u32,
@@ -114,7 +114,7 @@ enum Command {
 pub(crate) struct RemoteSessions {
     #[arg(long)]
     profile: Option<PathBuf>,
-    #[arg(long)]
+    #[arg(long, value_parser = workspace_cursor)]
     after: Option<String>,
     #[arg(long, default_value_t = 100, value_parser = workspace_page_limit)]
     limit: u32,
@@ -240,6 +240,16 @@ pub(crate) fn page_limit(value: &str) -> Result<u16, String> {
     u16::try_from(limit).map_err(|_out_of_range| limit_error(u32::from(PAGE_LIMIT_MAX)))
 }
 
+fn workspace_cursor(value: &str) -> Result<String, String> {
+    if value.len() > super::WORKSPACE_CURSOR_BYTES {
+        return Err(format!(
+            "--after must be at most {} bytes",
+            super::WORKSPACE_CURSOR_BYTES
+        ));
+    }
+    Ok(value.to_owned())
+}
+
 /// Parse a workspace discovery `--limit` before any profile or network access.
 pub(crate) fn workspace_page_limit(value: &str) -> Result<u32, String> {
     bounded_limit(value, WORKSPACE_PAGE_LIMIT_MAX)
@@ -250,7 +260,10 @@ async fn mail(profile: &Path, file: &Path, reader: bool) -> anyhow::Result<()> {
     let request: mail::Request = serde_json::from_str(&read(file, 65536, true)?)?;
     // Validate the same parsed object that goes over the wire. Never reopen
     // the request file after checking the action.
-    if reader && !reader::mail_read(&request.command) {
+    if ReadOnlyProfile::supports_mail(&request.command) {
+        return output(&ReadOnlyProfile::open(profile)?.mail(&request).await?);
+    }
+    if reader {
         bail!("expected a read-only mail command");
     }
     let mut profile = WorkspaceProfile::open(profile)?;

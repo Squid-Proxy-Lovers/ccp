@@ -28,6 +28,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 use uuid::Uuid;
 
+const WORKSPACE_CURSOR_BYTES: usize = 1024;
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkspaceTrust {
@@ -227,7 +229,7 @@ impl WorkspaceProfile {
         after: Option<&str>,
         limit: u32,
     ) -> anyhow::Result<api::Workspaces> {
-        if limit == 0 || limit > 500 || after.is_some_and(|a| a.len() > 1024) {
+        if limit == 0 || limit > 500 || after.is_some_and(|a| a.len() > WORKSPACE_CURSOR_BYTES) {
             bail!("invalid workspace page bounds");
         }
         if self

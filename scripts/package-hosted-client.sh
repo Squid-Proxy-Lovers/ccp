@@ -13,21 +13,35 @@ dir="$out/downloads/$release"
 mkdir -p "$dir"
 digest() {
     file="ccp-client-$1"
+    if [ ! -f "$src/$file" ] || [ ! -s "$src/$file" ]; then
+        echo "Missing or empty release client: $file" >&2
+        exit 1
+    fi
     cp "$src/$file" "$dir/$file"
     if command -v sha256sum >/dev/null 2>&1; then
         checksum=$(sha256sum < "$dir/$file")
     else
         checksum=$(shasum -a 256 < "$dir/$file")
     fi
-    printf '%s  %s\n' "${checksum%% *}" "$file" >> "$dir/SHA256SUMS"
-    printf '%s' "${checksum%% *}"
+    digest_hex=${checksum%% *}
+    case "$digest_hex" in
+        *[!0-9a-f]*) echo "Invalid checksum for $file" >&2; exit 1 ;;
+    esac
+    test "${#digest_hex}" -eq 64
+    printf '%s  %s\n' "$digest_hex" "$file" >> "$dir/SHA256SUMS"
 }
-darwin_arm=$(digest darwin-aarch64)
-darwin_x64=$(digest darwin-x86_64)
-linux_arm=$(digest linux-aarch64)
-linux_x64=$(digest linux-x86_64)
+digest darwin-aarch64
+darwin_arm=$digest_hex
+digest darwin-x86_64
+darwin_x64=$digest_hex
+digest linux-aarch64
+linux_arm=$digest_hex
+digest linux-x86_64
+linux_x64=$digest_hex
 sed -e "s/@RELEASE@/$release/g" \
     -e "s/@DARWIN_ARM@/$darwin_arm/g" -e "s/@DARWIN_X64@/$darwin_x64/g" \
     -e "s/@LINUX_ARM@/$linux_arm/g" -e "s/@LINUX_X64@/$linux_x64/g" \
     "$(dirname "$0")/setup-client.sh.in" > "$out/setup-client.sh"
 sh -n "$out/setup-client.sh"
+chmod 644 "$out/setup-client.sh" "$dir"/*
+chmod 755 "$dir" "$out/downloads" "$out"

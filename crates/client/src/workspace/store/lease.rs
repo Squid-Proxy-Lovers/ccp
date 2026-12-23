@@ -3,6 +3,7 @@ use anyhow::{Context, bail};
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::{
     ffi::OsStr,
+    hash::{BuildHasher, RandomState},
     path::Path,
     time::{Duration, Instant},
 };
@@ -45,6 +46,7 @@ fn exclusive_connection_within(
     // One budget covers both phases: a validation read also waits while
     // another opener holds the exclusive lease.
     let deadline = Instant::now() + wait;
+    let mut retry = retry_wait(deadline);
     // Validate without CREATE or an application write transaction. Read-write
     // access lets SQLite recover a crash-left hot journal before the first read.
     // Retire this connection completely before competing for EXCLUSIVE use.
@@ -56,13 +58,14 @@ fn exclusive_connection_within(
         let Err(error) = validate(&validation) else {
             break;
         };
-        if Instant::now() >= deadline
-            || !error.downcast_ref::<rusqlite::Error>().is_some_and(is_busy)
-        {
+        if !error.downcast_ref::<rusqlite::Error>().is_some_and(is_busy) {
             return Err(error);
         }
+        if Instant::now() >= deadline {
+            return Err(error.context(busy_message));
+        }
         drop(validation);
-        wait_to_retry(deadline);
+        retry();
     }
     let connection = acquire(path, deadline).context(busy_message)?;
     connection.busy_timeout(Duration::from_secs(2))?;
@@ -95,18 +98,25 @@ fn is_busy(error: &rusqlite::Error) -> bool {
     )
 }
 
-fn wait_to_retry(deadline: Instant) {
-    std::thread::sleep(
-        Duration::from_millis(5).min(deadline.saturating_duration_since(Instant::now())),
-    );
+// Contended openers drop their SQLite connection before sleeping. Spread
+// their retries out so they do not repeatedly reopen the file in lockstep.
+fn retry_delay(attempt: u32, jitter: u64, remaining: Duration) -> Duration {
+    let base_ms = 2_u64 << attempt.min(3);
+    Duration::from_millis(base_ms + jitter % base_ms).min(remaining)
+}
+
+fn retry_wait(deadline: Instant) -> impl FnMut() {
+    let mut attempt = 0_u32;
+    move || {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let jitter = RandomState::new().hash_one(attempt);
+        std::thread::sleep(retry_delay(attempt, jitter, remaining));
+        attempt = attempt.saturating_add(1);
+    }
 }
 
 fn acquire(path: &Path, deadline: Instant) -> rusqlite::Result<Connection> {
-    acquire_with_retry(
-        path,
-        || Instant::now() < deadline,
-        || wait_to_retry(deadline),
-    )
+    acquire_with_retry(path, || Instant::now() < deadline, retry_wait(deadline))
 }
 
 // Keep the retry policy separate so tests can release a competing lease only

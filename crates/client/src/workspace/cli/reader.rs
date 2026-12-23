@@ -44,14 +44,6 @@ pub(super) async fn serve(profile: &Path) -> anyhow::Result<()> {
     .await
 }
 
-pub(super) fn mail_read(command: &protocol::workspace::mail::Command) -> bool {
-    use protocol::workspace::mail::Command as Mail;
-    matches!(
-        command,
-        Mail::List | Mail::Presence | Mail::Board | Mail::Poll { .. } | Mail::Thread { .. }
-    )
-}
-
 fn receive(input: &mut impl BufRead, profile: &Path) -> anyhow::Result<Option<(u64, Command)>> {
     let mut frame = Vec::new();
     if input.take(FRAME_LIMIT).read_until(b'\n', &mut frame)? == 0 {
@@ -205,7 +197,7 @@ mod tests {
                 message_id: String::new(),
             },
         ] {
-            assert!(mail_read(&command));
+            assert!(crate::workspace::ReadOnlyProfile::supports_mail(&command));
         }
         for command in [
             Mail::Register,
@@ -221,7 +213,7 @@ mod tests {
                 operation_id: String::new(),
             },
         ] {
-            assert!(!mail_read(&command));
+            assert!(!crate::workspace::ReadOnlyProfile::supports_mail(&command));
         }
     }
 

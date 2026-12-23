@@ -495,7 +495,7 @@ install_ccp_alias() {
 }
 
 ensure_path() {
-    if ! echo "$PATH" | tr ':' '\n' | grep -qx "$INSTALL_DIR"; then
+    if [[ ":$PATH:" != *":$INSTALL_DIR:"* ]]; then
         echo ""
         warn "Add to your shell profile:"
         echo -e "  ${DIM}export PATH=\"$INSTALL_DIR:\$PATH\"${RESET}"

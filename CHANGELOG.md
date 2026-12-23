@@ -20,8 +20,18 @@
 - [Temporary workspaces](docs/coordination.md#temporary-workspaces) with an
   optional automatic archive deadline, rescheduling, early archive and restore.
 
+### Fixed
+
+- Hosted client packages reject empty or missing artifacts and set file
+  permissions for the web server. The installer verifies CLI help before
+  replacing a working client.
+- Workspace discovery rejects oversized cursors before opening a profile.
+
 ### Performance
 
+- Read-only mail requests normally release the profile lock before network
+  calls. Busy clients spread out retries within the configured wait.
+- Reinstalling an identical hosted client skips the binary download.
 - Prompt and stop reminders check one queued message without importing the
   MCP framework. They preserve unread mail and keep its text out of hooks.
 - Repeated inbox, directory, thread and board reads can reuse a short-lived

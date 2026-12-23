@@ -72,7 +72,7 @@ expect_success() {
 
 expect_contains() {
     local desc="$1" haystack="$2" needle="$3"
-    if echo "$haystack" | grep -qi "$needle"; then
+    if grep -qi -- "$needle" <<< "$haystack"; then
         pass "$desc"
     else
         fail "$desc: expected '$needle' in output"
@@ -81,7 +81,7 @@ expect_contains() {
 
 expect_not_contains() {
     local desc="$1" haystack="$2" needle="$3"
-    if ! echo "$haystack" | grep -qi "$needle"; then
+    if ! grep -qi -- "$needle" <<< "$haystack"; then
         pass "$desc"
     else
         fail "$desc: did not expect '$needle' in output"
@@ -366,7 +366,7 @@ expect_contains "skip policy works" "$SKIP_OUT" "skipped"
 
 # import with error policy (entry exists, should fail)
 ERR_OUT=$("$CLIENT_BIN" import integration-test "$EXPORT_FILE" --policy error 2>&1)
-if echo "$ERR_OUT" | grep -qi "already exists\|error"; then
+if grep -qi -- "already exists\|error" <<< "$ERR_OUT"; then
     pass "error policy rejects duplicate"
 else
     fail "error policy did not reject duplicate"
@@ -410,7 +410,7 @@ RO_TOKEN=$(echo "$RO_TOKEN_JSON" | python3 -c "import sys,json; print(json.load(
 CCP_CLIENT_HOME="$READ_ONLY_HOME" "$CLIENT_BIN" enroll --redeem-url "$REDEEM_URL" --token "$RO_TOKEN" >/dev/null 2>&1
 
 RO_ADD=$(CCP_CLIENT_HOME="$READ_ONLY_HOME" "$CLIENT_BIN" add-shelf integration-test blocked-shelf "nope" 2>&1)
-if echo "$RO_ADD" | grep -qi "denied\|error\|access\|write"; then
+if grep -qi -- "denied\|error\|access\|write" <<< "$RO_ADD"; then
     pass "read client cannot write"
 else
     fail "read client was allowed to write"
@@ -443,7 +443,7 @@ if [ -n "$REVOKE_CN" ]; then
 
     # Revoked client should fail to list
     REVOKED_LIST=$(CCP_CLIENT_HOME="$REVOKE_HOME" "$CLIENT_BIN" list integration-test 2>&1)
-    if echo "$REVOKED_LIST" | grep -qi "denied\|error\|access\|revoked"; then
+    if grep -qi -- "denied\|error\|access\|revoked" <<< "$REVOKED_LIST"; then
         pass "revoked client denied access"
     else
         fail "revoked client still has access"

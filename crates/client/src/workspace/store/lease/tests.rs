@@ -233,7 +233,7 @@ fn a_short_configured_wait_still_refuses_a_held_lease_without_touching_state() {
     let started = Instant::now();
     let refused =
         exclusive_connection_within(&path, "busy fixture", Duration::from_millis(100), valid);
-    assert!(refused.is_err());
+    assert_eq!(refused.unwrap_err().to_string(), "busy fixture");
     assert!(started.elapsed() < Duration::from_secs(2));
     drop(holder);
     let db = exclusive_connection_within(&path, "busy fixture", Duration::ZERO, valid).unwrap();
@@ -328,4 +328,15 @@ fn a_crash_left_hot_journal_is_recovered_before_validation_and_exclusive_use() {
         "ok"
     );
     assert!(!journal.exists());
+}
+
+#[test]
+fn retry_delays_spread_out_but_never_exceed_the_remaining_budget() {
+    let ms = Duration::from_millis;
+    for (attempt, base) in [(0, 2), (1, 4), (2, 8), (3, 16), (u32::MAX, 16)] {
+        assert_eq!(retry_delay(attempt, 0, ms(100)), ms(base));
+        assert_eq!(retry_delay(attempt, u64::MAX, ms(100)), ms(2 * base - 1));
+        assert_eq!(retry_delay(attempt, u64::MAX, ms(1)), ms(1));
+        assert_eq!(retry_delay(attempt, 0, Duration::ZERO), Duration::ZERO);
+    }
 }

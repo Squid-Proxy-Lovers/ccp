@@ -8,8 +8,15 @@ use std::{fs, time::Duration};
 
 // A trusted profile holding a correctly signed credential issued a minute ago.
 fn enrolled(lifetime_days: u64) -> PathBuf {
+    enrolled_at(lifetime_days, None)
+}
+
+fn enrolled_at(lifetime_days: u64, address: Option<std::net::SocketAddr>) -> PathBuf {
     let (ca, key) = fixture::authority();
-    let trust = fixture::trust(&ca);
+    let mut trust = fixture::trust(&ca);
+    if let Some(address) = address {
+        trust.mtls_origin = format!("https://{address}/");
+    }
     let dir = fixture::directory();
     store::create(&dir, &trust).unwrap();
     let credential = fixture::material(&trust, &ca, &key, |p| {
@@ -131,5 +138,66 @@ async fn a_failed_read_never_follows_a_replaced_profile_directory() {
         .await;
     assert_eq!(result.unwrap_err().to_string(), "original request failed");
     assert_eq!(attempts.get(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn mail_poll_drops_the_lease_before_tls_and_heartbeat_keeps_it() {
+    use clap::Parser;
+    use std::io::Write;
+    use tokio::net::TcpListener;
+
+    // Accept TCP but deliberately never answer the TLS handshake. Check
+    // the lease while the actual CLI request is waiting for the network.
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let dir = enrolled_at(30, Some(listener.local_addr().unwrap()));
+    let file = dir.join("mail.json");
+    for (command, free) in [
+        (api::mail::Command::Poll { limit: 1 }, true),
+        (
+            api::mail::Command::Heartbeat {
+                state: api::mail::Activity::Online,
+            },
+            false,
+        ),
+    ] {
+        let request = api::mail::Request {
+            workspace_id: Uuid::new_v4().to_string(),
+            agent: "reader".to_owned(),
+            command,
+        };
+        let mut opts = fs::OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        opts.create(true)
+            .truncate(true)
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .write_all(&serde_json::to_vec(&request).unwrap())
+            .unwrap();
+        let args = cli::WorkspaceArgs::try_parse_from([
+            "workspace",
+            "mail",
+            "--profile",
+            dir.to_str().unwrap(),
+            "--request-file",
+            file.to_str().unwrap(),
+        ])
+        .unwrap();
+        // Keep the future alive after select drops the losing branch.
+        let mut request = std::pin::pin!(cli::run(args));
+        tokio::select! {
+            result = &mut request => Err(anyhow::anyhow!("request ended before handshake: {result:?}")),
+            accepted = tokio::time::timeout(Duration::from_secs(5), listener.accept()) => {
+                let _socket = accepted.unwrap().unwrap();
+                assert_eq!(lease_is_free(&dir), free);
+                Ok(())
+            }
+        }.unwrap();
+    }
     fs::remove_dir_all(dir).unwrap();
 }

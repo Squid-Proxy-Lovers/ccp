@@ -171,6 +171,11 @@ schema versions match. A deliberate migration needs its own migration tests.
 
 ## Quality and security
 
+`make installer-tests` runs the hosted CLI and Docker installer checks.
+Use `sh tests/hosted_client.sh` for just the offline CLI tests. They cover
+all four platforms, repeat installations, restrictive build permissions,
+bad packages and preservation of the existing executable on failure.
+
 The nightly packaging and installer suite (`make nightly-tests`) requires
 Python 3.11+ for its `tomllib` assertions. Use the repository's Python 3.13
 development environment, also pinned by the source-lint CI job. The separate

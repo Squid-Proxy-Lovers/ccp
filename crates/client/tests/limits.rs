@@ -48,6 +48,14 @@ fn listings() -> Vec<(Vec<String>, u32)> {
             32,
         ),
         (
+            vec![
+                "remote-sessions".into(),
+                "--profile".into(),
+                profile.clone(),
+            ],
+            500,
+        ),
+        (
             ["workspace", "workspaces", "--profile", &profile]
                 .map(str::to_owned)
                 .to_vec(),
@@ -96,5 +104,24 @@ fn in_range_and_default_limits_pass_the_parser() {
             let stderr = String::from_utf8(output.stderr).unwrap();
             assert!(!stderr.contains("--limit"), "{args:?}: {stderr}");
         }
+    }
+}
+
+#[test]
+fn oversized_discovery_cursors_are_rejected_before_opening_a_profile() {
+    let profile = missing_profile();
+    for args in [
+        vec!["remote-sessions"],
+        vec!["workspace", "workspaces", "--profile", &profile],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_client"))
+            .env("CCP_CLIENT_HOME", &profile)
+            .args(args)
+            .arg("--after")
+            .arg("é".repeat(513))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("1024 bytes"));
     }
 }

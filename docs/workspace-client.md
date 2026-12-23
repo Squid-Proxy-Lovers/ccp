@@ -312,15 +312,18 @@ Workspace profile format 5 uses `workspace-profile.sqlite3` with a separate
 application ID, DELETE journaling and FULL synchronization. Every invocation
 validates and loads the profile under an exclusive SQLite lease. Trust,
 enrollment, join, renewal, recovery, selection, entry and status writes, their
-resume, resolve and forget commands, and content creation keep that lease across
-their network calls and commits. Another invocation on the same profile waits
-for the lease and fails busy only after 30s. Set `CCP_WORKSPACE_LEASE_WAIT_MS`
-(whole milliseconds, 0 to 600000) to change that wait; a malformed value fails
-closed. Waiters are not served in strict arrival order. This serializes profile
-changes without stale PID lock files.
+resume, resolve and forget commands, content creation and mail changes
+(including heartbeats and acknowledgments) keep that lease across their
+network calls and commits. Another invocation on the same profile waits
+up to 30 seconds by default. Set `CCP_WORKSPACE_LEASE_WAIT_MS` to a whole
+number of milliseconds from 0 to 600000 to change that wait. A malformed
+value fails closed. Contending clients close their SQLite connections and
+retry after randomized delays of 2 to 31 milliseconds, capped by the
+remaining wait. Waiters are not served in strict arrival order.
 
-Read-only commands release the lease after loading, before any request:
-`workspaces`, `guidance`, the content reads (`shelves`, `books`, `shelf`, `book`,
+Read-only commands normally release the lease after loading, before any request.
+These include `workspaces`, `remote-sessions`, `guidance`, the mail reads
+(`poll`, `presence`, `list`, `board`, `thread`), the content reads (`shelves`, `books`, `shelf`, `book`,
 `entry`, `entries`, `history`, `native-history`, `shelf-state`,
 `archived-shelves`) and `status get` and `status list`. Reads that share one
 profile, for example several agents behind one MCP bridge, then overlap their

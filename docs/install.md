@@ -35,8 +35,10 @@ or a custom profile, pass `--profile /path/to/profile`. It uses the same
 `--limit` and `--after` pagination as `workspace workspaces`. Archived
 HTTP subscription keys cannot grant workspace access.
 
-The hosted script checks the CLI against the SHA-256 embedded in the script,
-tests that it runs, and backs up a different existing binary before replacing
+The hosted script checks the installed executable against the embedded
+SHA-256 and skips the binary download when it matches. For upgrades, it
+verifies the download, checks for workspace support in the client help and
+backs up the existing binary before replacing
 `~/.local/bin/ccp-client`. It leaves profiles, MCP configuration and the
 server untouched. It trusts the HTTPS host for both the script and its hashes.
 
