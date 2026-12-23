@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::collections::HashMap;
+use std::{cmp::Ordering, collections::HashMap};
 
 use protocol::{RecentEntry, SessionBrief, ShelfOverview};
 
@@ -44,32 +44,28 @@ impl ServerState {
             })
             .collect();
 
-        let mut sorted_entries: Vec<_> = session.entries.values().collect();
-        sorted_entries.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
-        let recent_entries: Vec<RecentEntry> = sorted_entries
-            .into_iter()
-            .take(10)
-            .map(|entry| RecentEntry {
-                name: entry.name().to_string(),
-                description: entry.description.clone(),
-                shelf_name: entry.path.shelf_name().to_string(),
-                book_name: entry.path.book_name().to_string(),
-                updated_at: entry.updated_at.clone(),
-            })
-            .collect();
+        let recent_entries = first_ten_by(session.entries.values(), |a, b| {
+            b.updated_at.cmp(&a.updated_at)
+        })
+        .into_iter()
+        .map(|entry| RecentEntry {
+            name: entry.name().to_string(),
+            description: entry.description.clone(),
+            shelf_name: entry.path.shelf_name().to_string(),
+            book_name: entry.path.book_name().to_string(),
+            updated_at: entry.updated_at.clone(),
+        })
+        .collect();
 
-        let mut label_counts: HashMap<String, usize> = HashMap::new();
+        let mut label_counts: HashMap<&str, usize> = HashMap::new();
         for entry in session.entries.values() {
             for label in &entry.labels {
-                *label_counts.entry(label.clone()).or_insert(0) += 1;
+                *label_counts.entry(label.as_str()).or_insert(0) += 1;
             }
         }
-        let mut label_pairs: Vec<_> = label_counts.into_iter().collect();
-        label_pairs.sort_by_key(|pair| std::cmp::Reverse(pair.1));
-        let frequent_labels: Vec<String> = label_pairs
+        let frequent_labels = first_ten_by(label_counts, |a, b| b.1.cmp(&a.1))
             .into_iter()
-            .take(10)
-            .map(|(label, _)| label)
+            .map(|(label, _)| label.to_owned())
             .collect();
 
         Ok(SessionBrief {
@@ -82,5 +78,47 @@ impl ServerState {
             recent_entries,
             frequent_labels,
         })
+    }
+}
+
+/// Equivalent to a stable sort followed by take(10). Keep only the selected
+/// rows while holding the session read lock. Equal values stay in input order.
+fn first_ten_by<T>(
+    items: impl IntoIterator<Item = T>,
+    compare: impl Fn(&T, &T) -> Ordering,
+) -> Vec<T> {
+    const LIMIT: usize = 10;
+    let mut best = Vec::with_capacity(LIMIT + 1);
+    for item in items {
+        if best.len() == LIMIT
+            && best
+                .last()
+                .is_some_and(|last| !compare(&item, last).is_lt())
+        {
+            continue;
+        }
+        let position = best.partition_point(|prior| !compare(prior, &item).is_gt());
+        best.insert(position, item);
+        best.truncate(LIMIT);
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::first_ten_by;
+
+    #[test]
+    fn bounded_selection_matches_stable_sort_including_ties_at_cutoff() {
+        for len in [0, 1, 9, 10, 11, 100, 5000] {
+            for groups in [1, 3, 11, 97, 10000] {
+                let rows = (0..len).map(|index| ((index * 17) % groups, index));
+                let actual = first_ten_by(rows.clone(), |a, b| b.0.cmp(&a.0));
+                let mut reference: Vec<_> = rows.collect();
+                reference.sort_by_key(|row| std::cmp::Reverse(row.0));
+                reference.truncate(10);
+                assert_eq!(actual, reference);
+            }
+        }
     }
 }

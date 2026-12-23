@@ -25,6 +25,9 @@ a browser who gets access.
 
 ## Get Started
 
+[Getting started guides](getting-started/README.md) walk you through joining a workspace,
+setting up a server and connecting your tools.
+
 Paste this into your coding agent (Claude, Codex, OpenCode, Cursor, etc.):
 
 ```text
@@ -167,11 +170,13 @@ Manage these in the
 
 ## Documentation
 
-The [documentation index](docs/README.md) lists every guide.
+Find technical references in the [documentation index](docs/README.md).
 
 - [Workspace client](docs/workspace-client.md) and [workspace selection](docs/workspace-selection.md)
 - [Owner administration](docs/workspace-owner-administration.md) and [local key recovery](docs/local-workspace-administration.md)
 - [Native server](docs/server.md), [native client](docs/client.md) and [droplet exchange](docs/droplet-format.md)
+- [Administration skills](skills/INSTALL.md) for local setup, access, guidance and shelf management
+- [Workspace templates](templates/README.md) for experiments, reviews and research handoffs
 - [Collaboration examples](docs/use-cases.md)
 - [Development guide](docs/development.md) and [tests](tests/README.md)
 

@@ -28,7 +28,12 @@ from .workspace_guidance import check
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_values import object_result
 
-_LOCAL = {"workspace_profiles", "workspace_selection_open", "workspace_guidance"}
+_LOCAL = {
+    "workspace_profiles",
+    "workspace_selection_open",
+    "workspace_guidance",
+    "workspace_templates",
+}
 _WARNING = (
     "Current CCP guidance is unavailable or incomplete; previously returned guidance may be stale. "
     "The primary operation result is unchanged. Use workspace_guidance to refresh explicitly; "
@@ -57,6 +62,8 @@ class WorkspaceDeliveryMiddleware(Middleware):
         if name in _LOCAL or getattr(result, "is_error", False):
             return result
         arguments = context.message.arguments or {}
+        if name == "workspace_apply_template" and arguments["request"].get("dry_run") is True:
+            return result
         target = DeliveryTarget(str(arguments.get("profile", "")), None, [])
         try:
             profile = arguments.get("via_profile") if name == "workspace_entry_resolve" else None

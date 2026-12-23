@@ -20,6 +20,7 @@ from workspace_mcp_fixture import WorkspaceFixture
 from workspace_mcp_guidance import check_guidance
 from workspace_mcp_reuse import check as check_reuse
 from workspace_mcp_status_smoke import check as check_status
+from workspace_mcp_template_smoke import check_templates
 from workspace_mcp_write_smoke import check as check_writes
 
 
@@ -98,6 +99,7 @@ async def stdio_protocol(fixture):
             "client_id"
         ] == fixture.client_id
         await check_guidance(fixture, client)
+        await check_templates(fixture, client, scratch)
 
         # Keep this stdio session and selection handle through host edits.
         config.write_text('{"format":1,"profiles":{}}')

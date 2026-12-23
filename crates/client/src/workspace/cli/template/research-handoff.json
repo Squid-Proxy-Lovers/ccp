@@ -1,0 +1,65 @@
+{
+  "name": "research-handoff",
+  "version": 1,
+  "description": "Keep questions, evidence and unresolved work usable across sessions.",
+  "variables": [{"name": "topic", "default": "investigation"}],
+  "labels": ["evidence:primary", "evidence:secondary", "confidence:<level>", "state:open", "state:resolved"],
+  "shelves": [
+    {
+      "name": "research: {{topic}}",
+      "description": "Evidence and handoffs for {{topic}}.",
+      "books": [
+        {
+          "name": "questions",
+          "description": "Define the questions and completion criteria.",
+          "seed_entries": [{
+            "name": "Research brief",
+            "text": "Topic: {{topic}}\nDecision to inform:\nKey questions:\nScope and exclusions:\nWhat evidence would settle each question?",
+            "labels": ["state:open"]
+          }]
+        },
+        {
+          "name": "sources",
+          "description": "Keep a traceable record of references.",
+          "seed_entries": [{
+            "name": "Source record",
+            "text": "Give each reference a stable name. Include author, date, location, access date, relevant section, source type and limitations."
+          }]
+        },
+        {
+          "name": "findings",
+          "description": "Connect conclusions to evidence.",
+          "seed_entries": [{
+            "name": "Finding format",
+            "text": "Start with one claim. Link the question, supporting and conflicting sources, confidence level and what would change the conclusion."
+          }]
+        },
+        {
+          "name": "assumptions",
+          "description": "Track premises that still need checking.",
+          "seed_entries": [{
+            "name": "Assumption register",
+            "text": "Record each premise, dependent findings, consequences if wrong and a way to check it."
+          }]
+        },
+        {
+          "name": "open-threads",
+          "description": "Keep unanswered questions and blockers visible.",
+          "seed_entries": [{
+            "name": "Next checks",
+            "text": "List the missing evidence, work already tried, blocker, next action and any agent currently pursuing it."
+          }]
+        },
+        {
+          "name": "handoff",
+          "description": "Provide a starting point for the next session.",
+          "seed_entries": [{
+            "name": "Session summary",
+            "text": "Summarize progress on {{topic}}, cite key findings and sources, list remaining uncertainties and recommend the next check."
+          }]
+        }
+      ]
+    }
+  ],
+  "guidance": "Start with handoff and questions for {{topic}}. Record sources before citing them in findings. Track assumptions separately, label confidence and flag contradictory evidence. Leave open-threads and handoff ready for the next session."
+}

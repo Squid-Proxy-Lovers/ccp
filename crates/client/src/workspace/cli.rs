@@ -11,6 +11,7 @@ use std::{
 };
 
 mod reader;
+mod template;
 
 #[derive(Parser)]
 pub(crate) struct WorkspaceArgs {
@@ -50,6 +51,8 @@ enum Command {
         #[command(flatten)]
         args: super::content::cli::ContentArgs,
     },
+    /// Inspect, preview or apply workspace templates.
+    Template(template::Args),
     Selection {
         #[command(flatten)]
         args: selection::cli::SelectionArgs,
@@ -135,6 +138,7 @@ async fn dispatch(command: Command) -> anyhow::Result<()> {
         }
         Command::Status { args } => super::work_status::cli::run(args).await,
         Command::Content { args } => super::content::cli::run(args).await,
+        Command::Template(args) => template::run(args).await,
         Command::Selection { args } => selection::cli::run(args).await,
         Command::Trust {
             profile,

@@ -6,6 +6,38 @@ server CA and name before sending secrets. See the [workspace HTTPS guide](works
 for startup, request limits and the JSON envelope, and the [documentation index](README.md).
 The desktop [admin panel](workspace-browser-session.md#manage-administrators-and-keys-as-the-owner) exposes owner team/key management. The panel also offers the [ownership-transfer flow](workspace-browser-session.md#transfer-workspace-ownership).
 
+## Workspace administrator permissions
+
+Use an unrestricted owner key in **Clients & access → Team**. Choose **Edit
+permissions** on an administrator or another live workspace key. Review the
+effective actions before saving. For invitation, guidance and shelf workflows,
+see `ccp-client admin --help` and the [administration skills](../skills/INSTALL.md).
+
+On `team/appoint`, optional `permissions` sets the account grant (default
+`null`, **Full administrator**). On `keys/issue`, it sets a key cap (default
+`null`, **Inherit account**). An explicit list allows only actions also granted
+by the account. An empty list keeps baseline reads. Account changes affect all
+its keys without erasing their caps. Even **All listed actions** is a cap.
+Only an uncapped owner key can manage the team, keys, ownership or workspace
+lifecycle. A transfer recipient needs at least one live uncapped workspace key.
+
+| Group | Actions available in an active workspace | Still available while archived |
+| --- | --- | --- |
+| Content | `create_shelf`, `create_book`, `create_entry`, `append_entry`, `revise_entry` | None |
+| Archives & retention | `archive_entry`, `restore_entry`, `archive_shelf`, `restore_shelf`, `purge_entry`, `manage_retention` | `purge_entry` |
+| Workspace | `publish_guidance`, `clear_status` | None |
+| Client access | `invite_read`, `invite_write`, `readmit_client`, `open_enrollment`, `close_enrollment`, `revoke_invitation`, `revoke_grant`, `recover_client`, `revoke_recovery` | `close_enrollment`, `revoke_invitation`, `revoke_grant`, `recover_client`, `revoke_recovery` |
+
+Archiving pauses other listed actions without changing stored permissions.
+Disabled accounts have no access through their keys, even if a preview shows
+what would apply once enabled.
+
+To edit a grant over HTTPS, read the stored `permissions` from `team/list` or
+`keys/list`. POST to `/api/v1/admin/team/permissions` with `principal_id` or
+`/api/v1/admin/keys/permissions` with `key_id`. Include `workspace_id`,
+`expected_permissions` (the stored value) and `permissions` (a unique list of
+action names or explicit `null` to reset). On conflict, reread before editing.
+
 ## Appoint and deliver a key
 
 POST `/api/v1/admin/team/appoint` with `workspace_id`, `principal` and optional

@@ -5,6 +5,8 @@
 #[cfg(test)]
 #[path = "workspace"]
 mod tests {
+    #[cfg(unix)]
+    mod admin;
     mod content;
     mod links;
     mod preflight;

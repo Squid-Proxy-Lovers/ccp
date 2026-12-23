@@ -59,6 +59,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Administer an explicit, pinned HTTPS instance with an admin key.
+    Admin(crate::workspace::admin::Admin),
     Workspace(crate::workspace::cli::WorkspaceArgs),
     /// Install the latest CCP client release.
     Update(UpdateArgs),
@@ -275,6 +277,7 @@ struct GetEntryAtArgs {
 
 pub(crate) async fn run() -> anyhow::Result<()> {
     match parse_cli().command {
+        Command::Admin(args) => crate::workspace::admin::run(args).await,
         Command::Workspace(args) => crate::workspace::cli::run(args).await,
         Command::Update(args) => {
             ccp_update::run_cli(ccp_update::Component::Client, args.check).await
@@ -681,17 +684,21 @@ pub(crate) fn check_cert_timeout(enrollment: &StoredEnrollment) {
     }
 }
 
-fn print_json(body: &str) -> anyhow::Result<()> {
-    let value: serde_json::Value =
-        serde_json::from_str(body).context("server did not return valid JSON")?;
-    println!("{}", serde_json::to_string_pretty(&value)?);
+fn print_json(value: &serde_json::Value) -> anyhow::Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
 }
 
 fn parse_cli() -> Cli {
     let args: Vec<_> = std::env::args_os().collect();
-    let workspace = args.get(1).is_some_and(|arg| arg == "workspace");
-    let input_formats = if workspace { "" } else { CLIENT_INPUT_FORMATS };
+    let scoped_help = args
+        .get(1)
+        .is_some_and(|arg| arg == "workspace" || arg == "admin");
+    let input_formats = if scoped_help {
+        ""
+    } else {
+        CLIENT_INPUT_FORMATS
+    };
     let native = args.get(1).is_some_and(|arg| arg == "enroll")
         && args.iter().skip(2).any(|arg| {
             let arg = arg.to_string_lossy();
@@ -726,11 +733,17 @@ fn print_error(error: clap::Error, input_formats: &str) -> ! {
         clippy::let_underscore_must_use,
         reason = "printing help is best effort when the terminal has closed"
     )]
-    let _ = if use_stderr
+    let _ = if use_stderr && std::env::args_os().nth(1).is_some_and(|arg| arg == "admin") {
+        writeln!(
+            io::stderr(),
+            r#"{{"error":"invalid_arguments","help":"ccp admin --help"}}"#
+        )
+    } else if use_stderr
         && std::env::args_os().skip(1).any(|arg| {
             let value = arg.to_string_lossy();
             value.contains("ccp_join_") || value.contains("://") && value.contains('#')
-        }) {
+        })
+    {
         writeln!(
             io::stderr(),
             "Invalid enrollment command arguments. Use ccp-client enroll --help; secret links are not echoed."
