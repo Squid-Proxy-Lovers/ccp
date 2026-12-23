@@ -4,7 +4,7 @@
 import json
 import socket
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import connector
 
@@ -144,6 +144,60 @@ class Tests(unittest.TestCase):
             )
             self.assertEqual(https.call_count, count + 1)
         response.read.assert_not_called()
+
+
+class NativeTests(unittest.TestCase):
+    @patch("builtins.print")
+    def test_provider_can_only_suggest_a_skill_and_never_gets_the_receipt(self, terminal):
+        for provider in connector.NATIVE:
+            agent, reader = Mock(), Mock()
+            agent.plan.return_value = "guidance"
+            reader.run.return_value = "Workspace guidance revision 4."
+            session = connector.Native(provider, agent, reader)
+            request = {"skill": "guidance", "instance_id": "instance", "workspace_id": "workspace"}
+            self.assertEqual(send(session, "skill", **request), (False, {"status": "unavailable"}))
+            self.assertEqual(send(session, "connect"), (True, {"status": "connected"}))
+            self.assertEqual(
+                send(session, "plan", ["guidance"]),
+                (True, {"status": "planned", "plan": "guidance"}),
+            )
+            agent.verify.assert_called_once_with()
+            agent.plan.assert_called_once_with(["guidance"])
+            reader.run.assert_not_called()
+            self.assertEqual(send(session, "skill", **request), (True, {"status": "ran"}))
+            reader.run.assert_called_once_with("guidance", "instance", "workspace")
+            terminal.assert_called_with("Workspace guidance revision 4.", flush=True)
+            agent.plan.assert_called_once_with(["guidance"])
+            self.assertEqual(send(session, "disconnect"), (False, {"status": "disconnected"}))
+            self.assertFalse(send(session, "skill", **request)[0])
+            reader.run.assert_called_once()
+
+    def test_explicit_opt_in_and_strict_read_contract(self):
+        agent, reader = Mock(), Mock()
+        session = connector.Native("codex_cli", agent)
+        send(session, "connect")
+        request = {"skill": "grants", "instance_id": "instance", "workspace_id": "workspace"}
+        self.assertEqual(send(session, "skill", **request), (True, {"status": "disabled"}))
+        session.skills = reader
+        reader.shelf_id = None
+        no_shelf = {**request, "skill": "shelves"}
+        self.assertEqual(send(session, "skill", **no_shelf), (True, {"status": "disabled"}))
+        self.assertTrue(session.connected)
+        for extra in (
+            {"provider": "codex"},
+            {"skill": "delete"},
+            {"target": "other"},
+            {"topics": ["guidance"]},
+            {"argv": ["--confirm"]},
+        ):
+            self.assertEqual(
+                send(session, "skill", **{**request, **extra}), (False, {"status": "unavailable"})
+            )
+        reader.run.assert_not_called()
+        reader.run.side_effect = ValueError("private")
+        self.assertEqual(send(session, "skill", **request), (False, {"status": "unavailable"}))
+        reader.run.assert_called_once()
+        agent.plan.assert_not_called()
 
 
 if __name__ == "__main__":

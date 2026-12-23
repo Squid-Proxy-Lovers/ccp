@@ -115,6 +115,24 @@ mod unix {
             plan: &str,
             retire: impl FnOnce(),
         ) -> Result<Value, Error> {
+            self.exchange(
+                input,
+                json!({"operation":"plan","topics":["create","shelves"]}),
+                json!({"provider":"codex","operation":"plan","topics":["create","shelves"]}),
+                json!({"status":"planned","plan":plan}),
+                retire,
+            )
+            .await
+        }
+
+        async fn exchange(
+            &self,
+            input: &mut Input,
+            change: Value,
+            expected: Value,
+            reply: Value,
+            retire: impl FnOnce(),
+        ) -> Result<Value, Error> {
             let code = self.send(input).await.unwrap()["pairing"]
                 .as_str()
                 .unwrap()
@@ -122,28 +140,18 @@ mod unix {
             let path = self.dir.path().join(code);
             let listener = tokio::net::UnixListener::bind(&path).unwrap();
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
-            edit(
-                input,
-                json!({"operation":"plan","topics":["create","shelves"]}),
-            );
+            let original = input.body.clone();
+            edit(input, change);
             let fake = async {
                 let (mut socket, _) = listener.accept().await.unwrap();
                 let mut bytes = vec![];
                 socket.read_to_end(&mut bytes).await.unwrap();
-                // Exact shape excludes browser credentials, question, workspace,
-                // invitation metadata and any content in the instance.
+                // Exact shape excludes browser credentials and instance content.
                 let frame = serde_json::from_slice::<Value>(&bytes).unwrap();
-                assert_eq!(
-                    frame,
-                    json!({"provider":"codex","operation":"plan","topics":["create","shelves"]})
-                );
+                assert_eq!(frame, expected);
                 retire();
                 socket
-                    .write_all(
-                        json!({"status":"planned","plan":plan})
-                            .to_string()
-                            .as_bytes(),
-                    )
+                    .write_all(reply.to_string().as_bytes())
                     .await
                     .unwrap();
             };
@@ -153,7 +161,7 @@ mod unix {
             );
             simulated.unwrap();
             std::fs::remove_file(&path).unwrap();
-            edit(input, json!({"operation":"prepare","topics":[]}));
+            input.body = original;
             result
         }
 
@@ -201,6 +209,8 @@ mod unix {
         for change in [
             json!({"nonce":Uuid::new_v4().to_string()}),
             json!({"provider":"claude"}),
+            json!({"provider":"codex_cli"}),
+            json!({"provider":"claude_code"}),
             json!({"workspace_id":f.setup.workspace_id.to_string()}),
         ] {
             input.body = original.clone();
@@ -260,6 +270,22 @@ mod unix {
         let f = Fixture::new().await;
         let mut workspace = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
         let mut instance = f.input(f.setup.instance_key.id, None);
+        let mut selected = f.input(f.setup.instance_key.id, None);
+        edit(
+            &mut selected,
+            json!({"workspace_id":f.setup.workspace_id.to_string()}),
+        );
+        for plan in ["grants", "guidance", "shelves"] {
+            let allowed = f.simulate(&mut workspace, plan, || {}).await.unwrap();
+            assert_eq!(allowed["plan"], plan);
+            let scoped = f.simulate(&mut instance, plan, || {}).await.unwrap();
+            assert_eq!(
+                scoped["plan"],
+                if plan == "guidance" { plan } else { "unknown" }
+            );
+            let denied = f.simulate(&mut selected, plan, || {}).await.unwrap();
+            assert_eq!(denied["plan"], "unknown");
+        }
         for (input, plan, expected) in [
             (&mut workspace, "create_workspace", "unknown"),
             (&mut instance, "create_shelf", "unknown"),
@@ -295,6 +321,139 @@ mod unix {
             })
             .await;
         assert!(matches!(result, Err(Error::Unauthorized)));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_skills_require_an_explicit_native_read() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        edit(&mut input, json!({"provider":"codex_cli"}));
+        let original = input.body.clone();
+        for change in [
+            json!({"operation":"skill"}),
+            json!({"operation":"skill","skill":null}),
+            json!({"operation":"skill","skill":{"grants":null}}),
+            json!({"operation":"skill","skill":"create_shelf"}),
+            json!({"operation":"skill","skill":"overview"}),
+            json!({"operation":"skill","skill":"grants","topics":["grants"]}),
+            json!({"operation":"skill","skill":"grants","instance_id":f.setup.instance_id.to_string()}),
+            json!({"operation":"skill","skill":"grants","args":[]}),
+            json!({"operation":"skill","skill":"grants","provider":"codex"}),
+            json!({"operation":"skill","skill":"grants","provider":"claude"}),
+            json!({"skill":null}),
+            json!({"operation":"connect","skill":"shelves"}),
+            json!({"operation":"plan","topics":["guidance"],"skill":null}),
+            json!({"operation":"disconnect","skill":"invitations"}),
+        ] {
+            input.body = original.clone();
+            edit(&mut input, change);
+            assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+        }
+        for (key, workspace, skill) in [
+            (
+                f.setup.owner_key.id,
+                Some(f.setup.workspace_id),
+                "workspaces",
+            ),
+            (f.setup.owner_key.id, None, "shelves"),
+            (f.setup.instance_key.id, None, "grants"),
+            (f.setup.instance_key.id, None, "shelves"),
+            (f.setup.instance_key.id, None, "invitations"),
+            (
+                f.setup.instance_key.id,
+                Some(f.setup.workspace_id),
+                "guidance",
+            ),
+            (
+                f.setup.instance_key.id,
+                Some(f.setup.workspace_id),
+                "workspaces",
+            ),
+        ] {
+            let mut request = f.input(key, workspace);
+            edit(
+                &mut request,
+                json!({"provider":"claude_code","operation":"skill","skill":skill}),
+            );
+            assert!(matches!(f.send(&request).await, Err(Error::Forbidden)));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn archived_workspace_cannot_dispatch_a_cli_read() {
+        let f = Fixture::new().await;
+        let owner = f.setup.owner_key.id;
+        let id = f.setup.workspace_id;
+        let mut input = f.input(owner, Some(id));
+        let mut db = rusqlite::Connection::open(&f.state.database).unwrap();
+        AccessStore::new(&mut db)
+            .unwrap()
+            .set_archived(Actor::AdminKey(owner), id, true, now())
+            .unwrap();
+        edit(
+            &mut input,
+            json!({"provider":"codex_cli","operation":"skill","skill":"grants"}),
+        );
+        assert!(matches!(f.send(&input).await, Err(Error::Forbidden)));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_native_frames_are_scoped_and_replies_are_status_only() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        let id = f.setup.workspace_id.to_string();
+        edit(
+            &mut input,
+            json!({"provider":"codex_cli","workspace_id":id.to_uppercase()}),
+        );
+        let pairing = f.send(&input).await.unwrap();
+        let change = json!({"operation":"skill","skill":"grants"});
+        let frame = json!({
+            "operation":"skill","topics":[],"provider":"codex_cli","skill":"grants",
+            "instance_id":f.setup.instance_id.to_string(),"workspace_id":id,
+        });
+        for status in ["disabled", "ran", "unavailable"] {
+            let reply = json!({"status":status});
+            let result = f
+                .exchange(
+                    &mut input,
+                    change.clone(),
+                    frame.clone(),
+                    reply.clone(),
+                    || {},
+                )
+                .await;
+            assert_eq!(result.unwrap(), reply);
+            assert_eq!(f.send(&input).await.unwrap(), pairing);
+        }
+        for reply in [
+            json!({"status":"ran","stdout":"private"}),
+            json!({"status":"disabled","reason":"private"}),
+            json!({"status":"denied"}),
+            json!({"status":"planned","plan":"grants"}),
+        ] {
+            let result = f
+                .exchange(&mut input, change.clone(), frame.clone(), reply, || {})
+                .await;
+            assert!(matches!(result, Err(Error::Unavailable)));
+        }
+        let mut instance = f.input(f.setup.instance_key.id, None);
+        edit(&mut instance, json!({"provider":"claude_code"}));
+        for skill in ["guidance", "workspaces"] {
+            let result = f
+                .exchange(
+                    &mut instance,
+                    json!({"operation":"skill","skill":skill}),
+                    json!({
+                        "operation":"skill","topics":[],"provider":"claude_code","skill":skill,
+                        "instance_id":f.setup.instance_id.to_string(),"workspace_id":null,
+                    }),
+                    json!({"status":"ran"}),
+                    || {},
+                )
+                .await;
+            assert_eq!(result.unwrap(), json!({"status":"ran"}));
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -341,6 +500,28 @@ mod unix {
                         .unwrap()
                 );
             })
+            .await;
+        assert!(matches!(result, Err(Error::Forbidden)));
+        edit(&mut input, json!({"provider":"claude_code"}));
+        let result = f
+            .exchange(
+                &mut input,
+                json!({"operation":"skill","skill":"shelves"}),
+                json!({
+                    "operation":"skill","topics":[],"provider":"claude_code","skill":"shelves",
+                    "instance_id":f.setup.instance_id.to_string(),"workspace_id":id.to_string(),
+                }),
+                json!({"status":"ran"}),
+                || {
+                    let target = PermissionTarget::Admin(key.principal_id);
+                    let limits = Some(serde_json::from_str("[]").unwrap());
+                    assert!(
+                        store
+                            .change_permissions(owner, id, target, None, limits, now())
+                            .unwrap()
+                    );
+                },
+            )
             .await;
         assert!(matches!(result, Err(Error::Forbidden)));
     }

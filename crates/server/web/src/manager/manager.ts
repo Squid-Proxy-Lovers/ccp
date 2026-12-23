@@ -7,13 +7,20 @@ import type {Invitation} from '../views/access/actions';
 import type {Overview} from '../views/overview/types';
 import {creationConfirmedText} from '../views/context/creationConfirm.js';
 
-export type Provider = 'claude' | 'codex';
+export const providers = {claude: 'Claude', codex: 'OpenAI', claude_code: 'Claude Code', codex_cli: 'Codex CLI'};
+export type Provider = keyof typeof providers;
 export type Change = 'create_workspace' | 'create_shelf';
 export type Read = 'overview' | 'invitations' | 'workspaces';
-export type Plan = Read | Change | 'unknown';
+export const skills = ['grants', 'guidance', 'invitations', 'shelves', 'workspaces'] as const;
+export type Skill = typeof skills[number];
+export type Plan = Read | Change | Skill | 'unknown';
 export type Link = {provider: Provider; nonce: string};
 export type Summary = {title: string; details: string; items?: string[]; next?: string | null};
 export const endpoint = '/api/v1/admin/manager';
+
+export function native(provider: Provider) {
+  return provider === 'claude_code' || provider === 'codex_cli';
+}
 
 // There is no free-text field on the provider wire. Only these topic names, in
 // canonical order, can leave the tab. Never split links, IDs or keys into words.
@@ -21,6 +28,7 @@ const vocabulary = {
   access: 'access permissions permission', active: 'active', archived: 'archived',
   books: 'book books', clients: 'client clients', create: 'add create make new start',
   design: 'design', entries: 'entries entry', expiring: 'expire expires expiration expiring',
+  grants: 'grant grants', guidance: 'guidance',
   instance: 'instance server', invitations: 'invitation invitations invite invites links',
   list: 'list which show', open: 'open unused', overview: 'summary overview status how many',
   pending: 'pending outstanding', reviews: 'reviews review', setup: 'setup configure organize',
@@ -43,7 +51,7 @@ export function activeWorkspace(app: App) {
 export function managerScope(app: App) {
   const who = app.session?.identity;
   return JSON.stringify([app.sessionEpoch, activeWorkspace(app)?.id, activeWorkspace(app)?.archived,
-    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager_chat]);
+    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager, app.session?.manager_chat]);
 }
 
 // A navigation retires pending operations even when the conversation stays in scope.
@@ -62,7 +70,7 @@ export interface ChatPreferences {
 export function modelInfo(localName: string | undefined, local: boolean, provider: string) {
   const name = localName?.trim();
   if (provider) {
-    const model = provider === 'Claude' ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
+    const model = provider === providers.claude || provider === providers.claude_code ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
     return {label: model, description: `${provider} uses ${model} at medium effort to route tasks. Only the previewed topics are shared.`};
   }
   if (!local) return {label: 'Shortcuts only', description: 'CCP is using its built-in shortcuts. No AI model is active.'};
@@ -92,13 +100,19 @@ export function permitted(app: App): Plan[] {
   if (!session || !['local', 'connector'].includes(session.manager ?? '') || app.locked || app.activating) return [];
   if (app.instanceScope) {
     if (workspace) return ['overview'];
-    return app.view === 'workspaces' ? ['workspaces', 'create_workspace'] : ['workspaces'];
+    return app.view === 'workspaces' ? ['workspaces', 'guidance', 'create_workspace'] : ['workspaces', 'guidance'];
   }
   if (!workspace || session.identity.scope.workspace_id !== workspace.id) return [];
-  const plans: Plan[] = ['overview', 'invitations'];
+  const plans: Plan[] = ['overview', 'invitations', 'grants', 'guidance', 'shelves'];
   if (!workspace.archived && Array.isArray(session.identity.permissions)
     && hasPermission(session, workspace, 'create_shelf')) plans.push('create_shelf');
   return plans;
+}
+
+export function availableSkills(app: App, link: Link | null): Skill[] {
+  if (app.session?.manager !== 'connector' || !link || !native(link.provider) || activeWorkspace(app)?.archived) return [];
+  const allowed = permitted(app);
+  return skills.filter(skill => allowed.includes(skill));
 }
 
 export function localPlan(words: string[], allowed: Plan[]): Plan {
@@ -165,6 +179,21 @@ export function visit(app: App) {
     throw new Error('Unavailable.');
   }
 
+  // A separate action, never a consequence of classification. No arguments,
+  // topics or output can pass through the skill selector.
+  async function skill(link: Link, name: Skill) {
+    if (!availableSkills(app, link).includes(name)) throw new Error('Out of scope.');
+    const result = await read<{status?: string}>(endpoint, {
+      provider: link.provider, nonce: link.nonce, workspace_id: activeWorkspace(app)?.id ?? null,
+      operation: 'skill', topics: [], skill: name,
+    });
+    if (result?.status === 'denied') throw new Denied();
+    if ((result?.status === 'ran' || result?.status === 'disabled') && Object.keys(result).length === 1) {
+      return result.status;
+    }
+    throw new Error('Unavailable.');
+  }
+
   async function chat(question: string, history: ChatTurn[], preferences?: ChatPreferences) {
     if (!app.session?.manager_chat || !permitted(app).length || !chatSafe(question)) {
       throw new Error('Local chat unavailable.');
@@ -185,7 +214,7 @@ export function visit(app: App) {
   }
 
   async function summary(plan: Read, after: string | null = null): Promise<Summary> {
-    if (!permitted(app).includes(plan)) throw new Error('Out of scope.');
+    if (!['overview', 'invitations', 'workspaces'].includes(plan) || !permitted(app).includes(plan)) throw new Error('Out of scope.');
     if (plan === 'workspaces') {
       const page = await read<{workspaces: Workspace[]; next_cursor: string | null}>('/api/v1/admin/workspaces?limit=100');
       const archived = page.workspaces.filter(item => item.archived).length;
@@ -216,7 +245,7 @@ export function visit(app: App) {
       items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`, `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days`]};
   }
 
-  return {current, cancel: () => { live = false; }, summary, provider, chat};
+  return {current, cancel: () => { live = false; }, summary, provider, skill, chat};
 }
 
 export class Denied extends Error {}

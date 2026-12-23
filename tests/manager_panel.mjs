@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {asksAboutModel, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
+import {asksAboutModel, availableSkills, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
 
 const id = 'ab0918c2-9ac5-4e8a-9e9c-c984332faf01';
 const instance = 'd4c9e895-bbed-42dd-a3d5-68173f62aaac';
@@ -42,6 +42,69 @@ test('manager shows exactly the same closed vocabulary it sends, scoped and with
   };
   assert.equal(await visit(app).provider(link, 'plan', question), 'invitations');
   assert.equal(localPlan(wanted, permitted(app)), 'invitations');
+});
+
+test('new plans are scoped independently of access to host skills', async () => {
+  const question = 'Guidance grants entry shelves instance grant https://host/private ccp_admin_key';
+  const topics = ['entries', 'grants', 'guidance', 'instance', 'shelves'];
+  assert.deepEqual(preview(question), topics);
+  const workspace = panel(), global = panel(null), selected = panel(null);
+  selected.workspace = workspace.workspace;
+  selected.view = 'overview';
+  const native = {...link, provider:'claude_code'};
+  for (const [app, allowed] of [
+    [workspace, ['grants', 'guidance', 'invitations', 'shelves']],
+    [global, ['guidance', 'workspaces']], [selected, []],
+  ]) {
+    assert.deepEqual(availableSkills(app, native), allowed);
+    for (const plan of ['grants', 'guidance', 'invitations', 'shelves', 'workspaces']) {
+      app.read = async (path, body) => {
+        assert.equal(path, '/api/v1/admin/manager');
+        assert.deepEqual(body, {...link, workspace_id:app.workspace?.id ?? null, operation:'plan', topics});
+        return {status:'planned', plan};
+      };
+      assert.equal(await visit(app).provider(link, 'plan', question), allowed.includes(plan) ? plan : 'unknown');
+      if (!allowed.includes(plan)) await assert.rejects(visit(app).skill(native, plan), /scope/);
+    }
+  }
+  assert.deepEqual(permitted(selected), ['overview']);
+  await assert.rejects(visit(workspace).summary('guidance'), /scope/);
+});
+
+test('native skills send only the fixed selector and accept only a status', async () => {
+  for (const [app, provider, skill] of [[panel(), 'claude_code', 'grants'], [panel(null), 'codex_cli', 'workspaces']]) {
+    const native = {...link, provider};
+    for (const result of [{status:'ran'}, {status:'disabled'}, {status:'unavailable'}, {status:'denied'},
+      {status:'ran', output:'private'}, {status:'planned', plan:'create_shelf'}]) {
+      app.read = async (path, body) => {
+        assert.equal(path, '/api/v1/admin/manager');
+        assert.deepEqual(body, {...native, operation:'skill', topics:[], workspace_id:app.workspace?.id ?? null, skill});
+        return result;
+      };
+      const attempt = visit(app).skill(native, skill);
+      if (result.status === 'denied') await assert.rejects(attempt, Denied);
+      else if (result.status === 'disabled' || (result.status === 'ran' && !result.output)) assert.equal(await attempt, result.status);
+      else await assert.rejects(attempt, /Unavailable/);
+    }
+  }
+});
+
+test('skills require the current native connector and a permitted read-only selector', async () => {
+  const native = {...link, provider:'codex_cli'};
+  const app = panel(['create_shelf']);
+  for (const invalid of [null, link, {...link, provider:'claude'}, {...link, provider:'other'}]) {
+    assert.deepEqual(availableSkills(app, invalid), []);
+    await assert.rejects(visit(app).skill(invalid, 'shelves'), /scope/);
+  }
+  for (const skill of ['overview', 'create_shelf', 'shelves --help', {name:'guidance'}]) {
+    await assert.rejects(visit(app).skill(native, skill), /scope/);
+  }
+  app.workspace.archived = true;
+  assert.deepEqual(availableSkills(app, native), []);
+  assert.ok(permitted(app).includes('guidance'));
+  app.workspace.archived = false;
+  app.session.manager = 'local';
+  await assert.rejects(visit(app).skill(native, 'guidance'), /scope/);
 });
 
 test('manager filters invitation inventory and only projects verified summary fields', async () => {
@@ -101,10 +164,12 @@ test('manager rejects late results after cancellation, permission changes, navig
     const {promise, resolve} = Promise.withResolvers();
     app.read = () => promise;
     const late = task.provider(link, 'plan', 'new shelf');
+    const lateSkill = task.skill({...link, provider:'codex_cli'}, 'guidance');
     const proposal = propose(app, 'create_shelf', 'Design');
     retire(app, task, proposal);
     resolve({status: 'planned', plan: 'create_shelf'});
     await assert.rejects(late);
+    await assert.rejects(lateSkill, /retired/);
     assert.equal(await proposal.confirm(), 'retired');
   }
 });
@@ -241,10 +306,11 @@ test('Manager identifies the actual chat mode without asking the model or guessi
   assert.match(modelInfo(undefined, true, '').label, /name unavailable/);
   assert.match(modelInfo(undefined, true, '').description, /hasn’t set a model name/);
   assert.match(modelInfo('Acme v1', false, '').description, /No AI model/);
-  for (const provider of ['OpenAI', 'ChatGPT']) {
+  for (const provider of ['OpenAI', 'ChatGPT', 'Codex CLI']) {
     assert.match(modelInfo('Acme v1', true, provider).description, /GPT-6\.3 Astra at medium effort/);
   }
   assert.match(modelInfo(undefined, false, 'Claude').description, /Claude Sonnet 5\.6 at medium effort/);
+  assert.match(modelInfo(undefined, false, 'Claude Code').description, /Claude Sonnet 5\.6 at medium effort/);
 });
 
 test('local chat context opt-out omits earlier turns and selects a bounded response style', async () => {

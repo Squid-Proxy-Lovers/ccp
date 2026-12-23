@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Browser-only topic classification and optional local, read-only chat.
-//! Only the classifier can contact paired providers, using the fixed vocabulary.
+//! Browser-only topic classification, explicit native reads and local chat.
+//! Only a native read can send scope IDs to the paired terminal.
 use super::*;
 use crate::foundation::{AdminKeyIdentity, AdminKeyScope};
 use serde::{Deserialize, Serialize};
@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 mod chat;
+mod skill;
 pub(super) use chat::handle as chat;
+use skill::Skill;
 
 pub(super) const PATH: &str = "/api/v1/admin/manager";
 pub(super) const CHAT_PATH: &str = "/api/v1/admin/manager/chat";
@@ -67,7 +69,9 @@ impl Manager {
 #[serde(rename_all = "snake_case")]
 enum Provider {
     Claude,
+    ClaudeCode,
     Codex,
+    CodexCli,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -76,20 +80,33 @@ enum Operation {
     Prepare,
     Connect,
     Plan,
+    Skill,
     Disconnect,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    #[serde(deserialize_with = "word")]
     provider: Provider,
+    #[serde(deserialize_with = "word")]
     operation: Operation,
     workspace_id: Option<String>,
     nonce: String,
     topics: Vec<String>,
+    #[serde(default, deserialize_with = "skill::present")]
+    skill: Option<Skill>,
 }
 
-// This is the entire vocabulary on the wire. Canonical order and uniqueness
+// Require string names, excluding Serde's alternate object form for unit variants.
+fn word<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    de: D,
+) -> Result<T, D::Error> {
+    use serde::de::IntoDeserializer;
+    T::deserialize(String::deserialize(de)?.into_deserializer())
+}
+
+// This is the entire classifier vocabulary. Canonical order and uniqueness
 // prevent a question, identifier or pasted capability becoming a free-text channel.
 const TOPICS: &[&str] = &[
     "access",
@@ -101,6 +118,8 @@ const TOPICS: &[&str] = &[
     "design",
     "entries",
     "expiring",
+    "grants",
+    "guidance",
     "instance",
     "invitations",
     "list",
@@ -116,6 +135,9 @@ const TOPICS: &[&str] = &[
 impl Request {
     fn validate(&self) -> Result<(), Error> {
         if dispatch::id(&self.nonce)?.to_string() != self.nonce
+            || self.skill.is_some() != (self.operation == Operation::Skill)
+            || (self.skill.is_some()
+                && !matches!(self.provider, Provider::ClaudeCode | Provider::CodexCli))
             || self.topics.is_empty() == (self.operation == Operation::Plan)
             || self.topics.len() > TOPICS.len()
             || !self.topics.iter().is_sorted_by(|a, b| a < b)
@@ -135,6 +157,9 @@ impl Request {
 enum Plan {
     Overview,
     Invitations,
+    Grants,
+    Guidance,
+    Shelves,
     Workspaces,
     CreateShelf,
     CreateWorkspace,
@@ -148,22 +173,27 @@ enum Outcome {
     Disconnected {},
     Denied {},
     Unavailable {},
+    Ran {},
+    Disabled {},
     Planned { plan: Plan },
 }
 
 struct Binding {
     code: String,
     identity: AdminKeyIdentity,
-    selected: bool,
+    selected: Option<Uuid>,
 }
 
 impl Binding {
     fn permits(&self, plan: &Plan) -> bool {
-        let workspace = matches!(self.identity.scope, AdminKeyScope::Workspace(_));
+        let workspace =
+            matches!(self.identity.scope, AdminKeyScope::Workspace(_)) && self.selected.is_some();
+        let instance = self.identity.scope == AdminKeyScope::Instance && self.selected.is_none();
         match plan {
             Plan::Unknown => true,
-            Plan::Overview => self.selected,
-            Plan::Invitations => workspace,
+            Plan::Overview => self.selected.is_some(),
+            Plan::Invitations | Plan::Grants | Plan::Shelves => workspace,
+            Plan::Guidance => workspace || instance,
             Plan::CreateShelf => {
                 workspace
                     && self
@@ -172,7 +202,7 @@ impl Binding {
                         .as_ref()
                         .is_some_and(|p| p.includes("create_shelf"))
             }
-            Plan::Workspaces | Plan::CreateWorkspace => !workspace && !self.selected,
+            Plan::Workspaces | Plan::CreateWorkspace => instance,
         }
     }
 }
@@ -231,7 +261,7 @@ fn bind(
     } = authority(state, store, input, request.workspace_id.as_deref(), now)?;
     let workspace = matches!(identity.scope, AdminKeyScope::Workspace(_));
     // A socket name is useful only to this browser session and this tab's
-    // fresh pairing nonce. The connector never gets a CCP credential or ID.
+    // fresh pairing nonce. The connector never gets a CCP credential.
     let context = serde_json::to_vec(&(
         "ccp-manager-v1",
         csrf,
@@ -251,11 +281,17 @@ fn bind(
         .take(16)
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    Ok(Binding {
+    let binding = Binding {
         code,
         identity,
-        selected: selected.is_some(),
-    })
+        selected,
+    };
+    if let Some(skill) = request.skill
+        && (archived || !binding.permits(&skill.plan()))
+    {
+        return Err(Error::Forbidden);
+    }
+    Ok(binding)
 }
 
 pub(super) fn handle(
@@ -270,6 +306,9 @@ pub(super) fn handle(
         .as_ref()
         .ok_or(Error::NotFound)?;
     let directory = manager.directory.as_deref().ok_or(Error::NotFound)?;
+    if !input.body.trim_ascii_start().starts_with(b"{") {
+        return Err(Error::BadRequest);
+    }
     let request: Request = dispatch::decode(&input.body)?;
     request.validate()?;
     let before = bind(state, store, input, &request, now)?;
@@ -280,19 +319,22 @@ pub(super) fn handle(
         .slots
         .try_acquire()
         .map_err(|_busy| Error::Unavailable)?;
-    let outcome = exchange(directory, &before.code, &request)?;
+    let frame = request.frame(state, &before)?;
+    let outcome = exchange(directory, &before.code, &frame)?;
     let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
     let current = bind(state, store, input, &request, now)?;
     if current.code != before.code {
         return Err(Error::Forbidden);
     }
     match (&request.operation, outcome) {
+        (Operation::Skill, Outcome::Denied {}) => Err(Error::Unavailable),
         (Operation::Plan, Outcome::Planned { plan }) if !current.permits(&plan) => {
             response::success(Outcome::Planned {
                 plan: Plan::Unknown,
             })
         }
         (Operation::Plan, value @ Outcome::Planned { .. })
+        | (Operation::Skill, value @ (Outcome::Ran {} | Outcome::Disabled {}))
         | (Operation::Connect, value @ Outcome::Connected {})
         | (Operation::Disconnect, value @ Outcome::Disconnected {})
         | (_, value @ (Outcome::Denied {} | Outcome::Unavailable {})) => response::success(value),
@@ -301,7 +343,7 @@ pub(super) fn handle(
 }
 
 #[cfg(unix)]
-fn exchange(directory: &Path, code: &str, request: &Request) -> Result<Outcome, Error> {
+fn exchange(directory: &Path, code: &str, bytes: &[u8]) -> Result<Outcome, Error> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let path = directory.join(code);
@@ -319,15 +361,11 @@ fn exchange(directory: &Path, code: &str, request: &Request) -> Result<Outcome, 
     {
         return Err(Error::Unavailable);
     }
-    let bytes = serde_json::to_vec(&serde_json::json!({
-        "provider": request.provider, "operation": request.operation, "topics": request.topics
-    }))
-    .map_err(|_encoding| Error::Unavailable)?;
     // Dispatch runs on the blocking pool. Bound the whole exchange, including
     // connect and a slow/trickling reply. No DB transaction is held here.
     let transfer = async {
         let mut stream = tokio::net::UnixStream::connect(path).await?;
-        stream.write_all(&bytes).await?;
+        stream.write_all(bytes).await?;
         stream.shutdown().await?;
         let mut reply = Vec::new();
         stream.take(257).read_to_end(&mut reply).await?;
@@ -346,7 +384,7 @@ fn exchange(directory: &Path, code: &str, request: &Request) -> Result<Outcome, 
 }
 
 #[cfg(not(unix))]
-fn exchange(_directory: &Path, _code: &str, _request: &Request) -> Result<Outcome, Error> {
+fn exchange(_directory: &Path, _code: &str, _bytes: &[u8]) -> Result<Outcome, Error> {
     Err(Error::NotFound)
 }
 

@@ -8,16 +8,18 @@
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   import Composer from './Composer.svelte';
   import ChangeForm from './Change.svelte';
+  import Providers from './Providers.svelte';
+  import SkillReview from './Skill.svelte';
   import {
-    activeWorkspace, asksAboutModel, canPropose, chatSafe, Denied, localRequest, modelInfo, permitted, preview, visit,
-    type Change, type ChatPreferences, type ChatTurn, type Link, type Provider, type Read, type Summary,
+    activeWorkspace, asksAboutModel, availableSkills, canPropose, chatSafe, Denied, localRequest, modelInfo,
+    native, permitted, preview, providers, visit,
+    type Change, type ChatPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
   } from './manager';
 
   const workspace = $derived(activeWorkspace(app));
   const allowed = $derived(permitted(app));
   const change = $derived(allowed.includes('create_workspace') ? 'create_workspace'
     : allowed.includes('create_shelf') ? 'create_shelf' : null);
-  const names = {claude: 'Claude', codex: 'OpenAI'};
   const docked = new MediaQuery('(min-width: 80rem)');
   const localModel = $derived(app.session?.manager_chat ? modelInfo(app.session.manager_chat_model, true, '').label : null);
   let preferences = $state<ChatPreferences & {shortcutsOnly: boolean; pin: boolean; enterSends: boolean}>({
@@ -42,7 +44,10 @@
   let link = $state.raw<Link | null>(null);
   let pairing = $state('');
   let chatgpt = $state(false);
-  const providerName = $derived(chatgpt ? 'ChatGPT' : link ? names[link.provider] : '');
+  const providerName = $derived(chatgpt ? 'ChatGPT' : link ? providers[link.provider] : '');
+  const skills = $derived(pairing ? [] : availableSkills(app, link));
+  let offered = $state<Skill>();
+  let review = $state.raw<{link: Link; task: ReturnType<typeof visit>; suggested?: Skill} | null>(null);
   const model = $derived(modelInfo(app.session?.manager_chat_model, localChat, providerName));
   let form = $state<Change | null>(null);
   let suggested = $state('');
@@ -61,6 +66,9 @@
     pending?.cancel();
     pending = null;
     loadingIntro = false;
+    offered = undefined;
+    review?.task.cancel();
+    review = null;
   }
 
   function forget() {
@@ -162,8 +170,15 @@
   }
 
   function escape(event: KeyboardEvent) {
-    if (!opened || !docked.current || sending || event.key !== 'Escape' || event.defaultPrevented) return;
-    if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal, [role=menu]:not([hidden])')) return;
+    if (!opened || sending || event.key !== 'Escape' || event.defaultPrevented) return;
+    if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal:not(#manager-panel), [role=menu]:not([hidden])')) return;
+    if (review || options) {
+      event.preventDefault();
+      if (review) cancelReview();
+      else cancelPairing();
+      return;
+    }
+    if (!docked.current) return;
     event.preventDefault();
     dialog.close();
   }
@@ -183,6 +198,17 @@
     lastView = view;
   });
 
+  function chooseProvider() {
+    stop();
+    options = true;
+  }
+
+  function cancelPairing() {
+    stop();
+    forget();
+    void tick().then(() => field?.focus());
+  }
+
   function prepare(provider: Provider, planLogin = false) {
     const next = {provider, nonce: crypto.randomUUID()};
     void run(async task => {
@@ -190,7 +216,7 @@
       if (!task.current()) return;
       link = next;
       chatgpt = planLogin;
-      pairing = planLogin ? `chatgpt-${code}` : code;
+      pairing = planLogin ? `chatgpt-${code}` : native(provider) ? `${provider}-${code}` : code;
       expiry = setTimeout(() => {
         stop();
         forget();
@@ -208,7 +234,32 @@
       pairing = '';
       options = false;
       message = `${providerName} connected. Check the topics before sending.`;
+      void tick().then(() => field?.focus());
     }, true);
+  }
+
+  function reviewSkill(suggested?: Skill) {
+    if (!link || waiting || !skills.length) return;
+    stop();
+    review = {link, task: visit(app), suggested};
+  }
+
+  function cancelReview() {
+    stop();
+    finish('Cancelled.');
+  }
+
+  function confirmSkill(skill: Skill) {
+    const intent = review;
+    if (!intent || !intent.task.current() || intent.link !== link || !skills.includes(skill)) return;
+    review = null;
+    void run(async task => {
+      const status = await task.skill(intent.link, skill);
+      if (!task.current()) return;
+      message = status === 'ran' ? 'CLI skill ran on the host. Only the status was returned.'
+        : 'This read is not configured. Check --skills and the target in your terminal.';
+    }, true);
+    void tick().then(() => field?.focus());
   }
 
   function disconnect() {
@@ -222,8 +273,16 @@
   }
 
   async function show(plan: string, words: string[]) {
+    offered = undefined;
     if (plan === 'overview' || plan === 'workspaces' || plan === 'invitations') {
       read(plan);
+    } else if (plan === 'grants') {
+      add('assistant', 'Open Clients & access and choose Clients to review grants for this workspace.');
+    } else if (plan === 'guidance') {
+      add('assistant', workspace ? 'Open Guidance to review workspace instructions.'
+        : 'Open Global guidance to review instance instructions.');
+    } else if (plan === 'shelves') {
+      add('assistant', 'Open Context and choose Shelves to browse the books on each shelf.');
     } else if (plan === 'create_workspace' || plan === 'create_shelf') {
       if (!canPropose(app, plan)) {
         message = 'Finish pending work and save any one-time secrets first.';
@@ -234,6 +293,7 @@
       await tick();
       dialog.querySelector<HTMLInputElement>('#manager-name')?.focus();
     } else message = 'I can’t do that here. Choose one of the available tasks.';
+    offered = skills.find(skill => skill === plan);
   }
 
   function ask(event: SubmitEvent) {
@@ -336,6 +396,10 @@
       {change === 'create_workspace' ? 'New workspace' : 'New shelf'}
     </button>
   {/if}
+  {#if skills.length}
+    <button type="button" class={chip} disabled={waiting}
+      onclick={() => { close(); reviewSkill(offered); }}>Run CLI skill</button>
+  {/if}
 {/snippet}
 
 <Button bind:ref={launcher} variant="ghost" size="icon-sm" aria-label={opened ? 'Hide Manager' : 'Open Manager'}
@@ -377,6 +441,8 @@
       </details>
       {#if form}
         <ChangeForm kind={form} {suggested} bind:sending {finish} />
+      {:else if review}
+        <SkillReview {skills} suggested={review.suggested} confirm={confirmSkill} cancel={cancelReview} />
       {:else}
         {#if !turns.length && summary}
           <section aria-live="polite" class="grid gap-1.5 rounded-xl bg-muted/60 p-4">
@@ -404,65 +470,45 @@
         {#if summary?.next}
           <Button size="sm" variant="outline" disabled={waiting} onclick={() => read('invitations', summary?.next)}>Next page</Button>
         {/if}
+        {#if offered && !pending}
+          <Button variant="outline" class="max-xl:min-h-11" onclick={() => reviewSkill(offered)}>Review {offered} skill</Button>
+        {/if}
         <div role="status" class="text-[13px] empty:hidden">{message}</div>
         {#if pending}
           <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
             <span>{loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
-            <Button size="sm" variant="ghost" onclick={() => { stop(); if (pairing) forget(); message = 'Cancelled.'; }}>
-              <Square class="size-3" aria-hidden="true" /> Cancel
-            </Button>
+            {#if !options}
+              <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; }}>
+                <Square class="size-3" aria-hidden="true" /> Cancel
+              </Button>
+            {/if}
           </div>
         {/if}
       {/if}
     </div>
 
-    {#if !form}
+    {#if !form && !review}
       <div class={['grid max-h-[75dvh] shrink-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5',
         app.session?.manager !== 'connector' && !pairing && !options && '[@media(min-height:48rem)]:max-h-none [@media(min-height:48rem)]:overflow-visible']}>
-        {#if !pairing}
+        {#if options}
+          <Providers provider={link?.provider} {pairing} {chatgpt} busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
+        {:else}
           <Composer bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
             provider={providerName} {topics} {waiting} empty={!turns.length} connectors={app.session?.manager === 'connector'}
-            {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={() => options = true} />
-        {/if}
-      {#if app.session?.manager === 'connector'}
-        <div class="grid min-w-0 gap-2 text-[13px]">
-          {#if pairing && link}
-            {#if chatgpt}
-              <h3 class="font-semibold">Sign in with ChatGPT</h3>
-              <p>Run the <code>chatgpt</code> connector on your own CCP host. Enter the full pairing code in its private prompt. Open the sign-in link on that machine and wait for Ready.</p>
-            {:else}
-              <h3 class="font-semibold">Connect {providerName} via API key</h3>
-              <p>Run the {link.provider} connector on the CCP host. Enter this pairing code and your provider key in its private prompts.</p>
-            {/if}
-            <code class="break-all select-all rounded-md bg-muted p-2 text-xs">{pairing}</code>
-            <p class="text-xs text-muted-foreground">Use only your own terminal. Connect checks model availability. Credentials stay out of CCP.</p>
-            <div class="flex flex-wrap justify-end gap-2">
-              <Button size="sm" variant="ghost" onclick={() => { stop(); forget(); }}>Cancel</Button>
-              <Button size="sm" disabled={!!pending} onclick={connect}>Connect</Button>
-            </div>
-          {:else if link}
-            <div class="flex items-center justify-between gap-2">
+            {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
+          {#if link}
+            <div class="flex items-center justify-between gap-2 text-[13px]">
               {#if chatgpt}
                 <span>Using ChatGPT plan <a class="ml-2 underline" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a></span>
               {:else}
-                <span>{providerName} API key</span>
+                <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
               {/if}
               <Button size="sm" variant="ghost" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
             </div>
-          {:else}
-            <Button size="sm" variant="ghost" class="-ml-2 justify-self-start text-muted-foreground" aria-expanded={options} onclick={() => (options = !options)}>Connect a provider</Button>
-            {#if options}
-              <p class="text-xs text-muted-foreground">Requires a private connector on the CCP host. Only previewed topics and a fixed task list go to the provider. API keys use API billing.</p>
-              <div class="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" disabled={!!pending} onclick={() => prepare('claude')}>Claude API</Button>
-                <Button size="sm" variant="outline" disabled={!!pending} onclick={() => prepare('codex')}>OpenAI API</Button>
-              </div>
-              <p class="text-xs text-muted-foreground">On eligible local installations, sign in with the account you use for Codex to use your ChatGPT plan or credits.</p>
-              <Button size="sm" variant="outline" disabled={!!pending} onclick={() => prepare('codex', true)}>Continue with ChatGPT</Button>
-            {/if}
+          {:else if app.session?.manager === 'connector'}
+            <Button size="sm" variant="ghost" class="-ml-2 justify-self-start text-muted-foreground" onclick={chooseProvider}>Connect a provider</Button>
           {/if}
-        </div>
-      {/if}
+        {/if}
       </div>
     {/if}
   </div>

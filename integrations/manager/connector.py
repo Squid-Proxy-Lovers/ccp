@@ -30,6 +30,8 @@ TOPICS = {
     "design",
     "entries",
     "expiring",
+    "grants",
+    "guidance",
     "instance",
     "invitations",
     "list",
@@ -41,7 +43,9 @@ TOPICS = {
     "shelves",
     "workspaces",
 }
-PLANS = ["overview", "invitations", "workspaces", "create_shelf", "create_workspace", "unknown"]
+NATIVE = ("claude_code", "codex_cli")
+SKILLS = ("grants", "guidance", "shelves", "invitations", "workspaces")
+PLANS = ["overview", *SKILLS, "create_shelf", "create_workspace", "unknown"]
 SCHEMA = {
     "type": "object",
     "properties": {"plan": {"type": "string", "enum": PLANS}},
@@ -51,7 +55,9 @@ SCHEMA = {
 INSTRUCTIONS = (
     "Classify the unordered topic list for a CCP admin panel. Use invitations for open "
     "invitation questions, workspaces for instance inventory, overview for workspace "
-    "content or access counts. Suggest a create form only with create or setup and an "
+    "content or access counts. Use grants for grant inspection and guidance for board "
+    "questions. Use shelves for shelf inspection without creation. "
+    "Suggest a create form only with create or setup and an "
     "explicit object (shelves or workspaces). Return unknown when unclear."
 )
 
@@ -193,6 +199,9 @@ class Connector:
     def classify(self, topics):
         return api(self.provider, self.key, inference(self.provider, topics))
 
+    def plan(self, topics):
+        return parse_plan(self.provider, self.classify(topics))
+
     def handle(self, frame):
         if (
             not isinstance(frame, dict)
@@ -210,8 +219,7 @@ class Connector:
             self.connected = True
             return {"status": "connected"}
         if operation == "plan" and self.connected:
-            result = self.classify(topics)
-            return {"status": "planned", "plan": parse_plan(self.provider, result)}
+            return {"status": "planned", "plan": self.plan(topics)}
         raise ValueError
 
     def exchange(self, peer):
@@ -234,7 +242,41 @@ class Connector:
             # No raw errors, provider body or key in the return channel.
             outcome = {"status": "unavailable"}
         peer.sendall(json.dumps(outcome).encode())
-        return outcome["status"] in ("connected", "planned")
+        return outcome["status"] in ("connected", "planned", "ran", "disabled")
+
+
+class Native(Connector):
+    """A model may propose an action. Only a separate operator request can run a read."""
+
+    def __init__(self, provider, agent, skills=None):
+        if provider not in NATIVE:
+            raise ValueError
+        super().__init__(provider, agent)
+        self.skills = skills
+
+    def verify(self):
+        self.key.verify()
+
+    def plan(self, topics):
+        return self.key.plan(topics)
+
+    def handle(self, frame):
+        if not isinstance(frame, dict) or frame.get("operation") != "skill":
+            return super().handle(frame)
+        if (
+            not self.connected
+            or frame.get("provider") != self.provider
+            or set(frame)
+            != {"operation", "provider", "topics", "skill", "instance_id", "workspace_id"}
+            or frame["topics"] != []
+            or frame["skill"] not in SKILLS
+        ):
+            raise ValueError
+        if self.skills is None or (frame["skill"] == "shelves" and not self.skills.shelf_id):
+            return {"status": "disabled"}
+        receipt = self.skills.run(frame["skill"], frame["instance_id"], frame["workspace_id"])
+        print(receipt, flush=True)
+        return {"status": "ran"}
 
 
 class ChatGPT(Connector):
@@ -318,11 +360,58 @@ def chatgpt_session(directory, code):
         sys.exit("Check the private profile, ChatGPT account and plan permission before pairing.")
 
 
+def configure_skills():
+    from admin_skills import AdminSkills
+
+    print("Only pair your own Manager tab. Each confirmed read runs under your chosen key.")
+    client = input("Absolute path to ccp-client: ")
+    origin = input("Verified HTTPS origin: ")
+    ca = input("Absolute path to the instance CA: ")
+    key = getpass.getpass("Absolute path to your private admin key file (not the key): ")
+    instance = input("Trusted instance UUID: ")
+    workspace = input("Workspace UUID (leave empty for instance reads only): ") or None
+    shelf = None
+    if workspace:
+        shelf = input("Optional shelf UUID for state checks: ") or None
+    skills = AdminSkills(client, origin, ca, key, instance, workspace, shelf)
+    print(f"Read-only target: {instance} / {workspace or 'instance'}")
+    if shelf:
+        print(f"Configured shelf: {shelf}")
+    if input("Type ENABLE to allow confirmed reads for this pairing: ") != "ENABLE":
+        raise PermissionError
+    return skills
+
+
+def run_native(provider, directory, code, executable, enable_skills):
+    prefix = provider + "-"
+    if not re.fullmatch(prefix + r"[a-f0-9]{32}", code):
+        sys.exit("Choose the matching CLI in Manager and paste the complete pairing code.")
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        sys.exit("Use a private terminal to connect a native CLI.")
+    # Isolated Python omits the script directory. Load only trusted siblings.
+    sys.modules["connector"] = sys.modules[__name__]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from native_agents import native_session
+
+        skills = configure_skills() if enable_skills else None
+    finally:
+        sys.path.pop(0)
+    print("Connect sends a fixed model check. Provider usage may be billed.")
+    with native_session(provider, directory, executable) as agent:
+        serve(directory / code.removeprefix(prefix), Native(provider, agent, skills))
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in (*MODELS, "chatgpt"):
+    native = len(sys.argv) in (4, 5) and sys.argv[1] in NATIVE
+    if not (
+        (native and sys.argv[4:] in ([], ["--skills"]))
+        or (len(sys.argv) == 3 and sys.argv[1] in (*MODELS, "chatgpt"))
+    ):
         sys.exit(
             "Usage: python3 -I -S connector.py {claude|codex} /absolute/private/directory\n"
-            "   or: python3 -I connector.py chatgpt /absolute/private/directory"
+            "   or: python3 -I connector.py chatgpt /absolute/private/directory\n"
+            "   or: python3 -I -S connector.py {claude_code|codex_cli} /absolute/private/directory /absolute/cli [--skills]"
         )
     provider, directory = sys.argv[1], Path(sys.argv[2])
     os.environ.clear()
@@ -330,6 +419,8 @@ def main():
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     warnings.simplefilter("error", getpass.GetPassWarning)
     signal.signal(signal.SIGALRM, timeout)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGHUP, stop)
     info = directory.lstat()
     if (
         not directory.is_absolute()
@@ -339,6 +430,8 @@ def main():
     ):
         sys.exit("Use your private directory with mode 0700.")
     code = getpass.getpass("Pairing code from your Manager tab: ")
+    if native:
+        return run_native(provider, directory, code, sys.argv[3], len(sys.argv) == 5)
     if provider == "chatgpt":
         return chatgpt_session(directory, code)
     if not re.fullmatch("[a-f0-9]{32}", code):

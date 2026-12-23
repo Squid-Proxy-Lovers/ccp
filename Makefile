@@ -43,7 +43,7 @@ nightly-tests: ## Check nightly packaging, failure recovery, and channel install
 installer-tests: ## Run isolated Docker installer regressions.
 	$(PYTHON) tests/docker_install.py
 
-quality-tests: check-guides test-workspace-mcp test-panel ## Run quality-tool, bridge, panel and CLI-accounting regressions.
+quality-tests: check-guides test-workspace-mcp test-panel test-manager ## Run quality-tool, bridge, panel and CLI-accounting regressions.
 	$(PYTHON) -m unittest discover -s tests -p 'test_quality.py' -v
 	$(PYTHON) -m unittest discover -s tests -p 'test_attribution.py' -v
 
@@ -52,6 +52,11 @@ test-mcp: test-workspace-mcp ## Check native discovery and workspace tools witho
 
 test-workspace-mcp: ## Check the workspace bridge in process.
 	$(PYTHON) -m unittest discover -s tests -p 'test_workspace_mcp.py' -v
+
+.PHONY: test-manager
+test-manager: ## Exercise offline Manager provider, admin skill and local model adapters on Unix.
+	$(PYTHON) -m unittest discover -s integrations/manager -v
+	$(PYTHON) -m unittest discover -s integrations/manager/optional_local -v
 
 test-panel: ## Run Node panel, onboarding, enrollment and dependency regressions.
 	node --test tests/workspace_panel.mjs tests/onboarding_panel.mjs tests/enrollment_link.mjs tests/frontend_dependency.mjs

@@ -15,6 +15,8 @@ const account = {
   expires_at: Math.floor(Date.now() / 1000) + 3600,
 };
 const plans = [], writes = [], failures = [];
+const skills = [];
+let skillStatus = 'ran';
 let denied = true;
 
 async function render(width, manager, permissions, localChat = false) {
@@ -61,7 +63,14 @@ async function render(width, manager, permissions, localChat = false) {
       if (body.operation === 'prepare') return ok({pairing});
       if (body.operation === 'connect') return ok({status:denied ? 'denied' : 'connected'});
       if (body.operation === 'disconnect') return ok({status:'disconnected'});
+      if (body.operation === 'skill') {
+        skills.push(body);
+        return ok({status:skillStatus});
+      }
       plans.push(body);
+      if (body.provider === 'claude_code' || body.provider === 'codex_cli') {
+        return ok({status:'planned', plan:body.topics[0]});
+      }
       return ok({status:'planned', plan:'create_workspace'});
     }
     if (pathname === '/api/v1/admin/workspaces/create') {
@@ -259,6 +268,7 @@ try {
   await panel.getByText(`chatgpt-${pairing}`, {exact:true}).waitFor();
   await button(panel, 'Connect').click();
   await panel.getByText(/Using ChatGPT plan/).waitFor();
+  assert.equal(await button(panel, 'Run CLI skill').count(), 0);
   assert.equal(await panel.getByRole('link', {name:'Manage usage'}).getAttribute('href'), 'https://chatgpt.com/settings/usage');
   await panel.getByLabel('How can I help?').fill('open invitations https://foo.invalid/join#private');
   await button(panel, 'Send previewed topics').click();
@@ -284,6 +294,73 @@ try {
   await page.getByText('Shown once. Store it privately.').waitFor();
   await button(page, "I've stored it, dismiss").click();
   assert.equal(await draft.inputValue(), 'Unrelated draft');
+
+  for (const [provider, label, binary, permissions, plan, destination] of [
+    ['claude_code', 'Claude Code', 'claude', [], 'shelves', 'Open Context'],
+    ['codex_cli', 'Codex CLI', 'codex', undefined, 'guidance', 'Open Global guidance'],
+  ]) {
+    const mobile = await render(320, 'connector', permissions);
+    const drawer = await open(mobile);
+    const pair = button(drawer, 'Connect a provider');
+    await pair.press('Enter');
+    await mobile.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'Claude Code');
+    await mobile.keyboard.press('Escape');
+    await pair.waitFor();
+    await pair.press('Enter');
+    const choice = button(drawer, label);
+    await choice.waitFor();
+    assert((await choice.boundingBox()).height >= 44);
+    await choice.press('Enter');
+    await drawer.getByText(`${provider}-${pairing}`, {exact:true}).waitFor();
+    await drawer.getByText(`python3 -I -S connector.py ${provider} /absolute/private/directory /absolute/path/to/${binary}`, {exact:true}).waitFor();
+    await drawer.getByText(/verification request that may be billable/).waitFor();
+    await drawer.getByText(permissions ? /API billing only/ : /device sign-in/).waitFor();
+    assert(await drawer.evaluate(el => [...el.querySelectorAll('code')].every(code => code.getBoundingClientRect().right <= innerWidth)));
+    assert.equal(await button(drawer, 'Run CLI skill').count(), 0);
+    await button(drawer, 'Connect').click();
+    await drawer.getByText(`${label} connected.`, {exact:false}).waitFor();
+    assert.doesNotMatch(await drawer.innerText(), new RegExp(pairing));
+
+    const before = skills.length;
+    await button(drawer, 'Run CLI skill').click();
+    const selector = drawer.getByLabel('Read-only command');
+    await selector.waitFor();
+    assert.equal(await selector.evaluate(el => el === document.activeElement), true);
+    assert.deepEqual(await selector.evaluate(el => [...el.options].map(item => item.value)),
+      permissions ? ['grants','guidance','invitations','shelves'] : ['guidance','workspaces']);
+    await drawer.getByText(permissions ? id : account.instance_id, {exact:true}).filter({visible:true}).waitFor();
+    await drawer.getByText(/separately configured operator key/).waitFor();
+    await button(drawer, 'Cancel').click();
+    assert.equal(skills.length, before);
+
+    const question = drawer.getByLabel('How can I help?');
+    await question.fill(`${plan} https://host.invalid/private`);
+    await question.press('Enter');
+    await drawer.getByRole('log').getByText(destination, {exact:false}).waitFor();
+    await button(drawer, `Review ${plan} skill`).click();
+    assert.equal(await selector.inputValue(), plan);
+    assert.equal(skills.length, before);
+    const sent = plans.at(-1);
+    assert.deepEqual(sent, {operation:'plan', provider, nonce:sent.nonce, workspace_id:permissions ? id : null, topics:[plan]});
+    skillStatus = 'ran';
+    await button(drawer, 'Confirm CLI skill').click();
+    await drawer.getByText(/CLI skill ran on the host/).waitFor();
+    assert.deepEqual(skills.slice(before), [{...sent, operation:'skill', topics:[], skill:plan}]);
+    assert.doesNotMatch(await drawer.innerText(), /host.invalid/);
+    for (const status of ['disabled', 'unavailable']) {
+      await button(drawer, 'Shortcuts').click();
+      await button(drawer, 'Run CLI skill').click();
+      await selector.selectOption(permissions ? 'grants' : 'workspaces');
+      skillStatus = status;
+      await button(drawer, 'Confirm CLI skill').click();
+      await drawer.getByText(status === 'disabled' ? /This read is not configured/ : /Connection unconfirmed/).waitFor();
+      assert.equal(await button(drawer, 'Disconnect').count(), status === 'disabled' ? 1 : 0);
+      assert.deepEqual(skills.at(-1), {...sent, operation:'skill', topics:[], skill:permissions ? 'grants' : 'workspaces'});
+    }
+    assert.equal(skills.length, before + 3);
+    assert.equal(writes.length, 2);
+    await mobile.close();
+  }
   assert.deepEqual(failures, []);
   console.log('Manager browser scenarios passed.');
 } finally {

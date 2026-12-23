@@ -33,21 +33,55 @@ Choose the model name to switch between on-host AI and built-in shortcuts. Ask â
 
 ## Optional provider connection
 
-For a trusted single-operator Unix server with a private terminal, install Python 3.10+ with system HTTPS trust. Use the supplied `connector.py` from this directory. No provider CLI, browser extension or admin MCP is required. The API key modes need only the standard library. ChatGPT plan sign-in additionally needs a private virtual environment and a browser on the connector host.
+For a trusted single-operator Unix server with a private terminal, install Python 3.10+ with system HTTPS trust. Use the supplied `connector.py` from this directory. The direct API options work without a provider CLI. The native options below require the chosen provider CLI. Neither path needs an admin MCP server. The API key modes need only the standard library. ChatGPT plan sign-in additionally needs a private virtual environment and a browser on the connector host.
 
 1. As the Unix user running CCP, create a new private directory outside the data directory and any served path. Use a short absolute path to fit the Unix socket name. For example, run `mkdir -m 700 "$HOME/.ccp-planner"`.
 2. Set `CCP_MANAGER` on the server process to the **expanded absolute path** of that directory, then restart CCP. For a shell launch use `export CCP_MANAGER="$HOME/.ccp-planner"` before the normal start command. The path itself stays on the host.
-3. In Manager, select **Connect a provider**. For a ChatGPT plan, follow [Sign in with ChatGPT](#sign-in-with-chatgpt) below. For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
+3. In Manager, select **Connect a provider**. For Claude Code or Codex CLI, follow [Native CLI pairing](#native-cli-pairing). For a ChatGPT plan, follow [Sign in with ChatGPT](#sign-in-with-chatgpt) below. For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
 
 ```sh
 python3 -I -S connector.py claude "$HOME/.ccp-planner"
 python3 -I -S connector.py codex "$HOME/.ccp-planner"
 ```
 
-4. Enter the code from **your own** Manager tab, then your own provider API key, at the hidden terminal prompts. Keep both private. Never enter a provider key into CCP, a command argument or an environment variable. Never pair with someone else's code. Wait for **Ready**, then press **Connect**. This checks model access via the provider's model lookup. Inference is billed to the provider account.
+4. Enter the code from **your own** Manager tab, then your own provider API key, at the hidden terminal prompts. Keep both private. Use only the private terminal prompt for a provider key. Never put a key in a command argument or in the panel. Never pair with someone else's code. Wait for **Ready**, then press **Connect**. This checks model access via the provider's model lookup. Inference is billed to the provider account.
 5. Type a question, check the exact topics beneath it, then send. **Disconnect** ends the connection. Ctrl+C in the terminal also stops the connector. Revoke the API key at the provider to invalidate the key itself.
 
 The private connector serves one pairing for up to 15 minutes. Closing the panel clears the conversation, unsent text, reads and proposals. A connected provider remains selected for the same view until disconnect, expiry, refresh, navigation, session change or a permission change. A dropped tab or interrupted disconnect can leave the separate process waiting until its own timeout. Stop it in the terminal to end it immediately. Cancelling a request discards its result. Already transmitted topics may still be processed and billed. On a failed sign-in, timeout, refusal or malformed response, check the terminal, stop any old process and pair again. Local tasks remain available. There is no automatic resend or provider switch.
+
+### Native CLI pairing
+
+Choose **Claude Code** or **Codex CLI** in Manager. On the same trusted Unix host, use a private interactive terminal in this directory. Replace the last argument with the absolute path to your trusted, unmodified executable. Use an unmanaged installation without mandatory extensions or hooks. A launcher script needs its interpreter on `/usr/bin:/bin`.
+
+```sh
+python3 -I -S connector.py codex_cli "$HOME/.ccp-planner" /absolute/path/to/codex
+python3 -I -S connector.py claude_code "$HOME/.ccp-planner" /absolute/path/to/claude
+```
+
+Run one command per pairing. Paste the complete code from **your own tab**, including the provider prefix. Then follow the prompt for the selected provider.
+
+- **Codex CLI** runs [device sign-in](https://developers.openai.com/codex/auth/) in a fresh, private profile. Device login must be enabled for the account. Complete the authorization in your own browser within ten minutes. The CLI owns the profile and its credentials. CCP does not import a preexisting login.
+- **Claude Code** takes a personal Anthropic Console API key at the hidden terminal prompt. The connector passes it only in that CLI child's environment. This option uses [bare mode](https://code.claude.com/docs/en/headless) and API billing. It does not sign in through a Claude.ai subscription.
+
+Choose **Connect** after the terminal prints **Ready**. Verification makes a real request using the single topic `overview`, which may be billed. Both native clients classify the same limited topics as the API connector. Claude Code receives an empty tool list. Codex runs an ephemeral, read-only turn with shell, apps and other integrations turned off. The connector accepts only a structured task selection. A CLI with incompatible flags, model access, sign-in method or output format stops the request. Never resolve a setup issue by sharing an existing profile.
+
+**Disconnect** stops the paired connector. Ctrl+C also works. The temporary CLI home is removed on normal shutdown, including handled interruptions. If the host crashes or the process is forcibly killed, the private profile may remain. Remove that profile privately and revoke the authorization with the provider if needed. Disconnecting a pairing does not revoke your provider account.
+
+### Run a scoped CLI read
+
+Append `--skills` to either native command to opt into the read-only steps from the [administration skills](../../skills/INSTALL.md). Use a separate, least-privileged CCP key in an owner-only file. At the terminal, supply the absolute path to `ccp-client`, verified HTTPS origin, pinned CA file, key file, instance UUID and optional workspace and shelf UUIDs. Verify the displayed target and type **ENABLE**. Leaving the workspace blank restricts the connector to instance reads. A shelf check needs a preselected shelf.
+
+In the panel, choose **Run CLI skill**. Review the command and target. Only **Confirm CLI skill** requests the read. Neither a prompt nor a provider response can run it. The browser's current authority must permit the task and the separate CLI key must authorize the read. The connector refuses a different instance or workspace and checks workspace identity and archive state first.
+
+| Selection | Fixed command after `ccp-client admin` | Terminal result |
+| --- | --- | --- |
+| Instance | `workspaces` | First page of visible workspaces |
+| Workspace | `grants` | First page with active, revoked and disabled counts |
+| Workspace | `invitations list` | First page of invitations |
+| Instance or workspace | `guidance get` | Board revision |
+| Workspace and shelf | `shelves state` | Archive state and revision |
+
+The terminal shows a summary only. The panel receives the completion status. Full command output, key paths, board text and receipts are never provider input. The connector cannot run arbitrary instructions, launch a server or perform administrative writes. Use the existing review and confirmation flow in the panel for changes.
 
 ### Sign in with ChatGPT
 
@@ -74,21 +108,21 @@ The owner-only `chatgpt/` subdirectory holds a stable random host ID, registrati
 
 ## Provider support and limits
 
-These are direct, tool-free API connections. Provider authentication is independent of CCP authorization. Neither Claude Code nor Codex runs on the server. Manager never reads CLI login caches, shell configuration, project files or ambient API keys.
+Provider authentication is independent of CCP authorization. The three direct connections below run without a CLI. The optional native modes launch the selected executable in a fresh temporary profile. Neither path imports an existing CLI login or uses ambient API keys.
 
 - **Claude** uses a workspace-scoped Anthropic Developer API key, model read access and [Messages structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) with [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/overview) (`claude-sonnet-5-6`) at [medium effort](https://platform.claude.com/docs/en/build-with-claude/effort). Use a key from [Claude Console](https://platform.claude.com/). Organization-wide keys requiring a workspace header are unsupported. [Claude Code sign-in](https://code.claude.com/docs/en/authentication) is separate. [Anthropic's credential rules](https://code.claude.com/docs/en/legal-and-compliance) preclude offering Claude.ai subscription sign-in through this integration.
 - **OpenAI API** uses an [OpenAI project API key](https://platform.openai.com/api-keys) with model read and Responses write access. The `codex` connector command sends [structured output requests](https://developers.openai.com/api/docs/guides/structured-outputs) to [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) at medium reasoning effort with storage disabled. If this model is unavailable, the request stops.
-- **ChatGPT** uses the same GPT-6.3 Astra model, medium reasoning effort and task schema as the OpenAI API connector. The terminal validates the pairing prefix and uses the public Responses endpoint with streaming enabled, storage disabled and no tools. The [Codex app-server](https://developers.openai.com/codex/app-server/) supports interactive login and structured output, but [its local tools, MCP and child agents](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) extend beyond the classifier's scope. Manager never launches an agent or imports existing sessions.
+- **ChatGPT** uses the same GPT-6.3 Astra model, medium reasoning effort and task schema as the OpenAI API connector. The terminal validates the pairing prefix and uses the public Responses endpoint with streaming enabled, storage disabled and no tools. The [Codex app-server](https://developers.openai.com/codex/app-server/) supports interactive login and structured output, but [its local tools, MCP and child agents](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) extend beyond the classifier's scope. The direct API route does not launch an agent or import existing sessions.
 
 The connector requires a private owner-only directory and socket, a terminal with hidden input, and direct outbound HTTPS to the chosen API. ChatGPT sign-in also needs HTTPS to `auth.openai.com`. Shared or untrusted host accounts, remote TCP connectors, proxies, custom model endpoints, pasted subscription tokens, cloud credentials, Windows connector hosts and unattended provider login are unsupported. Keep the OS user and all parent directories trusted. Use local mode if you lack private host access.
 
 ## What crosses the boundary
 
-The panel projects a question into a sorted set of allowed topics. For the invitation example, the topics are `invitations, list, open`. CCP receives the provider choice, operation, per-tab nonce, selected workspace ID and topics under the normal browser cookie and CSRF checks. The server binds a private socket name to the session, nonce, provider, workspace and current permissions. It rechecks the binding after each exchange. The socket carries only provider choice, operation and topics.
+The panel projects a question into a sorted set of allowed topics. For the invitation example, the topics are `invitations, list, open`. CCP receives the provider choice, operation, per-tab nonce, selected workspace ID and topics under the normal browser cookie and CSRF checks. The server binds a private socket name to the session, nonce, provider, workspace and current permissions. It rechecks the binding after each exchange. Planning frames carry only provider choice, operation and topics. Confirmed CLI reads use a separate frame with an allowlisted read name and server-verified instance and workspace identifiers. The connector uses those IDs locally to check the target.
 
-The provider receives the previewed topics, fixed classification instructions, a fixed task schema and normal API authentication and request metadata. No raw questions, names, IDs, workspace content, links, credentials from CCP, drafts or results are included. Provider data policies apply to submitted topics. Only a task enum can come back. Manager has no chat log, browser storage, tools, execution channel or provider-supplied targets.
+The provider receives the previewed topics, fixed classification instructions, a fixed task schema and normal API authentication and request metadata. No raw questions, names, IDs, workspace content, links, credentials from CCP, drafts or results are included. Provider data policies apply to submitted topics. Only a task enum can come back. Manager keeps no persistent chat log. Providers cannot choose command arguments, credentials or targets.
 
-The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan` and `disconnect`. This route has no write operation. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
+The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan`, `skill` and `disconnect`. This route has no write operation. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
 
 ## Offline checks
 
