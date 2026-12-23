@@ -2,15 +2,19 @@
   // Workspace settings. Sections appear only for the scope and role that can
   // use them: transfer for the workspace owner, the danger zone for the owner
   // or an instance key. Each write keeps the original panel's safety rules.
+  import {ChevronRight, UserRoundKey} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
+  import Button from '../lib/ui/Button.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {canChangeLifecycle} from '../lib/model.js';
   import DangerZone from './settings/DangerZone.svelte';
   import Details from './settings/Details.svelte';
+  import Discord from './settings/Discord.svelte';
   import Lifecycle from './settings/Lifecycle.svelte';
   import PendingRequest from './settings/PendingRequest.svelte';
   import Retention from './settings/Retention.svelte';
+  import SettingRow from './settings/SettingRow.svelte';
   import Structure from './settings/Structure.svelte';
   import Transfer from './settings/Transfer.svelte';
   import {SettingsState} from './settings/state.svelte';
@@ -37,11 +41,34 @@
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}
-      {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
-      <Retention {ctl} {workspace} />
-      {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
-      <Lifecycle {ctl} {workspace} {session} />
-      {#if canChangeLifecycle(session, workspace)}<DangerZone {ctl} {workspace} {session} />{/if}
+      <div role="group" aria-labelledby="settings-connections" class="grid min-w-0 grid-cols-1 gap-6">
+        <p id="settings-connections" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Connections</p>
+        <SettingRow icon={UserRoundKey} title="Discord & Slack sign-in">
+          {#snippet description()}
+            {#if app.instanceScope}
+              Configure providers for the whole instance or link an account to your admin key.
+            {:else}
+              Link an account to your admin key. An instance admin sets up the providers.
+            {/if}
+          {/snippet}
+          {#snippet action()}
+            <Button size="sm" variant="outline" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
+              {app.instanceScope ? 'Sign-in providers' : 'Linked accounts'} <ChevronRight aria-hidden="true" />
+            </Button>
+          {/snippet}
+        </SettingRow>
+        {#if ctl.ownerTools && !workspace.archived}
+          {#key workspace.id}<Discord {workspace} frozen={ctl.frozen} />{/key}
+        {/if}
+      </div>
+      <div role="group" aria-labelledby="settings-management" class="grid min-w-0 grid-cols-1 gap-6">
+        <p id="settings-management" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Workspace management</p>
+        {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
+        <Retention {ctl} {workspace} />
+        {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}
+        <Lifecycle {ctl} {workspace} {session} />
+        {#if canChangeLifecycle(session, workspace)}<DangerZone {ctl} {workspace} {session} />{/if}
+      </div>
     </div>
   </div>
 {/if}

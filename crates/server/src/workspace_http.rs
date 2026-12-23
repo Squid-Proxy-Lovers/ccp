@@ -6,6 +6,7 @@
 //! browser sessions, and verified mTLS client identity. Native mode is separate.
 mod browser;
 mod content;
+mod discord;
 mod dispatch;
 mod guidance;
 mod invitation_link;
@@ -172,6 +173,9 @@ impl WorkspaceServer {
             self.cleanup_budget.clone(),
         ));
         let mut report = Report::default();
+        // Notification failures never consume admission slots or stop the server.
+        let mut notifications = JoinSet::new();
+        notifications.spawn(discord::run(self.state.clone(), receiver.clone()));
         // Update work has its own lifetime and consumes no HTTP admission slots.
         let mut updater = JoinSet::new();
         let state = self.state.clone();
@@ -198,6 +202,13 @@ impl WorkspaceServer {
         updater.shutdown().await;
         stop.send(true)
             .context("workspace shutdown channel failed")?;
+        if notifications
+            .join_next()
+            .await
+            .is_some_and(|result| result.is_err())
+        {
+            eprintln!("Discord notification worker stopped unexpectedly");
+        }
         let drain = async {
             while let Some(result) = tasks.join_next().await {
                 collect_task(Some(result), &mut report)?;

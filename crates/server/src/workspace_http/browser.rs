@@ -13,7 +13,9 @@ use hyper::Method;
 
 mod cookie;
 mod handlers;
+mod oauth;
 mod sessions;
+pub(super) use oauth::callback_path;
 pub(super) use sessions::Sessions;
 
 const UPDATES: &str = "/api/v1/admin/updates";
@@ -22,7 +24,7 @@ const STATUS: &str = "/api/v1/admin/session";
 const LOGOUT: &str = "/api/v1/admin/session/logout";
 
 pub(super) fn handles(path: &str) -> bool {
-    matches!(path, LOGIN | STATUS | LOGOUT | UPDATES)
+    matches!(path, LOGIN | STATUS | LOGOUT | UPDATES) || path.starts_with("/api/v1/admin/oauth/")
 }
 
 pub(super) fn dispatch(
@@ -34,9 +36,12 @@ pub(super) fn dispatch(
     if input.authorization.is_some() {
         return Err(Error::BadRequest);
     }
+    if input.path.starts_with("/api/v1/admin/oauth/") {
+        return oauth::route(state, store, input, now);
+    }
     match (&input.method, input.path.as_str()) {
         (&Method::GET | &Method::POST, UPDATES) => {
-            let session = resolve(state, input)?;
+            let session = resolve(state, store, input)?;
             let metadata = handlers::identity(store, session.key_id, now)?;
             if !matches!(metadata.scope, crate::foundation::AdminKeyScope::Instance) {
                 return Err(Error::Forbidden);
@@ -63,12 +68,28 @@ pub(super) fn authenticate(
         }
         return dispatch::admin(store, input.authorization.as_deref(), now);
     }
-    let session = resolve(state, input)?;
+    let session = resolve(state, store, input)?;
     let identity = handlers::identity(store, session.key_id, now)?;
     Ok(Actor::AdminKey(identity.key_id))
 }
 
-fn resolve(state: &State, input: &Input) -> Result<sessions::Resolved, Error> {
+fn resolve(
+    state: &State,
+    store: &AccessStore<'_>,
+    input: &Input,
+) -> Result<sessions::Resolved, Error> {
+    let session = resolve_cookie(state, input)?;
+    if let Some(id) = session.link
+        && !store
+            .oauth_active(session.key_id, id)
+            .map_err(|_db| Error::Unavailable)?
+    {
+        return Err(Error::Unauthorized);
+    }
+    Ok(session)
+}
+
+fn resolve_cookie(state: &State, input: &Input) -> Result<sessions::Resolved, Error> {
     let token =
         cookie::read(input.cookie.as_deref(), &cookie::name(state))?.ok_or(Error::Unauthorized)?;
     let proof = if input.method == Method::GET {

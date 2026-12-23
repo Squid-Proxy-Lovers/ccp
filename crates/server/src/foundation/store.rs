@@ -7,6 +7,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 mod content;
+pub(crate) mod discord;
 mod discovery;
 mod entries;
 mod guidance;
@@ -17,6 +18,7 @@ mod limits;
 mod local;
 mod management;
 mod native_provenance;
+pub(crate) mod oauth;
 mod overview;
 mod peer;
 mod provisioning;

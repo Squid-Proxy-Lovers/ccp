@@ -139,13 +139,15 @@ class DocumentationTests(unittest.TestCase):
         root_links = {target for target, _ in links(root, self.pages[root])}
         self.assertIn(start, root_links)
         self.assertIn(ROOT / "templates/README.md", root_links)
+        integrations = ROOT / "integrations"
+        self.assertIn(integrations / "oauth/README.md", root_links)
         skills = ROOT / "skills/INSTALL.md"
         self.assertIn(skills, root_links)
         skill_links = {target for target, _ in links(skills, self.pages[skills])}
         guides = {target for target, _ in links(start, self.pages[start])}
         indexed = {target for target, _ in links(index, self.pages[index])}
         # The standalone template reference is indexed by the development
-        # guide for both entry points. All other pages use the docs index.
+        # guide for both entry points and linked directly from the README.
         for entry in (
             "crates/client/src/workspace/cli/template.rs",
             "mcp/src/ccp_mcp_server/workspace_template.py",
@@ -161,11 +163,11 @@ class DocumentationTests(unittest.TestCase):
             if not path.relative_to(ROOT).parts[0].startswith("."):
                 with self.subTest(page=path):
                     if path.parent == start.parent:
-                        if path != start:
-                            self.assertIn(path, guides)
+                        self.assertIn(path, guides | {start})
                     elif path.is_relative_to(skills.parent):
-                        if path != skills:
-                            self.assertIn(path, skill_links)
+                        self.assertIn(path, skill_links | {skills})
+                    elif path.is_relative_to(integrations):
+                        self.assertIn(path, root_links)
                     elif path != index:
                         self.assertIn(path, indexed)
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.

@@ -173,6 +173,22 @@ fn seed_permissions(f: &mut Fixture, owner_key: Uuid) -> IssuedAdminKey {
     capped
 }
 
+fn seed_discord_route(f: &Fixture, key: Uuid) {
+    f.connection
+        .execute(
+            "INSERT INTO ccp_discord_routes
+          (id,workspace_id,key_id,channel_id,webhook_id,events,after_id,status_at)
+         VALUES (?1,?2,?3,'channel','webhook','{}',0,?4)",
+            params![
+                Uuid::new_v4().to_string(),
+                f.workspace.to_string(),
+                key.to_string(),
+                NOW
+            ],
+        )
+        .unwrap();
+}
+
 #[test]
 fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_and_other_workspace()
 {
@@ -183,6 +199,7 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let k = key(&mut f, owner, AdminKeyScope::Workspace(ws));
     let original = seed(&mut f, &client);
     let capped = seed_permissions(&mut f, k.id);
+    seed_discord_route(&f, k.id);
     for (table, scope) in PAYLOAD {
         let count: i64 = f
             .connection
