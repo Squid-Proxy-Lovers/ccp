@@ -90,7 +90,7 @@
   const paneClass = (pane: Stage) => stage === pane ? (parent ? 'flex md:pt-4' : 'flex') : parent === pane
     ? 'hidden self-start rounded-2xl bg-muted/60 p-4 dark:bg-card md:flex' : 'hidden';
   const activeList = $derived(stage === 'detail' ? detailFrom : stage);
-  const crumb = 'min-w-0 max-w-48 cursor-pointer truncate rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
+  const crumb = 'min-h-9 min-w-0 max-w-48 cursor-pointer truncate rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
   const hasDraft = (key: string) => hasDraftContent(app.peekFormDraft(key));
 
   // ---- detail -------------------------------------------------------------

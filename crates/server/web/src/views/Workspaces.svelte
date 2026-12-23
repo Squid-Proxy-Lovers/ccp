@@ -109,12 +109,18 @@
 <div class="@container page-stack">
   <PageHeader title="Workspaces">
     {#snippet actions()}
-      <Button id="new-workspace" variant={creating ? 'ghost' : 'default'} aria-expanded={creating && !ownerKeyPending}
+      <Button id="new-workspace" class="@max-[21rem]:px-3"
+        variant={creating ? 'ghost' : 'default'} aria-expanded={creating && !ownerKeyPending}
         disabled={frozen || ownerKeyPending} onclick={toggleCreate}>
         {#if creating && !ownerKeyPending}
           <X /> Close
         {:else}
-          <Plus /> {hasDraftContent(draft) ? 'Resume draft' : 'New workspace'}
+          <Plus />
+          {#if hasDraftContent(draft)}
+            <span>Resume <span class="@max-[21rem]:sr-only">draft</span></span>
+          {:else}
+            <span>New <span class="@max-[21rem]:sr-only">workspace</span></span>
+          {/if}
         {/if}
       </Button>
     {/snippet}
@@ -204,7 +210,7 @@
         </ul>
       {:else}
         <Empty art="search" title={paged ? 'No matches on this page' : 'No matching workspaces'}>
-          <Button variant="outline" size="sm" onclick={clear}>Clear filters</Button>
+          <Button variant="outline" size="sm" onclick={() => { clear(); document.getElementById('workspace-filter')?.focus(); }}>Clear filters</Button>
         </Empty>
       {/if}
     {:else if !creating && !ownerKeyPending && !app.workspaceListFailed}

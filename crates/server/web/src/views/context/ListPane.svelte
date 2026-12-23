@@ -123,7 +123,7 @@
               <LibraryMark {kind} id={item.id} />
               <span class="min-w-0 flex-1">
                 <bdi class="block truncate font-medium" title={label(item)}>{label(item)}</bdi>
-                {#if detail?.(item)}<span class="block truncate text-[13px] leading-5 text-muted-foreground" title={detail(item)}>{detail(item)}</span>{/if}
+                {#if detail?.(item)}<span class="line-clamp-2 text-[13px] leading-5 text-muted-foreground [overflow-wrap:anywhere] @min-[32rem]/pane:line-clamp-1" title={detail(item)}>{detail(item)}</span>{/if}
                 {#if byline}<span class="block truncate text-xs text-muted-foreground @min-[32rem]/pane:hidden" title={byline}>{byline}</span>{/if}
               </span>
               {#if tag}<Badge tone="outline">{tag}</Badge>{/if}

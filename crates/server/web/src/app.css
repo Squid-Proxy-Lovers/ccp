@@ -356,12 +356,12 @@
 }
 
 /* Leave the focus handoff intact without styling the title as a text field. */
-.panel-column #page-title:focus-visible {
+.panel-column :is(#page-title, #context-detail-title):focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 4px;
   box-shadow: none;
 }
-.panel-column:not([data-keyboard]) #page-title:focus-visible:not(:target) {
+.panel-column:not([data-keyboard]) :is(#page-title, #context-detail-title):focus-visible:not(:target) {
   outline: none;
 }
 

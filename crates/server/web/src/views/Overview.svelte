@@ -156,7 +156,8 @@
       </div>
     </section>
   {:else}
-    <div class="grid grid-cols-1 gap-6 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[44rem]:gap-8 @min-[44rem]:px-5">
+    <!-- When review tasks move above activity, keep keyboard navigation in visual order. -->
+    <div class="grid grid-cols-1 gap-6 @max-[44rem]:[reading-flow:grid-rows] @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[44rem]:gap-8 @min-[44rem]:px-5">
       {#if overview}
         <div class="contents @min-[44rem]:col-span-full @min-[44rem]:grid @min-[44rem]:grid-cols-subgrid @min-[44rem]:rounded-2xl @min-[44rem]:bg-muted/60 @min-[44rem]:p-5 @min-[44rem]:dark:bg-foreground/[0.065] @min-[44rem]:-mx-5">
           <ActivityCard days={overview.activity} current={currentMetric} {single} {previous} {comparing} {quiet} bind:table bind:measure bind:compare

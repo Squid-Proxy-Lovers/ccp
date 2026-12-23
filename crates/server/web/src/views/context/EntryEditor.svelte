@@ -254,9 +254,9 @@
 {/snippet}
 
 <article class="@container/entry min-w-0 space-y-4 [overflow-wrap:anywhere]" aria-labelledby="context-detail-title">
-  <header class="flex flex-wrap items-start justify-between gap-4">
-    <div class="min-w-0 flex-1 basis-56">
-      <h2 id="context-detail-title" tabindex="-1" class="scroll-mt-24 py-1 text-lg leading-7 font-semibold tracking-tight outline-none">
+  <header class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+    <div class="min-w-0 flex-1 basis-40">
+      <h2 id="context-detail-title" tabindex="-1" class="scroll-mt-24 rounded py-1 text-lg leading-7 font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {#if entry}<bdi>{entry.name}</bdi>{:else}New entry{/if}
       </h2>
       {#if !editing && original.description}
