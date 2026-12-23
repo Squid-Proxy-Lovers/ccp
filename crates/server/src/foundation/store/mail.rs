@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+use super::*;
+use crate::foundation::ContentError;
+use protocol::workspace::mail::{Command, Message, Request, Result as Reply};
+use rusqlite::OptionalExtension;
+use sha2::{Digest, Sha256};
+
+fn name(value: &str) -> anyhow::Result<()> {
+    if !(1..=64).contains(&value.len())
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    {
+        return Err(ContentError::InvalidInput.into());
+    }
+    Ok(())
+}
+
+fn operation_id(value: &str) -> anyhow::Result<String> {
+    let id = Uuid::parse_str(value).map_err(|_parse| ContentError::InvalidInput)?;
+    if id.is_nil() {
+        return Err(ContentError::InvalidInput.into());
+    }
+    Ok(id.to_string())
+}
+
+struct Inbox<'a> {
+    db: &'a Connection,
+    workspace: String,
+    agent: &'a str,
+    now: i64,
+}
+
+impl AccessStore<'_> {
+    pub(crate) fn mail(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        request: &Request,
+        now: i64,
+    ) -> anyhow::Result<Reply> {
+        name(&request.agent)?;
+        let execute = |tx: &Transaction<'_>| {
+            content::content_scope(tx, actor, workspace, Action::WriteContext, now)?;
+            let Actor::Credential(credential) = actor else {
+                return Err(ContentError::Forbidden.into());
+            };
+            let client = authenticated_client(tx, credential, now)?.to_string();
+            let inbox = Inbox {
+                db: tx,
+                workspace: workspace.to_string(),
+                agent: &request.agent,
+                now,
+            };
+            inbox.execute(&client, &request.command)
+        };
+        if matches!(request.command, Command::List | Command::Poll { .. }) {
+            let tx = self.connection.transaction()?;
+            let reply = execute(&tx)?;
+            tx.commit()?;
+            Ok(reply)
+        } else {
+            self.mutate(execute)
+        }
+    }
+}
+
+impl Inbox<'_> {
+    fn execute(&self, client: &str, cmd: &Command) -> anyhow::Result<Reply> {
+        let owner: Option<String> = self
+            .db
+            .query_row(
+                "SELECT client_id FROM ccp_agents WHERE workspace_id=? AND name=?",
+                params![self.workspace, self.agent],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match owner.as_deref() {
+            None if matches!(cmd, Command::Register) => self.register(client)?,
+            None => return Err(ContentError::NotFound.into()),
+            Some(other) if other != client => return Err(ContentError::Forbidden.into()),
+            Some(_) => {}
+        }
+        match cmd {
+            Command::Register => Ok(Reply::Registered {
+                client_id: client.to_owned(),
+            }),
+            Command::List => self.directory(),
+            Command::Poll { limit } => self.poll(*limit),
+            Command::Send {
+                to,
+                body,
+                operation_id,
+            } => self.send(to, body, operation_id),
+            Command::Ack { message_id } => self.ack(message_id),
+        }
+    }
+
+    fn register(&self, client: &str) -> anyhow::Result<()> {
+        let full: bool = self.db.query_row(
+            "SELECT count(*)>=512 OR count(*) FILTER(WHERE client_id=?1)>=32
+             FROM ccp_agents WHERE workspace_id=?2",
+            params![client, self.workspace],
+            |r| r.get(0),
+        )?;
+        if full {
+            return Err(ContentError::Conflict.into());
+        }
+        self.db.execute(
+            "INSERT INTO ccp_agents(workspace_id,name,client_id) VALUES(?,?,?)",
+            params![self.workspace, self.agent, client],
+        )?;
+        Ok(())
+    }
+
+    fn directory(&self) -> anyhow::Result<Reply> {
+        let mut q = self.db.prepare(
+            "SELECT a.name FROM ccp_agents a
+          JOIN ccp_clients c ON c.id=a.client_id AND c.disabled=0
+          JOIN ccp_grants g ON g.client_id=a.client_id AND g.workspace_id=a.workspace_id
+          WHERE a.workspace_id=? AND g.role='read_write' AND g.revoked_at IS NULL ORDER BY a.name",
+        )?;
+        let agents = q
+            .query_map([&self.workspace], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Reply::Directory { agents })
+    }
+
+    fn send(&self, to: &str, body: &str, operation: &str) -> anyhow::Result<Reply> {
+        name(to)?;
+        if body.trim().is_empty() || body.len() > 4096 {
+            return Err(ContentError::InvalidInput.into());
+        }
+        let op = operation_id(operation)?;
+        let digest = Sha256::digest(body.as_bytes()).to_vec();
+        self.db.execute(
+            "DELETE FROM ccp_mail WHERE workspace_id=? AND ack_at<?",
+            params![self.workspace, self.now - 86400],
+        )?;
+        let existing: Option<(String, String, Vec<u8>, bool)> = self
+            .db
+            .query_row(
+                "SELECT message_id,recipient,digest,ack_at IS NOT NULL FROM ccp_mail
+             WHERE workspace_id=? AND sender=? AND operation_id=?",
+                params![self.workspace, self.agent, op],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()?;
+        if let Some((message_id, recipient, prior, acknowledged)) = existing {
+            if recipient != to || prior != digest {
+                return Err(ContentError::Conflict.into());
+            }
+            return Ok(Reply::Sent {
+                message_id,
+                acknowledged,
+            });
+        }
+        let active:bool=self.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM ccp_agents a JOIN ccp_clients c ON c.id=a.client_id
+              JOIN ccp_grants g ON g.workspace_id=a.workspace_id AND g.client_id=a.client_id
+              WHERE a.workspace_id=? AND a.name=? AND c.disabled=0 AND g.revoked_at IS NULL AND g.role='read_write')",
+            params![self.workspace,to],|r|r.get(0))?;
+        if !active {
+            return Err(ContentError::NotFound.into());
+        }
+        let full:bool=self.db.query_row(
+            "SELECT count(*)>=1000 FROM ccp_mail WHERE workspace_id=? AND recipient=? AND ack_at IS NULL",
+            params![self.workspace,to],|r|r.get(0))?;
+        if full {
+            return Err(ContentError::Conflict.into());
+        }
+        let message_id = Uuid::new_v4().to_string();
+        self.db.execute("INSERT INTO ccp_mail(workspace_id,message_id,sender,recipient,operation_id,digest,body,sent_at)
+            VALUES(?,?,?,?,?,?,?,?)",params![self.workspace,message_id,self.agent,to,op,digest,body,self.now])?;
+        Ok(Reply::Sent {
+            message_id,
+            acknowledged: false,
+        })
+    }
+
+    fn poll(&self, limit: u8) -> anyhow::Result<Reply> {
+        if !(1..=32).contains(&limit) {
+            return Err(ContentError::InvalidInput.into());
+        }
+        let mut q=self.db.prepare("SELECT m.message_id,m.sender,a.client_id,m.body,m.sent_at FROM ccp_mail m
+          JOIN ccp_agents a ON a.name=m.sender AND a.workspace_id=m.workspace_id
+          WHERE m.workspace_id=? AND m.recipient=? AND m.ack_at IS NULL ORDER BY m.sequence LIMIT ?")?;
+        let messages = q
+            .query_map(params![self.workspace, self.agent, limit], |r| {
+                Ok(Message {
+                    message_id: r.get(0)?,
+                    sender: r.get(1)?,
+                    sender_client_id: r.get(2)?,
+                    body: r.get(3)?,
+                    sent_at: r.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(Reply::Inbox { messages })
+    }
+    fn ack(&self, message: &str) -> anyhow::Result<Reply> {
+        let message_id = operation_id(message)?;
+        let n = self.db.execute(
+            "UPDATE ccp_mail SET body=NULL,ack_at=coalesce(ack_at,?1)
+            WHERE workspace_id=?2 AND recipient=?3 AND message_id=?4",
+            params![self.now, self.workspace, self.agent, message_id],
+        )?;
+        if n == 0 {
+            return Err(ContentError::NotFound.into());
+        }
+        Ok(Reply::Acknowledged { message_id })
+    }
+}

@@ -328,7 +328,7 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
         with WorkspaceRuntime(self.config()) as runtime:
             async with Client(build_server(runtime)) as client:
                 tools = await client.list_tools()
-                self.assertEqual(len(tools), 32)
+                self.assertEqual(len(tools), 37)
                 self.assertTrue(
                     {
                         "workspace_profiles",
@@ -347,6 +347,11 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
                         "workspace_status_pending",
                         "workspace_status_resume",
                         "workspace_status_forget",
+                        "workspace_register_agent",
+                        "workspace_agents",
+                        "workspace_send_message",
+                        "workspace_poll_messages",
+                        "workspace_ack_message",
                     }
                     <= {tool.name for tool in tools}
                 )

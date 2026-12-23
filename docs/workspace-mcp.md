@@ -557,9 +557,8 @@ local errors. A timed-out renewal may have committed on the server. Preserve
 the profile and let the client's exact retry recover it.
 The underlying target resolution also has its documented page bounds.
 
-The bridge exposes 32 tools: eight metadata/selection tools, one guidance reader,
-ten content reads,
-two container creations, four entry-intent/outcome tools and seven status tools. It does not publish
+The bridge exposes 37 tools across metadata and selections, guidance, content,
+entry outcomes, status and [agent inboxes](agent-mail.md). It does not publish
 guidance, manage tasks or start a server.
 
 

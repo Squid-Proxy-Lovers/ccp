@@ -19,6 +19,7 @@ from .workspace_content import WORKSPACE_PAGE_LIMIT_MAX, WorkspaceContentTools, 
 from .workspace_delivery import WorkspaceDeliveryMiddleware
 from .workspace_entry import WorkspaceEntryTools
 from .workspace_guidance import WorkspaceGuidanceTools
+from .workspace_mail import WorkspaceMailTools
 from .workspace_native import WorkspaceNativeTools
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_status import WorkspaceStatusTools
@@ -183,6 +184,12 @@ def build_server(runtime: WorkspaceRuntime) -> FastMCP:
     mcp.tool(statuses.workspace_status_pending)
     mcp.tool(statuses.workspace_status_resume)
     mcp.tool(statuses.workspace_status_forget)
+    mail = WorkspaceMailTools(runtime)
+    mcp.tool(mail.workspace_register_agent)
+    mcp.tool(mail.workspace_agents)
+    mcp.tool(mail.workspace_send_message)
+    mcp.tool(mail.workspace_poll_messages)
+    mcp.tool(mail.workspace_ack_message)
     return mcp
 
 

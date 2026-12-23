@@ -139,7 +139,7 @@ fn schema26_upgrade_preserves_receipts_hashes_fk_indices_triggers_and_exact_retr
             .query_row("SELECT MAX(version) FROM schema_version", [], |r| r
                 .get::<_, u32>(0))
             .unwrap(),
-        27
+        crate::init::SCHEMA_VERSION
     );
     drop(f.connection);
     fs::remove_file(path).unwrap();
@@ -153,7 +153,7 @@ fn failed_schema_marker_rolls_back_rebuild_and_preserves_old_constraint() {
     let original = schema(&f.connection);
     let objects = sql_objects(&f.connection);
     let audit = rows(&f.connection, "ccp_access_audit");
-    f.connection.execute_batch("CREATE TRIGGER fail_schema27 BEFORE INSERT ON schema_version WHEN NEW.version=27 BEGIN SELECT RAISE(ABORT,'injected schema failure');END;").unwrap();
+    f.connection.execute_batch("CREATE TRIGGER fail_schema28 BEFORE INSERT ON schema_version WHEN NEW.version=28 BEGIN SELECT RAISE(ABORT,'injected schema failure');END;").unwrap();
     let path = path();
     saved(&f, &path);
     drop(f.connection);
@@ -178,7 +178,7 @@ fn failed_schema_marker_rolls_back_rebuild_and_preserves_old_constraint() {
             .is_err()
     );
     f.connection
-        .execute_batch("DROP TRIGGER fail_schema27")
+        .execute_batch("DROP TRIGGER fail_schema28")
         .unwrap();
     drop(f.connection);
     crate::init::init_sqlite(&path).unwrap();

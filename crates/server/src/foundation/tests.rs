@@ -1309,6 +1309,7 @@ mod shelves;
 
 mod guidance;
 
+mod mail;
 mod work_status;
 
 mod workspace_deletion;

@@ -132,7 +132,7 @@ fn project(value: crate::foundation::WorkStatus) -> api::Status {
         stale: value.stale,
     }
 }
-fn operation(error: anyhow::Error) -> Error {
+pub(super) fn operation(error: anyhow::Error) -> Error {
     match error.downcast_ref::<ContentError>() {
         Some(ContentError::InvalidInput) => Error::BadRequest,
         Some(ContentError::Forbidden) => Error::Forbidden,

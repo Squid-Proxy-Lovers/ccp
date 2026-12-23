@@ -135,6 +135,7 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let ws = f.workspace;
     let k = key(&mut f, owner, AdminKeyScope::Workspace(ws));
     let original = seed(&mut f, &client);
+    seed_mail(&mut f, &client, ws);
     for (table, scope) in PAYLOAD {
         let count: i64 = f
             .connection
@@ -445,4 +446,30 @@ fn identity_rows(f: &Fixture) -> Vec<Vec<Vec<rusqlite::types::Value>>> {
             .unwrap()
     })
     .collect()
+}
+
+fn seed_mail(f: &mut Fixture, client: &Enrollment, ws: Uuid) {
+    use protocol::workspace::mail::{Command, Request};
+    for command in [
+        Command::Register,
+        Command::Send {
+            to: "agent".into(),
+            body: "private".into(),
+            operation_id: Uuid::new_v4().to_string(),
+        },
+    ] {
+        AccessStore::new(&mut f.connection)
+            .unwrap()
+            .mail(
+                Actor::Credential(client.credential_id),
+                ws,
+                &Request {
+                    workspace_id: ws.to_string(),
+                    agent: "agent".into(),
+                    command,
+                },
+                NOW,
+            )
+            .unwrap();
+    }
 }

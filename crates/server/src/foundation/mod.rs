@@ -112,6 +112,7 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     transaction.execute_batch(include_str!("entry_purge.sql"))?;
     transaction.execute_batch(include_str!("retention.sql"))?;
     transaction.execute_batch(include_str!("work_status.sql"))?;
+    transaction.execute_batch(include_str!("mail.sql"))?;
     transaction.execute_batch(include_str!("native_provenance.sql"))?;
     workspace_deletion::migrate(transaction)?;
     let has_key_audit = transaction

@@ -10,6 +10,7 @@ pub mod content;
 pub mod deletion;
 pub mod guidance;
 pub mod invitation_links;
+pub mod mail;
 pub mod overview;
 pub mod retention;
 pub mod work_status;

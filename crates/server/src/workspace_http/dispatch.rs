@@ -220,6 +220,7 @@ fn client(
     ) && !content::client_handles(&input.path)
         && !guidance::client_handles(&input.path)
         && !work_status::handles(&input.path)
+        && input.path != "/api/v1/mail"
     {
         return Err(Error::NotFound);
     }
@@ -257,6 +258,17 @@ fn client(
     let actor = store
         .authenticate_peer(&peer, now)
         .map_err(|error| response::operation(error, Error::Forbidden))?;
+    if input.path == "/api/v1/mail" {
+        if input.method != Method::POST || input.query.is_some() {
+            return Err(Error::BadRequest);
+        }
+        let request: api::mail::Request = decode(&input.body)?;
+        let workspace = id(&request.workspace_id)?;
+        let result = store
+            .mail(actor, workspace, &request, now)
+            .map_err(work_status::operation)?;
+        return response::success(result);
+    }
     if work_status::handles(&input.path) {
         return work_status::dispatch(store, actor, &input, now);
     }

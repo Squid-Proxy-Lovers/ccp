@@ -42,6 +42,13 @@ enum Command {
         #[arg(long)]
         delivery_context: bool,
     },
+    /// Send, list, acknowledge or poll agent mail using a private JSON file.
+    Mail {
+        #[arg(long)]
+        profile: PathBuf,
+        #[arg(long)]
+        request_file: PathBuf,
+    },
     Status {
         #[command(flatten)]
         args: super::work_status::cli::StatusArgs,
@@ -132,6 +139,18 @@ async fn dispatch(command: Command) -> anyhow::Result<()> {
             } else {
                 output(&profile.guidance(workspace_id.as_deref()).await?)
             }
+        }
+        Command::Mail {
+            profile,
+            request_file,
+        } => {
+            use protocol::workspace::mail;
+            let request: mail::Request = serde_json::from_str(&read(&request_file, 65536, true)?)?;
+            let mut profile = WorkspaceProfile::open(&profile)?;
+            let result: mail::Result = profile
+                .authenticated_read(mail::PATH, &request, true, |_, _| Ok(()))
+                .await?;
+            output(&result)
         }
         Command::Status { args } => super::work_status::cli::run(args).await,
         Command::Content { args } => super::content::cli::run(args).await,

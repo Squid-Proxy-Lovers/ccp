@@ -14,6 +14,7 @@ mod invitation_links;
 mod invitations;
 mod keys;
 mod local;
+mod mail;
 mod management;
 mod native_provenance;
 mod overview;
