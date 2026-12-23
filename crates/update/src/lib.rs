@@ -16,7 +16,7 @@ const REPO: &str = "Squid-Proxy-Lovers/ccp";
 // Contract changes require reviewing standalone upgrade compatibility. The owning
 // crates test these values against their storage implementations.
 pub const CLIENT_PROFILE: (u32, u32) = (1, 5);
-pub const SERVER_SCHEMA: u32 = 27;
+pub const SERVER_SCHEMA: u32 = 28;
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

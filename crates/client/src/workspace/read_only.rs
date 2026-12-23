@@ -9,6 +9,7 @@ use super::content::{
     HistoryPage, NativeHistory, NodeTarget, Page, Shelf, ShelfPage, ShelfState,
 };
 use super::*;
+use protocol::workspace::content::Attributed;
 use std::path::PathBuf;
 
 /// A profile opened only for reads.
@@ -92,6 +93,38 @@ impl ReadOnlyProfile {
 
     pub async fn content_books(&mut self, request: &BookPage) -> anyhow::Result<Page<Book>> {
         self.read(async |p: &mut WorkspaceProfile| p.content_books(request).await)
+            .await
+    }
+
+    pub(super) async fn attributed_shelf(
+        &mut self,
+        request: &NodeTarget,
+    ) -> anyhow::Result<Attributed<Shelf>> {
+        self.read(async |p: &mut WorkspaceProfile| p.attributed_shelf(request).await)
+            .await
+    }
+
+    pub(super) async fn attributed_book(
+        &mut self,
+        request: &NodeTarget,
+    ) -> anyhow::Result<Attributed<Book>> {
+        self.read(async |p: &mut WorkspaceProfile| p.attributed_book(request).await)
+            .await
+    }
+
+    pub(super) async fn attributed_shelves(
+        &mut self,
+        request: &ShelfPage,
+    ) -> anyhow::Result<Page<Attributed<Shelf>>> {
+        self.read(async |p: &mut WorkspaceProfile| p.attributed_shelves(request).await)
+            .await
+    }
+
+    pub(super) async fn attributed_books(
+        &mut self,
+        request: &BookPage,
+    ) -> anyhow::Result<Page<Attributed<Book>>> {
+        self.read(async |p: &mut WorkspaceProfile| p.attributed_books(request).await)
             .await
     }
 

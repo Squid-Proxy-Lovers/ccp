@@ -32,6 +32,7 @@ pub(super) const PAYLOAD: &[(&str, &str)] = &[
     ("ccp_native_entry_rows", "workspace_id"),
     ("ccp_native_workspace_rows", "workspace_id"),
     ("ccp_native_imports", "workspace_id"),
+    ("ccp_structure_policy_versions", "workspace_id"),
     ("ccp_entry_retention_clocks", "workspace_id"),
     ("ccp_entry_retention_purges", "workspace_id"),
     ("ccp_entry_purges", "workspace_id"),
@@ -52,9 +53,15 @@ pub(super) const PAYLOAD: &[(&str, &str)] = &[
     ("ccp_content_shelves", "workspace_id"),
     ("ccp_enrollment_events", "workspace_id"),
     ("ccp_access_audit", "workspace_id"),
+    ("ccp_workspace_admin_permissions", "workspace_id"),
+    ("ccp_permission_audit", "workspace_id"),
 ];
 
 const RETAIN: &[(&str, &str)] = &[
+    (
+        "ccp_retain_structure_policy_version",
+        "ccp_structure_policy_versions",
+    ),
     ("ccp_retain_native_import", "ccp_native_imports"),
     (
         "ccp_retain_native_workspace_row",
@@ -81,12 +88,21 @@ const RETAIN: &[(&str, &str)] = &[
 pub(super) fn migrate(tx: &Transaction<'_>) -> anyhow::Result<()> {
     // Installed atomically with the schema marker. Avoid rewriting all retained
     // guards on every concurrent session startup once this migration is current.
-    let installed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_incomplete_workspace_deletion') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_native_entry_rows')", [], |r| r.get(0))?;
+    let installed: bool = tx.query_row(
+        "SELECT count(*) = 5 FROM sqlite_master WHERE type='trigger' AND name IN (
+            'ccp_no_incomplete_workspace_deletion',
+            'ccp_no_deleted_ccp_native_entry_rows',
+            'ccp_no_deleted_ccp_workspace_admin_permissions',
+            'ccp_no_deleted_ccp_structure_policy_versions',
+            'ccp_no_deleted_ccp_permission_audit')",
+        [],
+        |r| r.get(0),
+    )?;
     if installed {
         return Ok(());
     }
-    // Schema25 adds payload tables. Rebuild the old completion predicate once,
-    // in the same schema transaction, before accepting a completion claim.
+    // Schemas 25 and 28 add payload tables. Rebuild the old completion predicate
+    // once, in the same schema transaction, before accepting a completion claim.
     tx.execute_batch("DROP TRIGGER IF EXISTS ccp_no_incomplete_workspace_deletion;")?;
     tx.execute_batch(include_str!("workspace_deletion.sql"))?;
     for (guard, table) in RETAIN {

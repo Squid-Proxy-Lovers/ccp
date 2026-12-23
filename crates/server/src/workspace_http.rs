@@ -18,6 +18,7 @@ mod retention;
 mod retention_worker;
 mod session;
 mod setup;
+mod structure_policy;
 mod up;
 mod updates;
 pub use up::UpConfig;

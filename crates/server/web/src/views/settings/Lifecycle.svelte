@@ -32,7 +32,8 @@
       </Button>
     {:else}
       <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-        <LockKeyhole class="size-3.5" aria-hidden="true" /> Owner or instance admin only
+        <LockKeyhole class="size-3.5" aria-hidden="true" />
+        {session.identity.scope.role === 'owner' ? 'Unrestricted owner key required' : 'Owner or instance admin only'}
       </span>
     {/if}
   {/snippet}

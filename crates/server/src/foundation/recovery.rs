@@ -24,6 +24,20 @@ impl RecoveryScope {
             Self::Workspace(_) => super::Action::RecoverWorkspaceClient,
         }
     }
+
+    pub(super) fn view_action(self) -> super::Action {
+        match self {
+            Self::Instance => super::Action::RecoverGlobalClient,
+            Self::Workspace(_) => super::Action::ViewRecovery,
+        }
+    }
+
+    pub(super) fn revoke_action(self) -> super::Action {
+        match self {
+            Self::Instance => super::Action::RecoverGlobalClient,
+            Self::Workspace(_) => super::Action::RevokeRecovery,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]

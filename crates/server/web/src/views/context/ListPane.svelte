@@ -14,10 +14,11 @@
   import LibraryMark from './LibraryMark.svelte';
 
   const app = mountedView(panelApp);
-  let {id, kind, title, pager, selectedId, pinned = null, label, detail, badge, onselect, time, emptyText,
+  let {id, kind, title, pager, selectedId, pinned = null, label, detail, creator, badge, onselect, time, emptyText,
     onretry, actions, create, draft = false, onnew, class: className}: {
     id: string; kind: 'shelf' | 'book' | 'entry'; title: string; pager: Pager<T>; selectedId: string | null;
     pinned?: T | null; label: (item: T) => string; detail?: (item: T) => string; badge?: (item: T) => string | undefined;
+    creator?: (item: T) => string;
     onselect: (item: T) => void; time: (item: T) => number; emptyText: string; onretry: () => void;
     actions?: Snippet; create?: Snippet<[() => void]>; draft?: boolean; onnew?: () => void; class: string;
   } = $props();
@@ -107,13 +108,14 @@
         <Empty art="search" title={paged ? 'No matches on this page' : 'No matches'}>
           <Button size="sm" variant="outline" onclick={() => { query = ''; search?.focus(); }}>Clear filter</Button>
         </Empty>
-      {:else if !creating && !pager.error}
+      {:else if !(create && creating) && !pager.error}
         <Empty art="book" title={paged ? 'This page is empty' : emptyText} />
       {/if}
     {:else if matches.length}
       <ul class="grid grid-cols-1 gap-1" aria-label={title}>
         {#each matches as item (item.id)}
           {@const selected = item.id === selectedId}
+          {@const byline = creator?.(item)}
           {@const tag = badge?.(item) ?? (offPage(item) ? 'Off page' : undefined)}
           <li class="min-w-0">
             <button type="button" data-row={`${kind}:${item.id}`} aria-current={selected ? 'true' : undefined} onclick={() => onselect(item)}
@@ -122,12 +124,15 @@
               <span class="min-w-0 flex-1">
                 <bdi class="block truncate font-medium" title={label(item)}>{label(item)}</bdi>
                 {#if detail?.(item)}<span class="block truncate text-[13px] text-muted-foreground" title={detail(item)}>{detail(item)}</span>{/if}
+                {#if byline}<span class="block truncate text-xs text-muted-foreground @min-[32rem]/pane:hidden" title={byline}>{byline}</span>{/if}
               </span>
               {#if tag}<Badge tone="outline">{tag}</Badge>{/if}
-              <time class="hidden shrink-0 text-xs text-muted-foreground @min-[32rem]/pane:block"
-                datetime={new Date(time(item)*1000).toISOString()} title={stamp(time(item))}>
-                {kind === 'entry' ? 'Updated' : 'Created'} {relative(time(item))}
-              </time>
+              <span class="hidden max-w-[40%] gap-0.5 text-right text-xs text-muted-foreground @min-[32rem]/pane:grid">
+                {#if byline}<span class="truncate font-medium text-foreground" title={byline}>{byline}</span>{/if}
+                <time datetime={new Date(time(item)*1000).toISOString()} title={stamp(time(item))}>
+                  {kind === 'entry' ? 'Updated' : 'Created'} {relative(time(item))}
+                </time>
+              </span>
               <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           </li>

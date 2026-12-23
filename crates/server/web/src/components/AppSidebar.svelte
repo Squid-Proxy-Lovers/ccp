@@ -131,8 +131,12 @@
             <p class="mt-0.5 text-xs text-muted-foreground">{role}</p>
           </div>
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 pb-3 text-xs">
+            {#if identity.permissions}
+              <dt class="text-muted-foreground">Access</dt>
+              <dd class="text-right">{identity.permissions.length === 1 ? '1 action' : identity.permissions.length ? `${identity.permissions.length} actions` : 'Read only'}</dd>
+            {/if}
             <dt class="text-muted-foreground">Key</dt>
-            <dd class="truncate text-right" title={identity.key_name}><bdi>{identity.key_name}</bdi></dd>
+            <dd class="truncate text-right" title={identity.key_name}><bdi>{identity.key_name}</bdi>{identity.key_restricted ? ' (limited)' : ''}</dd>
             <dt class="text-muted-foreground">Key ID</dt>
             <dd class="flex justify-end">
               <button type="button" role="menuitem" tabindex="-1" title="Copy key ID. A shared key can be used by more than one person."

@@ -12,14 +12,17 @@
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {stamp} from '../../lib/notify.svelte';
   import {keyExpiry, principalIdentity} from '../../lib/model.js';
+  import {accountGrant, describePermissions, effectiveDetails, ownerAccess, type Permissions} from '../../lib/permissions';
   import {changeSecurity, FormDraft, type Admin, type Report} from './actions';
+  import PermissionPicker from './PermissionPicker.svelte';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
   let {admin = null, onclose, onoutcome}: {admin?: Admin | null; onclose: () => void; onoutcome: Report} = $props();
   const form = $derived(new FormDraft(admin ? `team-key:${app.workspace?.id}:${admin.id}` : `team-appoint:${app.workspace?.id}`,
-    {mode: 'new_principal', expiry: 'never'}));
+    {mode: 'new_principal', expiry: 'never', permissions: 'null'}));
+  const permissions: Permissions = $derived(JSON.parse(form.get('permissions')));
   const expiryOptions = [{value: 'never', label: 'No expiry'}, {value: 'custom', label: 'Set date'}];
   const picker = 'relative [&::-webkit-calendar-picker-indicator]:absolute [&::-webkit-calendar-picker-indicator]:right-3 [&::-webkit-calendar-picker-indicator]:cursor-pointer';
   const identities = [{value: 'new_principal', label: 'Create a new identity'}, {value: 'existing', label: 'Use an existing principal ID'}];
@@ -50,17 +53,25 @@
       let body: Record<string, unknown>;
       if (admin) body = {workspace_id: workspace.id, principal_id: admin.id, name: submitted.get('name'), expires_at: expiry};
       else {
-        body = {workspace_id: workspace.id, principal: principalIdentity(submitted.get('mode'), submitted.get('principal')), key_expires_at: expiry};
+        const principal = principalIdentity(submitted.get('mode'), submitted.get('principal'));
+        if (principal.kind === 'existing' && principal.principal_id === app.session?.identity.principal_id) {
+          throw new Error('This principal owns the workspace. Issue a key from the owner’s row instead.');
+        }
+        body = {workspace_id: workspace.id, principal, key_expires_at: expiry};
       }
+      body.permissions = permissions;
       await changeSecurity(app, onoutcome, admin ? 'keys/issue' : 'team/appoint', body, () => submitted.drop(), () => confirmAction(admin
         ? {title: 'Create an additional key?', confirm: 'Create key',
-          body: 'Existing keys stay unchanged.', details: [
+          body: admin.is_owner ? ownerAccess(permissions) : 'Existing keys stay unchanged.', details: [
             {label: 'Administrator', value: admin.name}, {label: 'Workspace', value: workspace.name},
-            {label: 'Principal ID', value: admin.id, identifier: true}, expiryDetail,
+            {label: 'Principal ID', value: admin.id, identifier: true},
+            {label: 'Key label', value: submitted.get('name')},
+            {label: 'Key permissions', value: describePermissions(permissions, true)},
+            ...effectiveDetails(permissions, accountGrant(admin), workspace.archived), expiryDetail,
           ]}
         : {title: 'Appoint workspace administrator?', confirm: 'Appoint and create key',
-          body: `Appoint ${submitted.get('principal').trim()} and create their first key for ${workspace.name}? They will be able to admit clients and manage workspace data.`,
-          details: [expiryDetail]}));
+          body: `Appoint ${submitted.get('principal').trim()} to ${workspace.name}? Their first key inherits the account permissions.`,
+          details: [{label: 'Administrator permissions', value: describePermissions(permissions, false)}, expiryDetail]}));
     }, 'key-form-submit');
   }
 
@@ -76,7 +87,7 @@
   }
 </script>
 
-<section class="max-w-xl space-y-5 [overflow-wrap:anywhere]" aria-labelledby="key-form-title">
+<section class="max-w-6xl space-y-5 [overflow-wrap:anywhere]" aria-labelledby="key-form-title">
   <div class="space-y-2">
     <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" disabled={frozen} onclick={onclose}>
       <ArrowLeft aria-hidden="true" /> Back to team
@@ -91,6 +102,7 @@
   </div>
   <form class="grid min-w-0 grid-cols-1 gap-5" onsubmit={submit}>
     <fieldset disabled={frozen} class="contents">
+      <div class="grid min-w-0 items-start gap-5 @min-[45rem]:grid-cols-3">
       {#if admin}
         <Field id="key-name" label="Key label">
           <Input id="key-name" required autocomplete="off" placeholder="e.g. Work laptop" bind:ref={first}
@@ -131,6 +143,9 @@
           </div>
         {/if}
       </fieldset>
+      </div>
+      <PermissionPicker value={permissions} account={admin} archived={Boolean(app.workspace?.archived)}
+        onchange={value => form.set('permissions', JSON.stringify(value))} />
       <div class="space-y-1 text-sm leading-relaxed text-muted-foreground [&_strong]:font-semibold [&_strong]:text-foreground">
         {#if paused}
           <p><strong>Reactivate the workspace</strong> to appoint administrators.</p>

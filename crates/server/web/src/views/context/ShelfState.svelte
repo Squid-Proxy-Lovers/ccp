@@ -12,7 +12,7 @@
   import {ReadTask} from '../../lib/readTask.js';
   import {ContentAdminIntent, canManageInvitations, shelfState} from '../../lib/model.js';
   import {contentPath, message, type ShelfStateValue} from './content';
-  import {sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
+  import {canManageArchive, sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
 
   const app = mountedView(panelApp);
   const {confirmAction} = app;
@@ -21,9 +21,10 @@
     shelfId: string; onarchive: (intent: AdminIntent, outcome: ArchiveOutcome) => void; onbrowse: () => void;
   } = $props();
 
-  const workspace = app.workspace;
-  const scoped = Boolean(app.session && canManageInvitations(app.session, workspace));
+  const workspace = $derived(app.workspace);
+  const scoped = $derived(Boolean(app.session && canManageInvitations(app.session, workspace)));
   let observed = $state.raw<ShelfStateValue | null>(null);
+  const allowed = $derived(canManageArchive(app, observed?.archived ? 'restore_shelf' : 'archive_shelf'));
   let error = $state('');
 
   const reader = new ReadTask(app);
@@ -38,7 +39,7 @@
 
   function transition() {
     const current = observed;
-    if (!current || !workspace) return;
+    if (!current || !workspace || !allowed) return;
     void app.run(async () => {
       if (!app.mayLeave()) return;
       const verb = current.archived ? 'Restore' : 'Archive';
@@ -47,7 +48,7 @@
         body: `${verb} shelf ${shelfId} in workspace ${workspace.id} at lifecycle revision ${current.revision}? Descendant IDs and individual archive state are preserved.`,
         confirm: `${verb} shelf`, destructive: !current.archived,
       });
-      if (!ok) return;
+      if (!ok || !allowed || observed !== current) return;
       const intent = new ContentAdminIntent(app.session, workspace, current, 'shelf') as unknown as AdminIntent;
       const outcome = await sendArchive(app, intent);
       if (outcome) onarchive(intent, outcome);
@@ -81,9 +82,11 @@
 
   {#if !scoped || workspace?.archived}
     <Alert>{workspace?.archived ? 'Shelf transitions require workspace reactivation. Read-only metadata remains available.' : 'Read-only. Use this workspace’s owner or admin key to manage shelves.'}</Alert>
+  {:else if observed && !allowed}
+    <p class="text-sm text-muted-foreground">You don’t have permission to {observed.archived ? 'restore' : 'archive'} this shelf.</p>
   {/if}
   <div class="flex flex-wrap gap-2">
-    {#if scoped && !workspace?.archived && observed}
+    {#if allowed && observed}
       <Button variant={observed.archived ? 'default' : 'destructive'} busy={app.working('shelf-transition')} onclick={transition}>
         {#if observed.archived}<ArchiveRestore /> Restore shelf{:else}<Archive /> Archive shelf{/if}
       </Button>

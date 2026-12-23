@@ -25,6 +25,8 @@ pub(crate) struct AdminKeyIdentity {
     pub key_name: String,
     pub scope: AdminKeyScope,
     pub is_owner: bool,
+    pub permissions: Option<super::Permissions>,
+    pub key_restricted: bool,
 }
 
 impl AdminKeyScope {

@@ -144,7 +144,7 @@ impl AccessStore<'_> {
     ) -> anyhow::Result<()> {
         self.mutate(|tx| {
             let invite = load_recovery(tx, invitation)?;
-            authorize(tx, actor, invite.scope.action(), invite.scope.workspace(), now)?;
+            authorize(tx, actor, invite.scope.revoke_action(), invite.scope.workspace(), now)?;
             observe_expiry(tx, &invite, now)?;
             require_changed(tx.execute("UPDATE ccp_recovery_invitations SET revoked_at = ?1 WHERE id = ?2 AND revoked_at IS NULL",
                 params![now, invitation.to_string()])?)?;
@@ -163,7 +163,7 @@ impl AccessStore<'_> {
             authorize(
                 tx,
                 actor,
-                invite.scope.action(),
+                invite.scope.view_action(),
                 invite.scope.workspace(),
                 now,
             )?;

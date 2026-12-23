@@ -9,6 +9,7 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import type {HeldIntent} from './content';
+  import {actionOf, canWriteEntry} from './entryWrite';
 
   const app = mountedView(panelApp);
   const {copyText} = app;
@@ -26,7 +27,11 @@
       <Textarea id={`${id}-operation`} readonly value={intent.body} rows={5} class="font-mono text-xs text-foreground" />
     </Field>
     <div class="flex flex-wrap gap-2">
-      <Button size="sm" busy={app.working(`${id}-retry`)} onclick={onretry}><RotateCcw /> Check or retry exact write</Button>
+      {#if canWriteEntry(app, actionOf(intent))}
+        <Button size="sm" busy={app.working(`${id}-retry`)} onclick={onretry}><RotateCcw /> Check or retry exact write</Button>
+      {:else}
+        <span class="text-xs">Your current access doesn’t allow retrying this write.</span>
+      {/if}
       <Button size="sm" variant="outline" onclick={() => copyText(intent.body)}><Copy /> Copy original request</Button>
       <Button size="sm" variant="ghost" onclick={onforget}><Trash2 /> Forget local attempt</Button>
     </div>

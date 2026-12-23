@@ -4,6 +4,8 @@
 
 use super::*;
 
+mod scoped;
+
 fn initial(workspace_id: Uuid) -> InitialInvitationRequest {
     InitialInvitationRequest {
         workspace_id,

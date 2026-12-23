@@ -23,7 +23,7 @@ impl AccessStore<'_> {
         };
         let hash = validate(workspace, &request, now)?;
         self.mutate(|tx| {
-            content::content_scope(tx, actor, workspace, Action::WriteContext, now)?;
+            content::content_scope(tx, actor, workspace, Action::ClearStatus, now)?;
             if matches!(actor, Actor::Credential(_)) {
                 return Err(ContentError::Forbidden.into());
             }

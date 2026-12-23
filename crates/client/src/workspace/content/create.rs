@@ -12,6 +12,20 @@ impl WorkspaceProfile {
     /// Create one shelf. There is no operation receipt or automatic retry;
     /// inspect workspace shelves if the outcome cannot be confirmed.
     pub async fn content_create_shelf(&mut self, request: &CreateShelf) -> anyhow::Result<Shelf> {
+        let draft = CreateShelfRequest {
+            workspace_id: request.workspace_id.clone(),
+            name: request.name.clone(),
+            description: request.description.clone(),
+            agent: None,
+        };
+        Ok(self.create_shelf(&draft).await?.node)
+    }
+
+    async fn create_shelf(
+        &mut self,
+        request: &CreateShelfRequest,
+    ) -> anyhow::Result<Attributed<Shelf>> {
+        validate::agent(request.agent.as_deref())?;
         input(
             &request.workspace_id,
             &request.name,
@@ -25,20 +39,40 @@ impl WorkspaceProfile {
             limit: Some(1),
         })
         .await?;
-        self.create_once("shelves/create", request, |value: &Shelf| {
-            validate::shelf(value, &request.workspace_id)?;
-            result(
-                &value.name,
-                &value.description,
-                &request.name,
-                &request.description,
-            )
-        })
+        self.create_once(
+            "shelves/create",
+            request,
+            request.agent.as_deref(),
+            |value: &Shelf| {
+                validate::shelf(value, &request.workspace_id)?;
+                result(
+                    &value.name,
+                    &value.description,
+                    &request.name,
+                    &request.description,
+                )
+            },
+        )
         .await
     }
 
     /// Create one book under an explicit shelf, without retrying an uncertain POST.
     pub async fn content_create_book(&mut self, request: &CreateBook) -> anyhow::Result<Book> {
+        let draft = CreateBookRequest {
+            workspace_id: request.workspace_id.clone(),
+            shelf_id: request.shelf_id.clone(),
+            name: request.name.clone(),
+            description: request.description.clone(),
+            agent: None,
+        };
+        Ok(self.create_book(&draft).await?.node)
+    }
+
+    async fn create_book(
+        &mut self,
+        request: &CreateBookRequest,
+    ) -> anyhow::Result<Attributed<Book>> {
+        validate::agent(request.agent.as_deref())?;
         input(
             &request.workspace_id,
             &request.name,
@@ -52,15 +86,20 @@ impl WorkspaceProfile {
             node_id: request.shelf_id.clone(),
         })
         .await?;
-        self.create_once("books/create", request, |value: &Book| {
-            validate::book(value, &request.workspace_id, Some(&request.shelf_id))?;
-            result(
-                &value.name,
-                &value.description,
-                &request.name,
-                &request.description,
-            )
-        })
+        self.create_once(
+            "books/create",
+            request,
+            request.agent.as_deref(),
+            |value: &Book| {
+                validate::book(value, &request.workspace_id, Some(&request.shelf_id))?;
+                result(
+                    &value.name,
+                    &value.description,
+                    &request.name,
+                    &request.description,
+                )
+            },
+        )
         .await
     }
 
@@ -83,12 +122,19 @@ impl WorkspaceProfile {
         &self,
         path: &str,
         request: &Q,
+        agent: Option<&str>,
         check: impl Fn(&T) -> anyhow::Result<()>,
-    ) -> anyhow::Result<T> {
-        let value = self.content_request(path, request).await.map_err(|error| {
+    ) -> anyhow::Result<Attributed<T>> {
+        let credential = self
+            .credential
+            .as_ref()
+            .context("missing workspace credential")?;
+        let value: Attributed<T> = self.content_request(path, request).await.map_err(|error| {
             anyhow::anyhow!("creation outcome unconfirmed ({error}); inspect the explicit parent listing before retrying")
         })?;
-        check(&value).map_err(|_response| anyhow::anyhow!(
+        validate::created_by(value.created_by.as_ref(), &credential.receipt.client_id, agent)
+            .and_then(|()| check(&value.node))
+            .map_err(|_response| anyhow::anyhow!(
             "creation response differs from the request; inspect the explicit parent listing before retrying"
         ))?;
         Ok(value)

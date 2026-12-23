@@ -13,8 +13,9 @@
   import {formFrozen} from '../../lib/identitySwitch.js';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {stamp} from '../../lib/notify.svelte';
-  import {clientRecoveryScope, invitationDeadline} from '../../lib/model.js';
-  import {changeClientAccess, FormDraft, roleLabel, roles, type Grant, type RecoveryScope, type Report} from './actions';
+  import {clientRecoveryScope, hasPermission, invitationDeadline} from '../../lib/model.js';
+  import {InvitationDraft} from './InviteForm.svelte';
+  import {changeClientAccess, FormDraft, roleLabel, type Grant, type RecoveryScope, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
@@ -27,19 +28,26 @@
   const workspace = $derived(app.workspace!);
   const scope = $derived(clientRecoveryScope(app.session, app.workspace) as RecoveryScope);
   const readmit = $derived(action === 'readmit');
-  const form = $derived(new FormDraft(`client-access:${app.workspace?.id}:${client.client_id}:${action}`, {role: 'read', hours: '24'}));
+  const draftKey = $derived(`client-access:${app.workspace?.id}:${client.client_id}:${action}`);
+  const form = $derived(readmit ? new InvitationDraft(app, draftKey, {hours: '24'}, 'readmit_client')
+    : new FormDraft(draftKey, {hours: '24'}));
+  const access = $derived(form instanceof InvitationDraft ? form.role : null);
+  const allowed = $derived(!client.client_disabled && (readmit
+    ? client.revoked_at !== null && Boolean(access?.value)
+    : scope.kind === 'instance' || (client.revoked_at === null && hasPermission(app.session, workspace, 'recover_client'))));
   const id = $derived(`client-access-${action}`);
   onMount(() => document.getElementById(`${id}-${readmit ? 'role' : 'hours'}`)?.focus());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (frozen || !allowed) return;
     void app.run(async () => {
       const submitted = form;
       if (app.pending) throw new Error('Resolve the original client access action first.');
       const expires_at = invitationDeadline(submitted.get('hours'));
-      const role = readmit ? submitted.get('role') : undefined;
+      const role = access?.value;
       const change = {action, expires_at, role};
-      await changeClientAccess(app, onoutcome, workspace, client, change, () => confirmAction({
+      await changeClientAccess(app, onoutcome, workspace, client, change, async () => await confirmAction({
         title: readmit ? 'Readmit this client?' : 'Recover credentials?',
         body: readmit
           ? (unused ? 'This permanently closes group enrollment, even if nobody joins.' : 'The client gets new access when it joins. Earlier grants stay revoked.')
@@ -53,7 +61,7 @@
           {label: 'Expires', value: stamp(expires_at)},
         ],
         confirm: readmit ? 'Create readmission invitation' : 'Create recovery invitation',
-      }), () => submitted.drop());
+      }) && allowed && role === access?.value, () => submitted.drop());
     }, `client-access-submit:${action}`);
   }
 
@@ -87,9 +95,10 @@
   </div>
   <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 text-sm @min-[40rem]/recovery:grid-cols-2 @min-[40rem]/recovery:grid-rows-[auto_1fr] @min-[40rem]/recovery:gap-x-12">
     <div class="grid min-w-0 gap-4">
-      {#if readmit}
-        <Field id={`${id}-role`} label="Workspace access">
-          <Select id={`${id}-role`} options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
+      {#if readmit && access}
+        <Field id={`${id}-role`} label="Workspace access" hint={access.hint}>
+          <Select id={`${id}-role`} options={access.options} required placeholder={access.value ? undefined : 'Choose access'}
+            aria-describedby={access.hint ? `${id}-role-hint` : undefined} bind:value={() => access?.value ?? '', value => form.set('role', value)} />
         </Field>
       {/if}
       <Field id={`${id}-hours`} label="Invitation lifetime">
@@ -118,7 +127,7 @@
           <PixelArt icon="letter" class="w-5 text-primary" /> Before you share
         </h3>
         <p>Share privately. The client needs a <strong>fresh key</strong> and a <strong>new, empty profile</strong>.</p>
-        <p>Earlier invitations <strong>aren’t canceled</strong>. Revoke any you couldn’t deliver.</p>
+        <p>Earlier invitations <strong>aren’t canceled</strong>. Arrange to revoke any you couldn’t deliver.</p>
       {/if}
       <details class="group">
         <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded font-medium text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
@@ -132,7 +141,7 @@
       </details>
     </div>
     <div class="flex min-w-0 flex-wrap gap-2">
-      <Button type="submit" busy={app.working(`client-access-submit:${action}`)}>
+      <Button type="submit" disabled={!allowed} busy={app.working(`client-access-submit:${action}`)}>
         {readmit ? 'Create readmission invitation' : 'Create recovery invitation'}
       </Button>
       {#if form.touched}<Button variant="ghost" onclick={discard}>Discard draft</Button>{/if}

@@ -115,8 +115,10 @@
         confirm: 'Clear instructions',
         destructive: true,
       })) return;
+      if (!editable) return;
       const next = new GuidanceIntent(app.session as Session, board.scope, board.revision, text);
       await app.verify();
+      if (!editable) return;
       app.pending = next;
       await send(next);
     }, `${busyKey}:save`);
@@ -259,6 +261,8 @@
             </p>
           {:else if app.workspace?.archived}
             <p><strong>Reactivate this workspace</strong> before editing its instructions.</p>
+          {:else if !app.instanceScope}
+            <p>You need permission to <strong>publish guidance</strong> in this workspace.</p>
           {:else}
             <p>Use an <strong>owner or admin key</strong> for this workspace to edit its instructions.</p>
           {/if}
@@ -377,7 +381,7 @@
             <GitCompare aria-hidden="true" /> Compare current guidance
           </Button>
           <Button size="sm" variant={conflict ? 'outline' : 'default'} disabled={!editable} busy={app.working(`${busyKey}:retry`)}
-            onclick={() => app.run(() => send(original), `${busyKey}:retry`)}>Retry exact save</Button>
+            onclick={() => editable && app.run(() => send(original), `${busyKey}:retry`)}>Retry exact save</Button>
           <Button size="sm" variant="ghost" onclick={() => copyText(JSON.parse(original.body).text)}><Copy aria-hidden="true" /> Copy draft</Button>
           <Button size="sm" variant="ghost" busy={app.working(`${busyKey}:forget`)} onclick={forget}>Forget local attempt</Button>
         </div>
@@ -408,5 +412,12 @@
         <RefreshCw aria-hidden="true" /> Reload guidance
       </Button>
     </Alert>
+  {/if}
+  {#if !editable && edited && !intent}
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <span>Local draft only. Publishing is unavailable.</span>
+      <Button size="sm" variant="outline" onclick={() => copyText(text)}><Copy aria-hidden="true" /> Copy draft</Button>
+      <Button size="sm" variant="ghost" busy={app.working(`${busyKey}:reload`)} onclick={reload}>Discard and reload</Button>
+    </div>
   {/if}
 </section>

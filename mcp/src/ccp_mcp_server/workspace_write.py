@@ -7,15 +7,20 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Annotated, Any
 
 from fastmcp.exceptions import ToolError
+from pydantic import Field
 
 from .workspace_payload import StrictRequest, bounded_text, encode_request
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_values import canonical_uuid, object_result
 
 MAX_REQUEST = 64 * 1024
+AgentLabel = Annotated[
+    str | None,
+    Field(description="Self-reported label, up to 256 UTF-8 bytes. The server sets created_by."),
+]
 
 
 def node_input(workspace: str, name: str, description: str) -> None:
@@ -29,6 +34,16 @@ def node_input(workspace: str, name: str, description: str) -> None:
 
 
 def encode(payload: dict[str, Any]) -> bytes:
+    agent = payload.get("agent")
+    if agent is None:
+        # Omit the extension for older clients and servers with strict requests.
+        payload = {key: value for key, value in payload.items() if key != "agent"}
+    else:
+        if not isinstance(agent, str):
+            raise ToolError("invalid workspace agent label type")
+        bounded_text(agent, 256)
+        if not agent or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in agent):
+            raise ToolError("agent labels must be nonempty without control characters")
     return encode_request(payload, MAX_REQUEST)
 
 
@@ -37,6 +52,7 @@ class ShelfDraft(StrictRequest):
     workspace_id: str
     name: str
     description: str = ""
+    agent: AgentLabel = None
 
     def payload(self) -> bytes:
         node_input(self.workspace_id, self.name, self.description)
@@ -49,6 +65,7 @@ class BookDraft(StrictRequest):
     shelf_id: str
     name: str
     description: str = ""
+    agent: AgentLabel = None
 
     def payload(self) -> bytes:
         canonical_uuid(self.shelf_id)
@@ -68,8 +85,8 @@ def validate_creation_arguments(name: str, arguments: dict[str, Any] | None) -> 
     if (
         not isinstance(arguments["profile"], str)
         or not isinstance(request, dict)
-        or not required <= set(request) <= required | {"description"}
-        or not all(isinstance(value, str) for value in request.values())
+        or not required <= set(request) <= required | {"description", "agent"}
+        or not all(isinstance(value, str) for key, value in request.items() if key != "agent")
     ):
         raise ToolError("invalid creation request fields or types")
     # Reject before older SDK versions can log validation errors with input values.

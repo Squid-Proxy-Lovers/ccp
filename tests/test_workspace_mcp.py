@@ -662,6 +662,8 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
             {"workspace_id": str(uuid4()), "name": "valid", "owner_client_id": "PRIVATE_BODY"},
             {"workspace_id": str(uuid4()), "name": 1, "description": "PRIVATE_BODY"},
             {"workspace_id": str(uuid4()), "name": "valid", "description": None},
+            {"workspace_id": str(uuid4()), "name": "valid", "agent": "PRIVATE_BODY\n"},
+            {"workspace_id": str(uuid4()), "name": "valid", "agent": {"id": "PRIVATE_BODY"}},
         ]:
             invalid = SimpleNamespace(
                 message=SimpleNamespace(
@@ -690,6 +692,18 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
             await middleware.on_call_tool(context, AsyncMock(return_value={"ok": True})),
             {"ok": True},
         )
+
+    def test_agent_is_optional_and_omitted_from_legacy_payloads(self):
+        workspace, parent = str(uuid4()), str(uuid4())
+        shelf = ShelfDraft(workspace, "notes")
+        book = BookDraft(workspace, parent, "notes")
+        for request in [shelf, book]:
+            self.assertNotIn("agent", json.loads(request.payload()))
+        for request in [
+            ShelfDraft(workspace, "notes", agent="research"),
+            BookDraft(workspace, parent, "notes", agent="research"),
+        ]:
+            self.assertEqual(json.loads(request.payload())["agent"], "research")
 
     async def test_explicit_payload_uses_private_generated_path_without_data_in_argv(self):
         workspace, parent = str(uuid4()), str(uuid4())
@@ -730,6 +744,9 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
                 ("office", ShelfDraft("--profile=/outside", "valid")),
                 ("office", ShelfDraft(workspace, " \n ")),
                 ("office", ShelfDraft(workspace, "bad\nname")),
+                ("office", ShelfDraft(workspace, "valid", agent="")),
+                ("office", ShelfDraft(workspace, "valid", agent="é" * 129)),
+                ("office", ShelfDraft(workspace, "valid", agent="bad\nagent")),
                 ("office", ShelfDraft(workspace, "é" * 129)),
                 ("office", ShelfDraft(workspace, "valid", "x" * 4097)),
                 ("office", ShelfDraft(workspace, "valid", "\ud800")),
@@ -749,7 +766,16 @@ class WorkspaceWriteTests(unittest.IsolatedAsyncioTestCase):
         with WorkspaceRuntime(self.config()) as runtime:
             runtime.process.run_input = AsyncMock()
             async with Client(build_server(runtime)) as client:
-                for claim in ["profile_path", "owner_client_id", "admin_key", "operation_id"]:
+                for claim in [
+                    "profile_path",
+                    "owner_client_id",
+                    "admin_key",
+                    "operation_id",
+                    "created_by",
+                    "client_id",
+                    "credential_id",
+                    "admin_principal_id",
+                ]:
                     result = await client.call_tool(
                         "workspace_create_shelf",
                         {

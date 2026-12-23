@@ -20,7 +20,7 @@ impl AccessStore<'_> {
             authorize(
                 tx,
                 actor,
-                request.scope.action(),
+                request.scope.view_action(),
                 request.scope.workspace(),
                 now,
             )?;

@@ -2,13 +2,14 @@
 import {mountedView} from '../../lib/viewLifecycle.js';
 // Per-visit state for workspace settings. Writes follow the original panel:
 // lifecycle and ownership transfer have no operation ID and are never resent;
-// retention changes carry an operation ID and the loaded base revision. After
+// policy changes carry an operation ID and the loaded base revision. After
 // any acknowledged or unconfirmed write the cards freeze until a fresh read.
 import {ReadTask} from '../../lib/readTask.js';
 import {app as panelApp} from '../../lib/app.svelte';
-import {LifecycleAttempt, RetentionIntent, TransferAttempt, WorkspaceDeletionIntent, canManageTeam, canTransferOwnership,
-  deletionPreview, retentionPolicy, retentionSeconds, workspaceSnapshot} from '../../lib/model.js';
+import {LifecycleAttempt, RetentionIntent, TransferAttempt, WorkspaceDeletionIntent, canChangeLifecycle, canDeleteWorkspace,
+  canManageTeam, canTransferOwnership, deletionPreview, hasPermission, retentionPolicy, retentionSeconds, workspaceSnapshot} from '../../lib/model.js';
 import type {Session, Workspace} from '../../lib/types';
+import {STRUCTURE, StructureIntent, structurePolicy, type StructurePolicy, type StructureTarget} from './structure';
 import {DELETION, startDeletion, tracked} from './deletion';
 
 const RETENTION_GET = '/api/v1/admin/content/retention/get';
@@ -19,7 +20,7 @@ const ROSTER_PAGE = 32;
 export interface Policy { workspace_id: string; revision: number; retention_seconds: number | null; changed_at: number | null }
 export interface Admin { id: string; name: string; enabled: boolean; is_owner: boolean }
 export interface Preview { workspace_id: string; name: string; lifecycle_revision: number }
-export type Attempt = LifecycleAttempt | RetentionIntent | TransferAttempt;
+export type Attempt = LifecycleAttempt | RetentionIntent | StructureIntent | TransferAttempt;
 /** `pending`: outcome unknown. `forgotten`: local tracking dropped, copy kept. `discarded`: copy dropped too. */
 export interface Uncertain { attempt: Attempt; error: string; observation: string; stage: 'pending' | 'forgotten' | 'discarded' }
 
@@ -37,6 +38,9 @@ export const describePolicy = (seconds: number | null): string => seconds === nu
 export class SettingsState {
   #app = mountedView(panelApp);
   #policyRead = new ReadTask(this.#app);
+  #structureRead = new ReadTask(this.#app);
+  structure = $state.raw<StructurePolicy | null>(null);
+  structureError = $state(false);
   #rosterRead = new ReadTask(this.#app);
   policy = $state.raw<Policy | null>(null);
   policyError = $state('');
@@ -63,9 +67,10 @@ export class SettingsState {
   get session(): Session { return this.#app.session as Session; }
   get workspace(): Workspace { return this.#app.workspace as Workspace; }
   get ownerTools(): boolean { return Boolean(this.#app.session && canManageTeam(this.#app.session, this.#app.workspace)); }
+  get canManageRetention(): boolean { return this.#app.writable() && hasPermission(this.session, this.workspace, 'manage_retention'); }
 
   async init(): Promise<void> {
-    await Promise.all([this.loadPolicy(), this.loadRoster(null)]);
+    await Promise.all([this.loadPolicy(), this.loadRoster(null), this.ownerTools && this.loadStructure()]);
   }
 
   // ---- reads ---------------------------------------------------------------
@@ -81,6 +86,15 @@ export class SettingsState {
       finish: () => { this.loading = false; },
     });
     return policy ?? null;
+  }
+
+  async loadStructure(): Promise<void> {
+    if (!this.#app.writable() || !this.ownerTools) { this.structure = null; return; }
+    const id = this.workspace.id;
+    await this.#structureRead.run(async app => structurePolicy(await app.read(STRUCTURE + 'get', {workspace_id: id}), id), {
+      receive: value => { this.structure = value; this.structureError = false; },
+      error: () => { this.structure = null; this.structureError = true; },
+    });
   }
 
   async loadRoster(after: string | null): Promise<void> {
@@ -100,7 +114,7 @@ export class SettingsState {
 
   /** Header reload preserves selections and unfinished local form state. */
   async reloadMounted(): Promise<void> {
-    const [policy] = await Promise.all([this.loadPolicy(), this.loadRoster(this.rosterAfter)]);
+    const [policy] = await Promise.all([this.loadPolicy(), this.loadRoster(this.rosterAfter), this.ownerTools && this.loadStructure()]);
     if (policy && !this.#app.dirty && !this.#app.pending) this.frozen = false;
   }
 
@@ -121,7 +135,7 @@ export class SettingsState {
   async refresh(): Promise<Policy | null> {
     await this.#app.inspectWorkspace();
     this.#resetLocal();
-    const [policy] = await Promise.all([this.loadPolicy(), this.loadRoster(null)]);
+    const [policy] = await Promise.all([this.loadPolicy(), this.loadRoster(null), this.ownerTools && this.loadStructure()]);
     return policy;
   }
 
@@ -141,12 +155,12 @@ export class SettingsState {
     if (!await this.#app.confirmAction({title: 'Discard this local draft?', body: 'Any forgotten server request remains uncancelled.',
       confirm: 'Discard draft', destructive: true})) return;
     this.#app.clean();
-    this.#app.notice('Local configuration draft discarded. Current policy is still unavailable.');
+    this.#app.notice(this.policy ? 'Local configuration draft discarded.' : 'Local configuration draft discarded. Current policy is still unavailable.');
   }
 
   // ---- lifecycle -------------------------------------------------------------
   async toggleLifecycle(): Promise<void> {
-    if (!this.#app.mayLeave()) return;
+    if (!canChangeLifecycle(this.session, this.workspace) || !this.#app.mayLeave()) return;
     const workspace = this.workspace;
     const ok = await this.#app.confirmAction(workspace.archived
       ? {title: 'Reactivate workspace?', confirm: 'Reactivate workspace',
@@ -155,6 +169,7 @@ export class SettingsState {
         body: `Archive ${workspace.name}? Context stays readable; content writes and new admission stop, and timed cleanup pauses.`});
     if (!ok) return;
     await this.#app.verify();
+    if (!canChangeLifecycle(this.session, this.workspace) || this.workspace.archived !== workspace.archived) return;
     const attempt = new LifecycleAttempt(this.session, workspace);
     this.#app.pending = attempt;
     try {
@@ -173,6 +188,52 @@ export class SettingsState {
     } catch (error) { this.#uncertainFrom(attempt, error); }
   }
 
+  async toggleStructure(target: StructureTarget): Promise<void> {
+    const current = this.structure;
+    if (!current || this.frozen || !this.ownerTools || !this.#app.writable() || !this.#app.mayLeave()) return;
+    const allowed = target === 'shelves' ? current.clients_create_shelves : current.clients_create_books;
+    const intent = new StructureIntent(this.session, current, target);
+    if (!await this.#app.confirmAction({
+      title: allowed ? `Restrict new ${target} to administrators?` : `Allow clients to create ${target}?`,
+      body: `This applies to all clients with write access in ${this.workspace.name}. Existing content stays unchanged.`,
+      confirm: allowed ? 'Restrict creation' : 'Allow creation',
+    })) return;
+    await this.changeStructure(intent);
+  }
+
+  async changeStructure(intent: StructureIntent): Promise<void> {
+    if (this.#app.pending && this.#app.pending !== intent) throw new Error('Resolve the original request first.');
+    await this.#app.verify();
+    if (!this.ownerTools || !this.#app.writable() || this.workspace.id !== intent.workspace_id) return;
+    const request = intent.request(this.session);
+    this.#app.pending = intent;
+    try {
+      intent.receipt(await this.#app.wire(STRUCTURE + 'change', request.body, request.proof));
+    } catch (error) {
+      const failure = error as {status?: number; code?: string};
+      if (!this.uncertain && failure.status === 409 && failure.code === 'content_conflict') {
+        this.#app.pending = null;
+        this.structure = null;
+        this.#app.notice('Someone else changed these permissions. Review the latest settings and try again.', 'warning');
+        await this.loadStructure();
+        return;
+      }
+      this.#uncertainFrom(intent, error);
+      return;
+    }
+    this.#app.pending = null;
+    this.uncertain = null;
+    this.frozen = true;
+    this.structure = null;
+    try {
+      await this.refresh();
+      this.#app.notice('Creation permissions saved.', 'success');
+    } catch (error) {
+      this.structureError = true;
+      this.#app.notice(`Creation permissions saved. Refresh failed. ${message(error)}`, 'warning');
+    }
+  }
+
   // ---- retention -------------------------------------------------------------
   retentionDraft(): void {
     const policy = this.policy;
@@ -182,6 +243,7 @@ export class SettingsState {
   }
 
   async enableRetention(): Promise<void> {
+    if (!this.canManageRetention) return;
     if (this.#app.pending) throw new Error('Resolve or explicitly forget the original request first.');
     const policy = this.policy;
     if (!policy) return;
@@ -191,7 +253,7 @@ export class SettingsState {
 
   async disableRetention(): Promise<void> {
     const policy = this.policy;
-    if (!policy || !this.#app.mayLeave()) return;
+    if (!policy || !this.canManageRetention || !this.#app.mayLeave()) return;
     if (!await this.#app.confirmAction({title: 'Disable timed cleanup?', confirm: 'Disable timed cleanup', destructive: true,
       body: 'Archive clocks are removed and entries return to manual retention.'})) return;
     await this.changeRetention(new RetentionIntent(this.session, policy, null, false));
@@ -201,6 +263,7 @@ export class SettingsState {
   async changeRetention(intent: RetentionIntent): Promise<void> {
     if (this.#app.pending && this.#app.pending !== intent) throw new Error('Resolve the original request first.');
     await this.#app.verify();
+    if (!this.canManageRetention || intent.workspace_id !== this.workspace.id) return;
     this.#app.pending = intent;
     let saved: Policy;
     try {
@@ -254,11 +317,12 @@ export class SettingsState {
   async submitTransfer(): Promise<void> {
     if (this.#app.pending) throw new Error('Resolve the original request before another transfer.');
     const workspace = this.workspace, admin = this.admin;
-    if (!admin) return;
+    if (!admin || !canTransferOwnership(this.session, workspace, admin)) return;
     const attempt = new TransferAttempt(this.session, workspace, admin, this.transfer.delivered, this.transfer.target.trim());
     if (!await this.#app.confirmAction({title: 'Transfer ownership?', confirm: 'Transfer ownership', destructive: true,
-      body: `Transfer ${workspace.name} (${workspace.id}) to ${admin.name} (${admin.id})? All former-owner workspace keys, including this login, will lose authority. The recipient’s existing key becomes the owner key.`})) return;
+      body: `Transfer ${workspace.name} (${workspace.id}) to ${admin.name} (${admin.id})? All former-owner workspace keys, including this login, will lose authority. Only the recipient’s unrestricted keys gain owner powers.`})) return;
     await this.#app.verify();
+    if (!canTransferOwnership(this.session, this.workspace, admin)) return;
     this.#app.pending = attempt;
     try {
       const request = attempt.request(this.session);
@@ -268,7 +332,7 @@ export class SettingsState {
     this.#app.pending = null;
     this.#app.clean();
     this.frozen = true;
-    this.#app.lock(`Ownership transfer confirmed for workspace ${workspace.name} (${workspace.id}). New owner: ${admin.name} (${admin.id}). All former-owner workspace keys have been revoked. Sign in using the new owner’s existing workspace key. No new secret was created. Other workspace/global roles and stored content are preserved.`);
+    this.#app.lock(`Ownership transfer confirmed for workspace ${workspace.name} (${workspace.id}). New owner: ${admin.name} (${admin.id}). All former-owner workspace keys have been revoked. Use an unrestricted key for the new owner to manage this workspace. No new secret was created. Other workspace/global roles and stored content are preserved.`);
   }
 
   // ---- unconfirmed writes ----------------------------------------------------
@@ -289,7 +353,10 @@ export class SettingsState {
     if (!current) return;
     const id = current.attempt.workspace_id;
     let text: string;
-    if (current.attempt.kind === 'retention') {
+    if (current.attempt.kind === 'structure') {
+      const policy = structurePolicy(await this.#app.read(STRUCTURE + 'get', {workspace_id: id}), id);
+      text = `Revision ${policy.revision} · Shelves ${policy.clients_create_shelves ? 'on' : 'off'} · Books ${policy.clients_create_books ? 'on' : 'off'}`;
+    } else if (current.attempt.kind === 'retention') {
       const policy = retentionPolicy(await this.#app.read(RETENTION_GET, {workspace_id: id}), id) as Policy;
       text = `Last read policy revision ${policy.revision}: ${describePolicy(policy.retention_seconds)}. The original request and base are unchanged.`;
     } else {
@@ -334,7 +401,7 @@ export class SettingsState {
 
   // ---- permanent deletion ----------------------------------------------------
   async prepareDeletion(): Promise<void> {
-    if (!this.#app.mayLeave()) return;
+    if (!canDeleteWorkspace(this.session, this.workspace) || !this.#app.mayLeave()) return;
     if (tracked(this.#app)) {
       this.#app.notice('Copy or explicitly forget the existing deletion tracking before preparing another deletion.', 'warning');
       return;

@@ -114,7 +114,7 @@ for (const name of ['InitialGroupForm', 'InviteForm']) test(`${name} enforces ${
     scope: {kind: 'workspace', workspace_id: id, role: 'owner'}}};
   const app = {session, workspace: {id, name: 'Workspace', archived: false}, pending: name === 'InviteForm' ? {body: 'original'} : null,
     run: fn => { running = fn(); return running; }};
-  const context = {$derived: value => value, formFrozen: () => false, app, form: {get: key => key === 'role' ? 'read' : '', drop() {}}, LinkAttempt, linkFields: () => ({}),
+  const context = {$derived: value => value, formFrozen: () => false, app, role: {value: 'read'}, form: {get: key => key === 'role' ? 'read' : '', drop() {}}, LinkAttempt, linkFields: () => ({}),
     enrollment: {workspace_id: id, phase: 'unused', closed_at: null, has_admission_history: false, workspace_archived: false, can_open: true, invitation: null},
     changeLink: async () => { calls++; }, onoutcome() {}, confirmAction: async () => { confirmations++; return true; }};
   await componentCallback(`views/access/${name}.svelte`, '  function submit(', '\n  async function discard()', context,

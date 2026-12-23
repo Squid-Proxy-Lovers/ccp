@@ -5,22 +5,23 @@
 // re-checks the session before any one-time secret is shown.
 import {
   invitationPage, invitationStatus, recoveryPage, recoveryStatus, enrollmentStatus,
-  AdmissionAttempt, EnrollmentAttempt, ClientAccessAttempt, SecurityAttempt,
+  AdmissionAttempt, EnrollmentAttempt, ClientAccessAttempt, SecurityAttempt, canManageTeam,
 } from '../../lib/model.js';
 import {LinkAttempt} from '../../lib/link_issuance.js';
 import {app as panelApp, type ViewApp} from '../../lib/app.svelte';
 import {verifySession} from '../../lib/sessionRequests.js';
 import type {Session, Workspace} from '../../lib/types';
+import {knownPermissions, type Permissions} from '../../lib/permissions';
 
 export interface Grant {
   id: string; client_id: string; client_name: string; role: string;
   revoked_at: number | null; client_disabled: boolean;
 }
 export interface GrantPage { grants: Grant[]; next_cursor: string | null }
-export interface Admin { id: string; name: string; is_owner: boolean; enabled: boolean }
+export interface Admin { id: string; name: string; is_owner: boolean; enabled: boolean; permissions: Permissions }
 export interface WorkspaceKey {
   id: string; name: string; principal_id: string; revoked_at: number | null;
-  expires_at: number | null; role_active: boolean;
+  expires_at: number | null; role_active: boolean; permissions: Permissions;
 }
 export interface InvitationStatus {
   invitation_id: string; uses: number; max_uses: number | null; expires_at: number | null;
@@ -317,23 +318,72 @@ export async function changeClientAccess(app: ViewApp, report: Report, workspace
 // ---- administrators and keys ------------------------------------------------------
 
 export type SecurityAction = 'team/appoint' | 'team/revoke' | 'keys/issue' | 'keys/revoke';
-const SECURITY_DONE: Record<SecurityAction, string> = {
+type PermissionAction = 'team/permissions' | 'keys/permissions';
+const SECURITY_DONE: Record<SecurityAction | PermissionAction, string> = {
   'team/appoint': 'Administrator appointed', 'team/revoke': 'Administrator removed', 'keys/issue': 'Admin key issued', 'keys/revoke': 'Admin key revoked',
+  'team/permissions': 'Administrator permissions updated', 'keys/permissions': 'Key permissions updated',
 };
+
+export function keyExpired(key: WorkspaceKey, now = Date.now()): boolean {
+  return key.expires_at !== null && key.expires_at * 1000 <= now;
+}
+
+export async function changePermissions(app: ViewApp, report: Report, admin: Admin, key: WorkspaceKey | undefined,
+  permissions: Permissions, ask: () => Promise<boolean>): Promise<void> {
+  const session = app.session, workspace = app.workspace;
+  if (!session || !workspace || !canManageTeam(session, workspace)) throw new Error('Use this workspace’s unrestricted owner key.');
+  if (!app.mayLeave()) return;
+  if (!knownPermissions((key ?? admin).permissions) || !knownPermissions(permissions)) {
+    throw new Error('Refresh the team to verify permissions before editing.');
+  }
+  if (key) {
+    if (key.principal_id !== admin.id || key.id === session.identity.key_id || key.revoked_at !== null || !admin.enabled || !key.role_active || keyExpired(key)) {
+      throw new Error('Choose another active key. Your current login key must stay unrestricted.');
+    }
+  } else if (admin.is_owner || admin.id === session.identity.principal_id) {
+    throw new Error('The owner account always has full access.');
+  }
+
+  const action = key ? 'keys/permissions' : 'team/permissions';
+  const body = {workspace_id: workspace.id, ...(key ? {key_id: key.id} : {principal_id: admin.id}),
+    permissions, expected_permissions: (key ?? admin).permissions};
+  const attempt = new SecurityAttempt(session, action, body) as Attempt;
+  if (!await ask() || !app.mayLeave()) return;
+  if (key && keyExpired(key)) throw new Error('This key has expired.');
+  await submitSecurity(app, report, attempt, action, body, () => {});
+}
 
 export async function changeSecurity(app: ViewApp, report: Report, action: SecurityAction, body: Record<string, any>, settleDraft: () => void = () => {}, ask?: () => Promise<boolean>): Promise<void> {
   const attempt = new SecurityAttempt(app.session, action, body) as Attempt;
+  await submitSecurity(app, report, attempt, action, body, settleDraft, ask);
+}
+
+async function submitSecurity(app: ViewApp, report: Report, attempt: Attempt, action: SecurityAction | PermissionAction,
+  body: Record<string, any>, settleDraft: () => void, ask?: () => Promise<boolean>): Promise<void> {
   const issuing = action === 'team/appoint' || action === 'keys/issue';
+  const editing = action === 'team/permissions' || action === 'keys/permissions';
+  const refusal = issuing ? 'The key creation response could not be verified.'
+    : editing ? 'The permission change could not be verified.' : 'The revocation response could not be verified.';
   const sent = await send(app, attempt, result => issuing
     ? typeof result?.key_id === 'string' && typeof result.principal_id === 'string' && nonEmpty(result.secret)
       && !(action === 'keys/issue' && result.principal_id !== body.principal_id)
       && !(action === 'team/appoint' && body.principal.kind === 'existing' && result.principal_id !== body.principal.principal_id)
     : result?.completed === true,
-  issuing ? 'The key creation response could not be verified.' : 'The revocation response could not be verified.', {createsSecret: issuing, settleDraft, ask});
+  refusal, {createsSecret: issuing, settleDraft, ask});
   if (!sent) return;
   const operation = sent.operation;
   if ('error' in sent) {
-    unconfirmed(operation, report, wording.security, attempt, sent.error, async () => {
+    if (editing && 'status' in sent.error && sent.error.status === 409 &&
+      'code' in sent.error && sent.error.code === 'content_conflict') {
+      operation.pending = null;
+      report({phase: 'discarded', title: 'Permissions changed elsewhere',
+        body: 'Your changes weren’t saved. Review the latest permissions before editing again.',
+        reread: 'Reload team'});
+      return;
+    }
+    const words = editing ? {...wording.security, pendingTitle: 'Permission change not confirmed',
+      pendingBody: 'Compare the current permissions with the original request before making another change.'} : wording.security;
+    unconfirmed(operation, report, words, attempt, sent.error, async () => {
       const admins = await operation.read('/api/v1/admin/team/list', {workspace_id: attempt.workspace_id, limit: 16});
       const keys = await operation.read('/api/v1/admin/keys/list', {workspace_id: attempt.workspace_id, limit: 16});
       return {note: 'Observed first pages only; this does not confirm this request’s outcome. Use the full paginated view after forgetting locally.', text: text({admins, keys})};
@@ -343,7 +393,7 @@ export async function changeSecurity(app: ViewApp, report: Report, action: Secur
   const {result} = sent;
   const confirmed = `${SECURITY_DONE[action]}. ` + (result.key_id
     ? `Principal ${result.principal_id}; new key ${result.key_id}. ` : `Target ${body.key_id || body.principal_id}. `);
-  if (body.key_id && body.key_id === operation.session?.identity.key_id) {
+  if (action === 'keys/revoke' && body.key_id === operation.session?.identity.key_id) {
     operation.lock(confirmed + 'Your current login key was revoked. Sign in using another owner key, or ask the host operator for local owner-key recovery.');
     return;
   }
@@ -351,7 +401,7 @@ export async function changeSecurity(app: ViewApp, report: Report, action: Secur
     ? 'Its one-time secret is retained below because the session could not be checked. Sign in using a valid workspace owner key, inspect keys, issue a replacement for this principal and revoke the undelivered key. Do not repeat appointment by name.'
     : 'Read current metadata after signing in with a valid owner key.'))) return;
   report({phase: 'done', title: SECURITY_DONE[action], message: confirmed.trim(), reread: wording.security.reread,
-    note: 'Refresh the team to see current access. Keys are shown only once.'});
+    note: editing ? 'Return to the team to see current permissions.' : 'Refresh the team to see current access. Keys are shown only once.'});
   operation.notice(result.key_id ? 'Save the new key privately before leaving.' : SECURITY_DONE[action] + '.', 'success');
 }
 

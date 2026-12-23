@@ -16,8 +16,8 @@
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {stamp} from '../../lib/notify.svelte';
   import {ReadTask} from '../../lib/readTask.js';
-  import {invitationPage} from '../../lib/model.js';
-  import InviteForm from './InviteForm.svelte';
+  import {hasPermission, invitationPage} from '../../lib/model.js';
+  import InviteForm, {invitationRoles} from './InviteForm.svelte';
   import InitialGroupForm from './InitialGroupForm.svelte';
   import ReadmitCard from './ReadmitCard.svelte';
   import {changeAdmission, FormDraft, roleLabel, type Enrollment, type Grant, type Invitation, type Report} from './actions';
@@ -37,10 +37,16 @@
   const groupDraft = new FormDraft(`initial-group:${app.workspace?.id}`);
   const inviteDraft = new FormDraft(`invite:${app.workspace?.id}`);
   let readmitting = $state(false);
-  const canInvite = $derived(app.writable() && !initialOpen);
-  const canReadmit = $derived(!workspace.archived && !initialOpen && grants.some(g => g.revoked_at !== null && !g.client_disabled));
-  const form = $derived(configuring && enrollment?.can_open ? 'group' : composing && canInvite ? 'individual'
-    : readmitting && !workspace.archived && !initialOpen ? 'readmit' : null);
+  const canInvite = $derived(!initialOpen && invitationRoles(app).length > 0);
+  const canOpen = $derived(enrollment?.can_open && invitationRoles(app, 'open_enrollment').length > 0);
+  const hasCandidate = $derived(grants.some(g => g.revoked_at !== null && !g.client_disabled));
+  const canReadmit = $derived(!initialOpen && invitationRoles(app, 'readmit_client').length > 0);
+  const canClose = $derived(hasPermission(app.session, workspace, 'close_enrollment'));
+  const canRevoke = $derived(hasPermission(app.session, workspace, 'revoke_invitation'));
+  const mayRevoke = (item: Invitation) => !item.status.revoked && canRevoke
+    && (item.kind !== 'initial_group' || item.status.initial_closed || canClose);
+  const form = $derived(configuring && canOpen ? 'group' : composing && canInvite ? 'individual'
+    : readmitting && canReadmit ? 'readmit' : null);
   const columns = 'gap-x-3 px-3 @min-[44rem]:grid-cols-[minmax(0,1.15fr)_7rem_6rem_minmax(0,1fr)_7rem_1rem]';
 
   // Only the open panel belongs to this tab. Typed fields stay in their
@@ -88,6 +94,7 @@
           {label: 'Workspace', value: workspace.name},
           {label: kindLabel(item) + ' invitation ID', value: id, identifier: true},
         ]})) return;
+      if (!mayRevoke(item)) return;
       await changeAdmission(app, onoutcome, workspace, 'revoke', {workspace_id: workspace.id, invitation_id: id});
     }, `revoke-invitation:${id}`);
   }
@@ -134,12 +141,12 @@
         </Popover>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        {#if canReadmit}
+        {#if canReadmit && hasCandidate}
           <Button id="invite-readmit" size="sm" variant="ghost" onclick={() => (readmitting = true)}>
             <UserRoundPlus aria-hidden="true" /> Readmit client
           </Button>
         {/if}
-        {#if enrollment?.can_open}
+        {#if canOpen}
           <Button id="invite-group" size="sm" variant="outline" onclick={() => (configuring = true)}>
             <UsersRound aria-hidden="true" /> {groupDraft.touched ? 'Resume group draft' : 'Configure initial group'}
           </Button>
@@ -153,9 +160,9 @@
     </div>
 
     {#if workspace.archived}
-      <p class="text-sm text-muted-foreground">This workspace is <strong class="font-semibold text-foreground">archived</strong>. You can still revoke invitations.</p>
+      <p class="text-sm text-muted-foreground">This workspace is <strong class="font-semibold text-foreground">archived</strong>. New invitations are paused.</p>
     {:else if initialOpen}
-      <p class="text-sm text-muted-foreground">Close the initial group in <strong class="font-semibold text-foreground">Enrollment</strong> before inviting individual clients.</p>
+      <p class="text-sm text-muted-foreground">Individual invitations are paused until the initial group closes in <strong class="font-semibold text-foreground">Enrollment</strong>.</p>
     {/if}
 
     {#if error}
@@ -232,12 +239,14 @@
                       <div><dt>Initial enrollment</dt><dd>{status.initial_closed ? 'Closed' : 'Closure not observed'}</dd></div>
                     {/if}
                   </dl>
-                  {#if !status.revoked}
+                  {#if mayRevoke(item)}
                     <Button size="sm" variant="ghost" class="-ml-3 text-destructive hover:text-destructive" busy={app.working(`revoke-invitation:${status.invitation_id}`)}
                       onclick={() => revoke(item)} aria-label={`Revoke invitation ${status.invitation_id}`}>
                     {#if !app.working(`revoke-invitation:${status.invitation_id}`)}<Ban aria-hidden="true" />{/if}
                     Revoke invitation
                     </Button>
+                  {:else if !status.revoked && canRevoke}
+                    <p class="text-xs text-muted-foreground">Revoking this group link also requires permission to close enrollment.</p>
                   {/if}
                 </div>
               </details>

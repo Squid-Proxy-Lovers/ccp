@@ -132,6 +132,11 @@ impl Peer {
         if creating && self.fault == "metadata" {
             body["description"] = json!("PRIVATE_VALUE");
         }
+        if creating && self.fault == "creator" {
+            body["created_by"] = json!({
+                "kind":"client", "id":self.credential.to_string(), "name":"PRIVATE_VALUE"
+            });
+        }
         let body = json!({"api_version":1,"data":body}).to_string();
         if creating && self.fault == "truncated" {
             "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{}".to_owned()
@@ -171,6 +176,7 @@ async fn committed_creation_with_truncated_refused_or_mismatched_reply_never_ret
         "refused",
         "scope",
         "metadata",
+        "creator",
         "write_fault",
         "grant_loss",
     ] {

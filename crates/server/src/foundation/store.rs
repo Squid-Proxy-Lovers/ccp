@@ -13,6 +13,7 @@ mod guidance;
 mod invitation_links;
 mod invitations;
 mod keys;
+mod limits;
 mod local;
 mod management;
 mod native_provenance;
@@ -25,14 +26,15 @@ mod redemption;
 mod renewal;
 mod retention;
 mod shelves;
+mod structure_policy;
 mod team;
 mod work_status;
 mod workspace_deletion;
 
 use super::access::{authenticated_client, permitted};
 use super::{
-    Action, Actor, Admission, ClientRegistration, DataRole, Enrollment, WorkspaceSummary,
-    authorize, parse_id, validate_name,
+    Action, Actor, Admission, ClientRegistration, DataRole, Enrollment, PermissionTarget,
+    Permissions, WorkspaceSummary, authorize, parse_id, validate_name,
 };
 
 /// A transaction boundary for the new persistent access records. This is an
@@ -231,7 +233,10 @@ impl<'a> AccessStore<'a> {
             authorize(
                 transaction,
                 actor,
-                Action::AdmitClient,
+                match request.role {
+                    DataRole::Read => Action::InviteRead,
+                    DataRole::ReadWrite => Action::InviteWrite,
+                },
                 Some(request.workspace_id),
                 now,
             )?;
@@ -287,7 +292,10 @@ impl<'a> AccessStore<'a> {
             authorize(
                 transaction,
                 actor,
-                Action::AdmitClient,
+                match request.role {
+                    DataRole::Read => Action::InviteRead,
+                    DataRole::ReadWrite => Action::InviteWrite,
+                },
                 Some(request.workspace_id),
                 now,
             )?;
@@ -491,7 +499,41 @@ fn audit(
     target: Uuid,
     now: i64,
 ) -> anyhow::Result<()> {
-    let (kind, id, key) = match actor {
+    audit_with_agent(connection, actor, action, workspace, target, now, None)
+}
+
+fn audit_with_agent(
+    connection: &Connection,
+    actor: Actor,
+    action: &str,
+    workspace: Option<Uuid>,
+    target: Uuid,
+    now: i64,
+    agent: Option<&str>,
+) -> anyhow::Result<()> {
+    let (kind, id, key) = audit_actor(connection, actor)?;
+    require_changed(connection.execute(
+        "INSERT INTO ccp_access_audit
+         (actor_kind, actor_id, action, workspace_id, target_id, recorded_at, admin_key_id, creator_agent)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            kind,
+            id.to_string(),
+            action,
+            workspace.map(|id| id.to_string()),
+            target.to_string(),
+            now,
+            key.map(|id| id.to_string()),
+            agent
+        ],
+    )?)
+}
+
+fn audit_actor(
+    connection: &Connection,
+    actor: Actor,
+) -> anyhow::Result<(&'static str, Uuid, Option<Uuid>)> {
+    Ok(match actor {
         Actor::Admin(id) => ("admin", id, None),
         Actor::Credential(id) => ("credential", id, None),
         Actor::AdminKey(key) => {
@@ -502,21 +544,7 @@ fn audit(
             )?)?;
             ("admin", principal, Some(key))
         }
-    };
-    require_changed(connection.execute(
-        "INSERT INTO ccp_access_audit
-         (actor_kind, actor_id, action, workspace_id, target_id, recorded_at, admin_key_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![
-            kind,
-            id.to_string(),
-            action,
-            workspace.map(|id| id.to_string()),
-            target.to_string(),
-            now,
-            key.map(|id| id.to_string())
-        ],
-    )?)
+    })
 }
 
 fn content_conflict(error: rusqlite::Error) -> anyhow::Error {
