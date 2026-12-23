@@ -12,6 +12,7 @@
   import Context from './views/Context.svelte';
   import Access from './views/Access.svelte';
   import Agents from './views/Agents.svelte';
+  import Tasks from './views/Tasks.svelte';
   import Reported from './views/Reported.svelte';
   import Guidance from './views/Guidance.svelte';
   import Settings from './views/Settings.svelte';
@@ -86,6 +87,7 @@
           {:else if app.view === 'context'}<Context />
           {:else if app.view === 'access'}<Access />
           {:else if app.view === 'agents'}<Agents />
+          {:else if app.view === 'tasks'}<Tasks />
           {:else if app.view === 'reported'}<Reported />
           {:else if app.view === 'guidance'}<Guidance />
           {:else if app.view === 'settings'}<Settings />{/if}

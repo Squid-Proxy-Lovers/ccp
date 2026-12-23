@@ -37,6 +37,12 @@ pub(super) fn permitted(
     if now < 0 || action.instance_wide() != workspace.is_none() {
         bail!("invalid authorization target or server time");
     }
+    // Reject active-only operations during the interval between expiry and
+    // the next archival sweep, including on startup after downtime.
+    if let Some(id)=workspace && matches!(action, Action::WriteContext | Action::SendAgentMessage | Action::AdmitClient | Action::SaveWorkspaceBoard | Action::ManageRetention | Action::ManageArchives | Action::AppointAdmin | Action::TransferOwner)
+        && connection.query_row("SELECT EXISTS(SELECT 1 FROM ccp_workspace_expiry WHERE workspace_id=? AND archive_at<=?)",params![id.to_string(),now],|r|r.get::<_,bool>(0))? {
+        return Ok(false);
+    }
     let allowed = match actor {
         Actor::Admin(admin) => admin_allowed(connection, admin, action, workspace, None)?,
         Actor::AdminKey(key) => match live_admin_key(connection, key, now)? {

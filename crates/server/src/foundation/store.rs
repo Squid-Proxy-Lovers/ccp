@@ -9,6 +9,7 @@ use uuid::Uuid;
 mod content;
 mod discovery;
 mod entries;
+mod expiry;
 mod guidance;
 mod invitation_links;
 mod invitations;
@@ -399,6 +400,7 @@ impl<'a> AccessStore<'a> {
             let id = parse_id(id)?;
             if permitted(&transaction, actor, Action::ReadContext, Some(id), now)? {
                 visible.push(WorkspaceSummary {
+                    archive_at: expiry::deadline(&transaction, id)?,
                     id,
                     name,
                     archived: state == "archived",

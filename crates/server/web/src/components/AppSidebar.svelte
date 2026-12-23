@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {Bot, LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
+  import {Bot, Columns3, LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
     ChevronsUpDown, Check, LogOut, ChevronLeft, ChevronRight, Archive, Copy} from '@lucide/svelte';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
@@ -19,6 +19,7 @@
     {view: 'context', label: 'Context', icon: BookOpen},
     {view: 'access', label: 'Clients & access', icon: KeyRound},
     {view: 'agents', label: 'Live agents', icon: Bot},
+    {view: 'tasks', label: 'Task board', icon: Columns3},
     {view: 'reported', label: 'Reported work', icon: ListChecks},
     {view: 'guidance', label: 'Guidance', icon: ScrollText},
     {view: 'settings', label: 'Settings', icon: Settings},

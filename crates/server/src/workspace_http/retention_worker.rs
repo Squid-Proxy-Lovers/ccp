@@ -68,6 +68,7 @@ fn cycle(
     db.busy_timeout(Duration::from_secs(2))?;
     db.pragma_update(None, "synchronous", "FULL")?;
     let mut store = AccessStore::new(&mut db)?;
+    store.archive_due(crate::instance_tls::now()?, WORKSPACES)?;
     let workspaces = store.timed_retention_workspaces(after, WORKSPACES)?;
     let next = if workspaces.len() == WORKSPACES {
         workspaces.last().copied()

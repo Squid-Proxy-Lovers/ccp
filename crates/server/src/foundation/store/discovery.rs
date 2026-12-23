@@ -48,6 +48,7 @@ impl AccessStore<'_> {
             let id = parse_id(id)?;
             if permitted(&tx, actor, Action::ReadContext, Some(id), now)? {
                 workspaces.push(WorkspaceSummary {
+                    archive_at: expiry::deadline(&tx, id)?,
                     id,
                     name,
                     archived: state == "archived",

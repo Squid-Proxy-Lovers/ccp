@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+mod coordination;
 use protocol::workspace::mail::{Command, Request, Result as Reply};
 
 fn run(f: &mut Fixture, credential: Uuid, name: &str, cmd: Command) -> anyhow::Result<Reply> {

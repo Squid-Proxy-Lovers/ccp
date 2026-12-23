@@ -15,6 +15,16 @@ use protocol::workspace as api;
 
 mod overview;
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Expiry {
+    workspace_id: String,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    archive_at: Option<i64>,
+    #[serde(deserialize_with = "serde::Deserialize::deserialize")]
+    expected_archive_at: Option<i64>,
+}
+
 pub(super) fn handles(path: &str) -> bool {
     matches!(
         path,
@@ -23,6 +33,7 @@ pub(super) fn handles(path: &str) -> bool {
             | "/api/v1/admin/workspaces/inspect"
             | overview::PATH
             | "/api/v1/admin/workspaces/grants"
+            | "/api/v1/admin/workspaces/expiry"
             | "/api/v1/admin/workspaces/archive"
             | "/api/v1/admin/workspaces/reactivate"
             | "/api/v1/admin/grants/revoke"
@@ -45,11 +56,15 @@ pub(super) fn dispatch(
             let name =
                 crate::foundation::validate_name(&body.name).map_err(|_name| Error::BadRequest)?;
             let request = provisioning(body.owner, body.key_expires_at)?;
-            provisioned(
-                store
-                    .create_workspace_with_owner_key(actor, name, &request, now)
-                    .map_err(operation)?,
-            )
+            let created = if let Some(at) = body.archive_at {
+                if at <= now || at > 253_402_300_799 {
+                    return Err(Error::BadRequest);
+                }
+                store.create_scheduled_workspace(actor, name, &request, Some(at), now)
+            } else {
+                store.create_workspace_with_owner_key(actor, name, &request, now)
+            };
+            provisioned(created.map_err(operation)?)
         }
         "/api/v1/admin/workspaces/first-owner" => {
             let body: api::FirstOwner = decode(&input.body)?;
@@ -70,12 +85,26 @@ pub(super) fn dispatch(
                     id: info.workspace.id.to_string(),
                     name: info.workspace.name,
                     archived: info.workspace.archived,
+                    archive_at: info.workspace.archive_at,
                 },
                 owner_id: info.owner_id.map(|id| id.to_string()),
             })
         }
         overview::PATH => overview::read(store, actor, input, now),
         "/api/v1/admin/workspaces/grants" => grants(store, actor, input, now),
+        "/api/v1/admin/workspaces/expiry" => {
+            let body: Expiry = decode(&input.body)?;
+            store
+                .schedule_archive(
+                    actor,
+                    id(&body.workspace_id)?,
+                    body.expected_archive_at,
+                    body.archive_at,
+                    now,
+                )
+                .map_err(super::work_status::operation)?;
+            complete()
+        }
         "/api/v1/admin/workspaces/archive" | "/api/v1/admin/workspaces/reactivate" => {
             let body: api::WorkspaceTarget = decode(&input.body)?;
             store

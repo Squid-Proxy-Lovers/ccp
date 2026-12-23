@@ -1309,6 +1309,7 @@ mod shelves;
 
 mod guidance;
 
+mod expiry;
 mod mail;
 mod work_status;
 

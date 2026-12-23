@@ -1,6 +1,7 @@
 <script lang="ts">
   // Archive or reactivate. The request has no operation ID and is never resent.
   import {Archive, ArchiveRestore} from '@lucide/svelte';
+  import Expiry from './Expiry.svelte';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -32,6 +33,7 @@
       <Alert tone="success" title="Lifecycle action acknowledged" live>{ctl.lifecycleAck}</Alert>
     {/if}
     {#if ctl.lifecycleNote}<p class="text-sm" role="status">{ctl.lifecycleNote}</p>{/if}
+    {#if !workspace.archived}<Expiry {workspace} {allowed} {ctl} />{/if}
     {#if allowed}
       <Button variant={workspace.archived ? 'default' : 'outline'} disabled={ctl.frozen} busy={app.working('lifecycle')}
         onclick={() => app.run(() => ctl.toggleLifecycle(), 'lifecycle')}>

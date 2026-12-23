@@ -97,6 +97,7 @@ pub struct Enrollment {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkspaceSummary {
+    pub archive_at: Option<i64>,
     pub id: Uuid,
     pub name: String,
     pub archived: bool,

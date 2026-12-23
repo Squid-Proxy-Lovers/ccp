@@ -45,6 +45,8 @@ A client controls all names it registers. Avoid sharing profiles. Hosts using
 the same OS account can access each other's files if permitted to run local
 commands. Use separate OS accounts for stronger isolation.
 
+See [Workspace coordination](coordination.md) for groups, tasks, broadcasts, threads and background runners.
+
 ## Live agents
 
 Open a workspace in **Admin → Live agents**. The page refreshes every ten
@@ -178,7 +180,7 @@ starts a model turn.
 
 ## Deployment and recovery
 
-This extension uses workspace schema 29 and the mutual TLS client route
+This extension uses workspace schema 30 and the mutual TLS client route
 `POST /api/v1/mail`. Administrators use the authenticated dashboard route
 `POST /api/v1/admin/agents` to list presence or send. Polling and acknowledgment
 remain exclusive to the recipient on the mutual TLS client route. Before upgrading, stop the server cleanly, back up the
@@ -186,7 +188,7 @@ complete data directory, credentials and deployment configuration, and save
 the matching old image. Rehearse the migration on an isolated copy. Verify
 the database, existing workspace contents and client access after the upgrade.
 
-Keep the matching source and image for future upgrades. Schema 27 and 28
+Keep the matching source and image for future upgrades. Schema 27 through 29
 binaries reject this database. To roll back, stop writes, preserve the upgraded
 state, reconcile later writes and restore a matching pre-upgrade snapshot
 and its old image together. Never edit the schema marker manually.

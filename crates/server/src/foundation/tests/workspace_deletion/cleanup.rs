@@ -136,6 +136,7 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let k = key(&mut f, owner, AdminKeyScope::Workspace(ws));
     let original = seed(&mut f, &client);
     seed_mail(&mut f, &client, ws);
+    seed_coordination(&mut f, &client, ws, k.id);
     for (table, scope) in PAYLOAD {
         let count: i64 = f
             .connection
@@ -475,4 +476,64 @@ fn seed_mail(f: &mut Fixture, client: &Enrollment, ws: Uuid) {
             )
             .unwrap();
     }
+}
+
+fn seed_coordination(f: &mut Fixture, client: &Enrollment, ws: Uuid, key: Uuid) {
+    use protocol::workspace::mail::{Command, DashboardCommand, Request, TaskCreate};
+    let mut store = AccessStore::new(&mut f.connection).unwrap();
+    for command in [
+        Command::TaskCreate(TaskCreate {
+            operation_id: Uuid::new_v4().to_string(),
+            title: "PRIVATE_TASK".into(),
+            details: String::new(),
+            assignee: None,
+            dependencies: vec![],
+            group_id: None,
+        }),
+        Command::Reserve {
+            repo: "project".into(),
+            path: "file".into(),
+            seconds: 60,
+            operation_id: Uuid::new_v4().to_string(),
+        },
+        Command::Usage {
+            model: "model".into(),
+            input_tokens: 12,
+            output_tokens: 8,
+            cost_micros: 3,
+            operation_id: Uuid::new_v4().to_string(),
+        },
+        Command::Capabilities {
+            model: "model".into(),
+            repo: "repo".into(),
+            tools: vec![],
+            skills: vec![],
+            operation_id: Uuid::new_v4().to_string(),
+        },
+    ] {
+        store
+            .mail(
+                Actor::Credential(client.credential_id),
+                ws,
+                &Request {
+                    workspace_id: ws.to_string(),
+                    agent: "agent".into(),
+                    command,
+                },
+                NOW,
+            )
+            .unwrap();
+    }
+    store
+        .agent_dashboard(
+            Actor::AdminKey(key),
+            ws,
+            &DashboardCommand::GroupCreate {
+                name: "reviewers".into(),
+                members: vec!["agent".into()],
+                operation_id: Uuid::new_v4().to_string(),
+            },
+            NOW,
+        )
+        .unwrap();
 }

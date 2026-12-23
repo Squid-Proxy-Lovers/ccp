@@ -28,6 +28,7 @@ impl AccessStore<'_> {
         )?;
         let result = WorkspaceAdministration {
             workspace: WorkspaceSummary {
+                archive_at: expiry::deadline(&tx, workspace)?,
                 id: workspace,
                 name,
                 archived: state == "archived",

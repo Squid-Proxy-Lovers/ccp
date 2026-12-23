@@ -93,7 +93,12 @@ impl AccessStore<'_> {
         if now < 0 || !(1..=32).contains(&limit) {
             return Err(ContentError::InvalidInput.into());
         }
-        self.mutate(|tx| purge::due(tx, workspace, limit, now))
+        self.mutate(|tx| {
+            if super::expiry::deadline(tx, workspace)?.is_some_and(|at| at <= now) {
+                return Ok(Vec::new());
+            }
+            purge::due(tx, workspace, limit, now)
+        })
     }
 }
 

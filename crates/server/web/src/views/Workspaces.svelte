@@ -3,6 +3,7 @@
   // Instance-admin workspace list, paged 32 at a time, with workspace creation.
   // The new owner key is shown once and kept only in memory until dismissed.
   import {tick} from 'svelte';
+  import {stamp} from '../lib/notify.svelte';
   import {Building2, ChevronLeft, ChevronRight, Plus} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Badge from '../lib/ui/Badge.svelte';
@@ -35,6 +36,7 @@
     const draft = app.formDraft(FORM);
     draft.name ??= '';
     draft.owner ??= '';
+    draft.archiveAt ??= '';
     return draft;
   }
   let draft = $state.raw(acquire());
@@ -120,6 +122,7 @@
                 </td>
                 <td class={table.cell}>
                   {#if workspace.archived}<Badge tone="warning">Archived</Badge>{:else}<Badge tone="success">Active</Badge>{/if}
+                  {#if !workspace.archived && workspace.archive_at}<p class="mt-1 text-xs text-muted-foreground">Archives {stamp(workspace.archive_at)}</p>{/if}
                 </td>
                 <td class={[table.cell, 'font-mono text-xs text-muted-foreground']}>{workspace.id}</td>
                 <td class={[table.cell, 'text-right']}>
@@ -147,14 +150,17 @@
     <CardHeader title="Create workspace"
       description="Creates a new owner principal and shows its workspace key once. Your instance key stays separate." />
     <CardContent>
-      <form class="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-end" onsubmit={create}>
+      <form class="grid gap-4 md:grid-cols-2 xl:grid-cols-3 md:items-start" onsubmit={create}>
         <Field id="create-workspace-name" label="Workspace name">
           <Input id="create-workspace-name" bind:value={draft.name} required autocomplete="off" disabled={frozen} />
         </Field>
         <Field id="create-workspace-owner" label="New owner principal name">
           <Input id="create-workspace-owner" bind:value={draft.owner} required autocomplete="off" disabled={frozen} />
         </Field>
-        <div class="flex flex-wrap gap-2">
+        <Field id="create-workspace-archive" label="Auto-archive at (optional)" hint="Local time. Leave blank to keep the workspace active. This does not expire the owner key.">
+          <Input id="create-workspace-archive" type="datetime-local" step="1" bind:value={draft.archiveAt} aria-describedby="create-workspace-archive-hint" disabled={frozen} />
+        </Field>
+        <div class="flex flex-wrap gap-2 md:col-span-2 xl:col-span-3">
           <Button type="submit" busy={app.working(FORM)} disabled={frozen || ownerKeyPending}><Plus /> Create workspace</Button>
           {#if hasDraftContent(draft)}<Button type="button" variant="ghost" onclick={discard} disabled={frozen}>Discard draft</Button>{/if}
         </div>

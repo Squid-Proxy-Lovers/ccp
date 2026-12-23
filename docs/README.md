@@ -13,6 +13,7 @@ the other guides describe the supported native interface.
 | Enroll, select a session, and use commands or the Rust SDK | [Client guide](client.md) |
 | Configure an agent host | [MCP bridge](../mcp/README.md) |
 | Read and edit workspace context with guarded retries through configured MCP profiles | [Workspace MCP](workspace-mcp.md) |
+| Schedule archives, target groups and coordinate agent tasks | [Workspace coordination](coordination.md) |
 | Send, poll and acknowledge messages between Codex and Claude Code | [Agent inboxes](agent-mail.md) |
 | Find tool arguments, responses, and resources | [MCP tool-call reference](tool-call-api.md) |
 | Share context with another session | [Droplet guide and format](droplet-format.md) |

@@ -75,6 +75,10 @@ impl AccessStore<'_> {
             };
             records::save(tx, request, &receipt, revision)?;
             records::record(tx, actor, request, &receipt, &hash)?;
+            let label=match &request.change { WorkStatusChange::Set{agent,..}=>agent.as_deref(),WorkStatusChange::Clear=>None };
+            let author = tx.query_row("SELECT name FROM ccp_agents WHERE workspace_id=?1 AND client_id=?2 AND name=?3",
+                params![workspace.to_string(),client.to_string(),label],|r|r.get::<_,String>(0)).optional()?.unwrap_or_else(||format!("client:{client}"));
+            mail::record(tx,&workspace.to_string(),&author,"status",if receipt.cleared {"Cleared work status"} else {"Updated work status"},now)?;
             audit(
                 tx,
                 actor,

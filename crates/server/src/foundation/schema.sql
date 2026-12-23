@@ -248,3 +248,14 @@ CREATE TABLE IF NOT EXISTS ccp_setup_reservation (
     created_at INTEGER NOT NULL CHECK (created_at >= 0),
     claimed_at INTEGER CHECK (claimed_at >= 0)
 );
+
+-- Temporary workspaces retain all content when the deadline passes. A manual
+-- archive consumes the same schedule, including across later reactivation.
+CREATE TABLE IF NOT EXISTS ccp_workspace_expiry (
+    workspace_id TEXT PRIMARY KEY REFERENCES ccp_workspaces(id),
+    archive_at INTEGER NOT NULL CHECK (archive_at > 0)
+);
+CREATE INDEX IF NOT EXISTS ccp_expiry_due ON ccp_workspace_expiry(archive_at, workspace_id);
+CREATE TRIGGER IF NOT EXISTS ccp_clear_archive_schedule
+AFTER UPDATE OF state ON ccp_workspaces WHEN NEW.state != 'active'
+BEGIN DELETE FROM ccp_workspace_expiry WHERE workspace_id=NEW.id; END;

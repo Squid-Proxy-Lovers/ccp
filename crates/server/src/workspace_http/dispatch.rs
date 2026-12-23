@@ -354,6 +354,7 @@ fn workspaces(
                 id: w.id.to_string(),
                 name: w.name,
                 archived: w.archived,
+                archive_at: w.archive_at,
             })
             .collect(),
         next_cursor: visible.next_cursor,

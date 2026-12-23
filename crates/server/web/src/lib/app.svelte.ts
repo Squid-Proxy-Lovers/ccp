@@ -15,6 +15,7 @@ import {verifySession, sessionRequest, adoptSession, creationRecovery} from './s
 import {discardAndSignIn, lockedSignInBlocked} from './lockedSignIn.js';
 import {identityKey, takeFragment, wire, canWrite} from './model.js';
 import {acquireDraft, dropDraft, peekDraft, hasAnyDraftContent, draftLabels, recoveryText as draftsRecoveryText} from './drafts.js';
+import {archiveTime} from './archiveTime.js';
 import {createWorkspaceFlow} from './workspaceCreate.js';
 import {runSignOut, runLogin, runIdentitySwitch, hashSwitchBlocked, unsavedWorkSummary} from './identitySwitch.js';
 import {approveRetainedLink} from './retainedLink.js';
@@ -276,6 +277,7 @@ export class App {
     const info = await this.read<Inspection>('/api/v1/admin/workspaces/inspect', {workspace_id: this.workspace.id});
     if (session !== this.session) return;
     this.workspace = info.workspace;
+    this.workspaces = this.workspaces.map(row => row.id === info.workspace.id ? info.workspace : row);
     this.inspection = info;
   }
 
@@ -337,9 +339,10 @@ export class App {
       // Only reached once the owner-key block is known not to apply, so this
       // never fires a "Creating workspace…" toast for a request never sent.
       request: confirmed => {
+        const archive_at = archiveTime(submitted.archiveAt ?? '');
         notice('Creating workspace. If the response is lost, refresh the list before repeating.');
         return this.request<CreatedWorkspace>('/api/v1/admin/workspaces/create', {
-          name, owner: {kind: 'new_principal', name: owner}, key_expires_at: null,
+          name, owner: {kind: 'new_principal', name: owner}, key_expires_at: null, archive_at,
         }, confirmed);
       },
       // Runs on acknowledgement, before another await or view/lock check:
@@ -364,7 +367,7 @@ export class App {
   }
 
   workspaceAcknowledged(archived: boolean): void {
-    if (this.workspace) this.workspace = {...this.workspace, archived};
+    if (this.workspace) this.workspace = {...this.workspace, archived, archive_at: null};
   }
   workspaceObserved(archived: boolean): void {
     if (this.workspace) this.workspace = {...this.workspace, archived};

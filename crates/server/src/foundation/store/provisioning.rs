@@ -16,6 +16,17 @@ impl AccessStore<'_> {
         request: &OwnerProvisioning,
         now: i64,
     ) -> anyhow::Result<ProvisionedWorkspace> {
+        self.create_scheduled_workspace(actor, name, request, None, now)
+    }
+
+    pub(crate) fn create_scheduled_workspace(
+        &mut self,
+        actor: Actor,
+        name: &str,
+        request: &OwnerProvisioning,
+        archive_at: Option<i64>,
+        now: i64,
+    ) -> anyhow::Result<ProvisionedWorkspace> {
         let name = validate_name(name)?;
         validate_request(request, now)?;
         self.mutate(|tx| {
@@ -27,6 +38,9 @@ impl AccessStore<'_> {
                 params![workspace.to_string(), name, owner.to_string()],
             )?;
             audit(tx, actor, "create_workspace", Some(workspace), owner, now)?;
+            if archive_at.is_some() {
+                expiry::save(tx, actor, workspace, archive_at, now)?;
+            }
             finish_key(tx, actor, workspace, owner, request.key_expires_at, now)
         })
     }

@@ -29,6 +29,13 @@ pub struct WorkspaceDeletion {
 
 // Order respects payload FKs. A row count bound never requires loading bodies.
 pub(super) const PAYLOAD: &[(&str, &str)] = &[
+    ("ccp_agent_groups", "workspace_id"),
+    ("ccp_agent_events", "workspace_id"),
+    ("ccp_agent_operations", "workspace_id"),
+    ("ccp_agent_tasks", "workspace_id"),
+    ("ccp_agent_capabilities", "workspace_id"),
+    ("ccp_agent_reservations", "workspace_id"),
+    ("ccp_agent_usage", "workspace_id"),
     ("ccp_mail", "workspace_id"),
     ("ccp_agent_presence", "workspace_id"),
     ("ccp_agents", "workspace_id"),
@@ -84,11 +91,11 @@ const RETAIN: &[(&str, &str)] = &[
 pub(super) fn migrate(tx: &Transaction<'_>) -> anyhow::Result<()> {
     // Installed atomically with the schema marker. Avoid rewriting all retained
     // guards on every concurrent session startup once this migration is current.
-    let installed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_incomplete_workspace_deletion') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_native_entry_rows') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_mail') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_agent_presence')", [], |r| r.get(0))?;
+    let installed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_incomplete_workspace_deletion') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_native_entry_rows') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_mail') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_agent_presence') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_agent_tasks') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_agent_groups')", [], |r| r.get(0))?;
     if installed {
         return Ok(());
     }
-    // Schema 29 adds presence tables. Rebuild the old completion predicate once,
+    // Schema 30 adds coordination tables. Rebuild the old completion predicate once,
     // in the same schema transaction, before accepting a completion claim.
     tx.execute_batch("DROP TRIGGER IF EXISTS ccp_no_incomplete_workspace_deletion;")?;
     tx.execute_batch(include_str!("workspace_deletion.sql"))?;

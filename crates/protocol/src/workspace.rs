@@ -51,6 +51,8 @@ pub struct SoftwareInfo {
 
 #[derive(Serialize, Deserialize)]
 pub struct Workspace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_at: Option<i64>,
     pub id: String,
     pub name: String,
     pub archived: bool,
@@ -260,6 +262,8 @@ pub enum InitialOwner {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CreateWorkspace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive_at: Option<i64>,
     pub name: String,
     pub owner: InitialOwner,
     pub key_expires_at: Option<i64>,

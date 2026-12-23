@@ -49,6 +49,14 @@ impl AccessStore<'_> {
             };
             records::save(tx, &request, &receipt, head.revision)?;
             records::record(tx, actor, &request, &receipt, &hash)?;
+            mail::record(
+                tx,
+                &workspace.to_string(),
+                "@admin",
+                "status",
+                "Cleared work status",
+                now,
+            )?;
             audit(
                 tx,
                 actor,

@@ -42,9 +42,18 @@ def notice() -> str:
 async def run(args: argparse.Namespace) -> None:
     canonical_uuid(args.workspace)
     with WorkspaceRuntime(environment_config()) as runtime:
-        if args.hook:
+        if args.hook or args.after:
             if await asyncio.wait_for(read_page(runtime, args), timeout=4):
-                print(notice())
+                if args.after:
+                    print(
+                        json.dumps(
+                            {
+                                "systemMessage": "CCP mail is pending. Check your inbox before the next task."
+                            }
+                        )
+                    )
+                else:
+                    print(notice())
             return
         seen: set[str] = set()
         while True:
@@ -71,6 +80,7 @@ def main() -> None:
     parser.add_argument("--workspace", required=True, help="workspace UUID")
     parser.add_argument("--agent", help="registered inbox name, defaults to CCP_AGENT_NAME")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--after", action="store_true", help="emit a Stop event reminder")
     mode.add_argument("--watch", action="store_true", help="stream new messages as JSON lines")
     mode.add_argument("--hook", action="store_true", help="emit only a prompt-time notice")
     parser.add_argument("--interval", type=int, default=5, help="watch interval in seconds (2-300)")
@@ -82,7 +92,7 @@ def main() -> None:
     except KeyboardInterrupt:
         return
     except (ToolError, ValueError, OSError, TimeoutError):
-        if not args.hook:
+        if not (args.hook or args.after):
             raise SystemExit(
                 "Check workspace configuration, enrollment and agent registration"
             ) from None

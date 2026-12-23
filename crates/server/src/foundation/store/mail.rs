@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use super::*;
+use protocol::workspace::mail::{
+    Board, Capabilities, Event, Group, Reservation, Task, TaskCreate, TaskUpdate, ThreadMessage,
+    Usage,
+};
+use serde::Serialize;
+mod board;
+mod coordination;
+mod groups;
+pub(super) use coordination::record;
+mod tasks;
+mod threads;
 use crate::foundation::ContentError;
 use protocol::workspace::mail::{Activity, Agent, DashboardCommand};
 use protocol::workspace::mail::{Command, Message, Request, Result as Reply};
@@ -44,30 +55,67 @@ impl AccessStore<'_> {
         let Actor::AdminKey(key) = actor else {
             return Err(ContentError::Forbidden.into());
         };
-        match cmd {
-            DashboardCommand::List => {
-                let tx = self.connection.transaction()?;
-                content::content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
-                let page = presence(&tx, workspace, now)?;
-                tx.commit()?;
-                Ok(page)
-            }
-            DashboardCommand::Send {
-                to,
-                body,
-                operation_id,
-            } => self.mutate(|tx| {
-                content::content_scope(tx, actor, workspace, Action::SendAgentMessage, now)?;
-                Inbox {
-                    db: tx,
-                    workspace: workspace.to_string(),
-                    agent: &format!("@admin:{key}"),
-                    admin_key: Some(key.to_string()),
-                    now,
-                }
-                .send(to, body, operation_id)
-            }),
+        if matches!(cmd, DashboardCommand::List | DashboardCommand::Board) {
+            let tx = self.connection.transaction()?;
+            content::content_scope(&tx, actor, workspace, Action::ReadContext, now)?;
+            let page = if matches!(cmd, DashboardCommand::Board) {
+                board::read(&tx, &workspace.to_string(), now)?
+            } else {
+                presence(&tx, workspace, now)?
+            };
+            tx.commit()?;
+            return Ok(page);
         }
+        self.mutate(|tx| {
+            content::content_scope(tx, actor, workspace, Action::SendAgentMessage, now)?;
+            let inbox = Inbox {
+                db: tx,
+                workspace: workspace.to_string(),
+                agent: &format!("@admin:{key}"),
+                admin_key: Some(key.to_string()),
+                now,
+            };
+            match cmd {
+                DashboardCommand::GroupCreate {
+                    name,
+                    members,
+                    operation_id,
+                } => inbox.change(operation_id, cmd, || inbox.set_group(None, name, members)),
+                DashboardCommand::GroupUpdate {
+                    id,
+                    revision,
+                    name,
+                    members,
+                    operation_id,
+                } => inbox.change(operation_id, cmd, || {
+                    inbox.set_group(Some((id, *revision)), name, members)
+                }),
+                DashboardCommand::GroupDelete {
+                    id,
+                    revision,
+                    operation_id,
+                } => inbox.change(operation_id, cmd, || inbox.delete_group(id, *revision)),
+                DashboardCommand::TaskCreate(v) => {
+                    inbox.change(&v.operation_id, cmd, || inbox.create(v))
+                }
+                DashboardCommand::TaskUpdate(v) => {
+                    inbox.change(&v.operation_id, cmd, || inbox.update(v))
+                }
+                DashboardCommand::Broadcast {
+                    body,
+                    group_id,
+                    operation_id,
+                } => inbox.change(operation_id, cmd, || {
+                    inbox.broadcast(body, group_id.as_deref())
+                }),
+                DashboardCommand::Send {
+                    to,
+                    body,
+                    operation_id,
+                } => inbox.send(to, body, operation_id),
+                _ => Err(ContentError::InvalidInput.into()),
+            }
+        })
     }
 
     pub(crate) fn mail(
@@ -95,7 +143,11 @@ impl AccessStore<'_> {
         };
         if matches!(
             request.command,
-            Command::List | Command::Presence | Command::Poll { .. }
+            Command::List
+                | Command::Presence
+                | Command::Poll { .. }
+                | Command::Board
+                | Command::Thread { .. }
         ) {
             let tx = self.connection.transaction()?;
             let reply = execute(&tx)?;
@@ -126,6 +178,53 @@ impl Inbox<'_> {
             Some(_) => {}
         }
         match cmd {
+            Command::Board => board::read(self.db, &self.workspace, self.now),
+            Command::Thread { message_id } => self.thread(message_id),
+            Command::TaskCreate(v) => self.change(&v.operation_id, cmd, || self.create(v)),
+            Command::TaskUpdate(v) => self.change(&v.operation_id, cmd, || self.update(v)),
+            Command::Broadcast {
+                body,
+                group_id,
+                operation_id,
+            } => self.change(operation_id, cmd, || {
+                self.broadcast(body, group_id.as_deref())
+            }),
+            Command::Reply {
+                message_id,
+                body,
+                operation_id,
+            } => self.change(operation_id, cmd, || self.reply(message_id, body)),
+            Command::Capabilities {
+                repo,
+                model,
+                tools,
+                skills,
+                operation_id,
+            } => self.change(operation_id, cmd, || {
+                self.advertise(repo, model, tools, skills)
+            }),
+            Command::Reserve {
+                repo,
+                path,
+                seconds,
+                operation_id,
+            } => self.change(operation_id, cmd, || {
+                self.reserve(repo, path, Some(*seconds))
+            }),
+            Command::Release {
+                repo,
+                path,
+                operation_id,
+            } => self.change(operation_id, cmd, || self.reserve(repo, path, None)),
+            Command::Usage {
+                model,
+                input_tokens,
+                output_tokens,
+                cost_micros,
+                operation_id,
+            } => self.change(operation_id, cmd, || {
+                self.usage(model, *input_tokens, *output_tokens, *cost_micros)
+            }),
             Command::Register => Ok(Reply::Registered {
                 client_id: client.to_owned(),
             }),
@@ -137,6 +236,12 @@ impl Inbox<'_> {
                     Activity::Idle => "idle",
                     Activity::Working => "working",
                 };
+                let changed:bool=self.db.query_row(
+                    "SELECT NOT EXISTS(SELECT 1 FROM ccp_agent_presence WHERE workspace_id=?1 AND name=?2 AND state=?3 AND last_seen>?4-90 AND last_seen<=?4)",
+                    params![self.workspace,self.agent,label,self.now],|r|r.get(0))?;
+                if changed {
+                    self.event("presence", label)?;
+                }
                 self.db.execute("INSERT INTO ccp_agent_presence(workspace_id,name,last_seen,state) VALUES(?,?,?,?)
                     ON CONFLICT(workspace_id,name) DO UPDATE SET last_seen=excluded.last_seen,state=excluded.state",
                     params![self.workspace,self.agent,self.now,label])?;
@@ -173,7 +278,7 @@ impl Inbox<'_> {
 
     fn directory(&self) -> anyhow::Result<Reply> {
         let mut q = self.db.prepare(
-            "SELECT a.name FROM ccp_agents a
+            "SELECT DISTINCT a.name FROM ccp_agents a
           JOIN ccp_clients c ON c.id=a.client_id AND c.disabled=0
           JOIN ccp_grants g ON g.client_id=a.client_id AND g.workspace_id=a.workspace_id
           WHERE a.workspace_id=? AND g.role='read_write' AND g.revoked_at IS NULL ORDER BY a.name",
@@ -185,6 +290,16 @@ impl Inbox<'_> {
     }
 
     fn send(&self, to: &str, body: &str, operation: &str) -> anyhow::Result<Reply> {
+        self.enqueue(to, body, operation, true)
+    }
+
+    fn enqueue(
+        &self,
+        to: &str,
+        body: &str,
+        operation: &str,
+        direct: bool,
+    ) -> anyhow::Result<Reply> {
         name(to)?;
         if body.trim().is_empty() || body.len() > 4096 {
             return Err(ContentError::InvalidInput.into());
@@ -213,12 +328,7 @@ impl Inbox<'_> {
                 acknowledged,
             });
         }
-        let active:bool=self.db.query_row(
-            "SELECT EXISTS(SELECT 1 FROM ccp_agents a JOIN ccp_clients c ON c.id=a.client_id
-              JOIN ccp_grants g ON g.workspace_id=a.workspace_id AND g.client_id=a.client_id
-              WHERE a.workspace_id=? AND a.name=? AND c.disabled=0 AND g.revoked_at IS NULL AND g.role='read_write')",
-            params![self.workspace,to],|r|r.get(0))?;
-        if !active {
+        if !self.active(to)? {
             return Err(ContentError::NotFound.into());
         }
         let full:bool=self.db.query_row(
@@ -230,6 +340,9 @@ impl Inbox<'_> {
         let message_id = Uuid::new_v4().to_string();
         self.db.execute("INSERT INTO ccp_mail(workspace_id,message_id,sender,recipient,operation_id,digest,body,sent_at,admin_key_id)
             VALUES(?,?,?,?,?,?,?,?,?)",params![self.workspace,message_id,self.agent,to,op,digest,body,self.now,self.admin_key])?;
+        if direct {
+            self.event("message", "Sent a direct message")?;
+        }
         Ok(Reply::Sent {
             message_id,
             acknowledged: false,
@@ -240,7 +353,7 @@ impl Inbox<'_> {
         if !(1..=32).contains(&limit) {
             return Err(ContentError::InvalidInput.into());
         }
-        let mut q=self.db.prepare("SELECT m.message_id,m.sender,coalesce(a.client_id,''),m.body,m.sent_at,m.admin_key_id FROM ccp_mail m
+        let mut q=self.db.prepare("SELECT m.message_id,m.sender,coalesce(a.client_id,''),m.body,m.sent_at,m.admin_key_id,coalesce(m.thread_id,m.message_id),m.reply_to,m.task_id FROM ccp_mail m
           LEFT JOIN ccp_agents a ON a.name=m.sender AND a.workspace_id=m.workspace_id
           WHERE m.workspace_id=? AND m.recipient=? AND m.ack_at IS NULL ORDER BY m.sequence LIMIT ?")?;
         let messages = q
@@ -252,6 +365,9 @@ impl Inbox<'_> {
                     sender_admin_key_id: r.get(5)?,
                     body: r.get(3)?,
                     sent_at: r.get(4)?,
+                    thread_id: r.get(6)?,
+                    reply_to: r.get(7)?,
+                    task_id: r.get(8)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
@@ -273,14 +389,16 @@ impl Inbox<'_> {
 
 fn presence(db: &Connection, workspace: Uuid, now: i64) -> anyhow::Result<Reply> {
     const OFFLINE: i64 = 90;
-    // Only show a fresh, explicitly published task belonging to this registration.
+    // Prefer a fresh status from this agent, then its newest working task.
     // A clock rollback or an expired heartbeat never implies a live connection.
     let mut q=db.prepare("SELECT a.name,p.last_seen,p.state,
         (SELECT count(*) FROM ccp_mail m WHERE m.workspace_id=a.workspace_id AND m.recipient=a.name AND m.ack_at IS NULL),
-        (SELECT substr(s.message,1,160) FROM ccp_work_status s
+        coalesce((SELECT substr(s.message,1,160) FROM ccp_work_status s
             WHERE s.workspace_id=a.workspace_id AND s.client_id=a.client_id AND s.agent=a.name
               AND s.message IS NOT NULL AND s.updated_at>?2-300 AND s.updated_at<=?2
-            ORDER BY s.updated_at DESC,s.id LIMIT 1)
+            ORDER BY s.updated_at DESC,s.id LIMIT 1),
+            (SELECT json_extract(t.task,'$.title') FROM ccp_agent_tasks t WHERE t.workspace_id=a.workspace_id
+            AND t.state='working' AND json_extract(t.task,'$.assignee')=a.name ORDER BY t.updated_at DESC,t.rowid DESC LIMIT 1))
         FROM ccp_agents a JOIN ccp_clients c ON a.client_id=c.id
         LEFT JOIN ccp_agent_presence p ON p.workspace_id=a.workspace_id AND p.name=a.name
         WHERE a.workspace_id=?1 AND c.disabled=0 AND EXISTS (

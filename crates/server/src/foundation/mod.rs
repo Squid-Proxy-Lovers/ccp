@@ -136,6 +136,7 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
             FROM ccp_mail_v28;
             DROP TABLE ccp_mail_v28;")?;
     }
+    migrate_coordination(transaction)?;
     transaction.execute_batch(include_str!("native_provenance.sql"))?;
     workspace_deletion::migrate(transaction)?;
     let has_key_audit = transaction
@@ -207,3 +208,21 @@ pub(crate) fn validate_name(name: &str) -> anyhow::Result<&str> {
 
 #[cfg(test)]
 mod tests;
+
+fn migrate_coordination(tx: &Transaction<'_>) -> anyhow::Result<()> {
+    // Existing root messages keep their original message UUID as their thread ID.
+    let linked: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('ccp_mail') WHERE name='thread_id')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !linked {
+        tx.execute_batch(
+            "ALTER TABLE ccp_mail ADD COLUMN thread_id TEXT;
+            ALTER TABLE ccp_mail ADD COLUMN reply_to TEXT;
+            ALTER TABLE ccp_mail ADD COLUMN task_id TEXT;",
+        )?;
+    }
+    tx.execute_batch(include_str!("coordination.sql"))?;
+    Ok(())
+}
