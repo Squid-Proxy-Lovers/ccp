@@ -92,7 +92,7 @@
 <svelte:window onkeydown={event => { if (event.key === 'Escape') warning = null; }} />
 
 {#snippet form()}
-  <form id="login-form" class={['grid grid-cols-1', inline ? 'mt-6 gap-3' : 'mt-8 gap-5']} onsubmit={submit} novalidate>
+  <form id="login-form" class={['grid grid-cols-1', inline ? 'mt-6 gap-4' : 'mt-8 gap-6']} onsubmit={submit} novalidate>
     <div class="grid gap-2">
       <label for="key" class="sr-only">{inline ? placeholder : 'Admin key'}</label>
       <div class="relative">
@@ -124,14 +124,14 @@
 {:else}
   <StageFrame {busy}>
     <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
-      <h1 id="page-title" tabindex="-1" class="text-4xl leading-[1.08] font-medium tracking-[-0.04em] outline-none sm:text-5xl">Sign in</h1>
-      <p id="key-hint" class="mt-3 text-muted-foreground">
+      <h1 id="page-title" tabindex="-1" class="stage-heading outline-none">Sign in</h1>
+      <p id="key-hint" class="mt-2 text-pretty text-muted-foreground">
         Use an instance or workspace admin key.
       </p>
       {@render form()}
 
       <ProviderLogin />
-      <div class="relative mt-3 flex items-center justify-center text-sm text-muted-foreground">
+      <div class="relative mt-4 flex items-center justify-center text-sm text-muted-foreground">
         <button type="button" onclick={copyLink} disabled={busy} aria-describedby="link-warning"
           class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           <Link2 class="size-4" aria-hidden="true" /> Copy reusable login link

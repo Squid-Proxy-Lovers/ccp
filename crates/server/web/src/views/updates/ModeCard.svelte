@@ -13,11 +13,11 @@
 
 <section aria-labelledby="update-mode" class="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] gap-3">
   <Settings2 aria-hidden="true" class="mt-0.5 size-5 text-muted-foreground" />
-  <div class="@container/mode min-w-0 space-y-3">
+  <div class="@container/mode min-w-0 space-y-4">
     <h2 id="update-mode" class="text-lg leading-6 font-semibold tracking-tight">Update mode</h2>
     {#if status.mode_editable}
       <div role="group" aria-labelledby="update-mode" aria-describedby="mode-detail" aria-busy={saving}
-        class="flex w-fit max-w-full rounded-lg bg-muted p-[3px]">
+        class="flex w-fit max-w-full rounded-lg bg-muted p-1">
         {#each options as option (option)}
           {@const blocked = busy || stale || !(canChangeMode(status) || (option === 'disabled' && canStopUpdates(status)))}
           <button type="button" aria-pressed={option === status.mode} aria-disabled={blocked}
@@ -28,7 +28,7 @@
         {/each}
       </div>
     {/if}
-    <p id="mode-detail" class="text-[15px] leading-relaxed text-pretty text-foreground/80">
+    <p id="mode-detail" class="text-[15px] leading-6 text-pretty text-foreground/80">
       {#if status.mode_editable === false}
         <strong class="font-semibold text-foreground">Check only.</strong> This installation must be updated on the host.
       {:else if !status.mode_editable}

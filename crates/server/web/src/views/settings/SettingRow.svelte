@@ -9,11 +9,11 @@
 </script>
 
 <section aria-labelledby={id}
-  class="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-3 @min-[39rem]:grid-cols-[1.25rem_minmax(0,1fr)_auto] @min-[39rem]:gap-x-4">
+  class="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-4 @min-[39rem]:grid-cols-[1.25rem_minmax(0,1fr)_auto]">
   <Icon aria-hidden="true" class={['mt-0.5 size-5 self-start', destructive ? 'text-destructive' : 'text-muted-foreground']} />
   <div class="min-w-0 space-y-1">
-    <h2 {id} class="text-base font-semibold tracking-tight">{title}</h2>
-    <div class="max-w-prose text-sm leading-relaxed text-pretty text-muted-foreground [&_strong]:font-semibold [&_strong]:text-foreground">
+    <h3 {id} class="text-base font-medium tracking-tight">{title}</h3>
+    <div class="max-w-prose text-sm leading-5 text-pretty text-muted-foreground [&_strong]:font-semibold [&_strong]:text-foreground">
       {@render description()}
     </div>
   </div>
@@ -23,7 +23,7 @@
     </div>
   {/if}
   {#if children}
-    <div class="col-span-full min-w-0 space-y-4 text-sm leading-relaxed @min-[39rem]:pl-9 [&:not(:has(>*))]:hidden">
+    <div class="col-span-full min-w-0 space-y-4 text-sm leading-relaxed @min-[39rem]:pl-8 [&:not(:has(>*))]:hidden">
       {@render children()}
     </div>
   {/if}

@@ -73,8 +73,8 @@
 </script>
 
 <article class="space-y-5" aria-labelledby="context-detail-title">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight break-words outline-none">{entry.name}</h2>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight break-words outline-none">{entry.name}</h2>
     <div class="flex gap-2"><Badge tone="warning">Archived</Badge><Badge tone="outline" class="tabular">Revision {entry.revision}</Badge></div>
   </div>
   <EntryMeta {entry} />

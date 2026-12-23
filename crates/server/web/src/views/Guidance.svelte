@@ -67,7 +67,7 @@
   }
 </script>
 
-<div class="@container space-y-5 max-[23rem]:[&_h1]:text-xl">
+<div class="@container page-stack">
   <PageHeader title={global ? 'Global guidance' : 'Guidance'}>
     {#snippet actions()}
       {@render editorActions?.()}
@@ -94,14 +94,14 @@
       <Button class="mt-2" size="sm" variant="outline" busy={app.working('guidance-load')} onclick={() => app.run(load, 'guidance-load')}><RefreshCw /> Try again</Button>
     </Alert>
   {/if}
-  <div class={['grid grid-cols-1 items-start gap-6 [--pane-height:max(16rem,calc(100dvh-14.5rem))]',
+  <div class={['grid grid-cols-1 items-start gap-8 [--pane-height:max(16rem,calc(100dvh-14.5rem))]',
     !global && '@min-[44rem]:grid-cols-2 @max-[44rem]:[--pane-height:clamp(15rem,40dvh,24rem)]']}>
     {#if !bundle && !failed}
       <Delayed>
         <span role="status" class="sr-only">Loading guidance</span>
         {#each global ? [0] : [0, 1] as index (index)}
           <div class="space-y-4">
-            <div class="flex items-center gap-3"><Skeleton class="size-7" /><Skeleton class="h-4 w-40" /></div>
+            <div class="flex min-h-9 items-center gap-3"><Skeleton class="size-8" /><Skeleton class="h-4 w-40" /></div>
             <Skeleton class="h-(--pane-height) w-full rounded-2xl" />
           </div>
         {/each}

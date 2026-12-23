@@ -10,9 +10,10 @@
   import ActivityCard from './overview/ActivityCard.svelte';
   import WritersCard from './overview/WritersCard.svelte';
   import AttentionCard from './overview/AttentionCard.svelte';
+  import WorkspaceCounts from './overview/WorkspaceCounts.svelte';
   import Reports from './overview/Reports.svelte';
   import QuietClients from './overview/QuietClients.svelte';
-  import {priorDays, total, type Measure, type Overview, type ReportPage} from './overview/types';
+  import {priorDays, summarize, total, type Measure, type Overview, type ReportPage} from './overview/types';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
@@ -41,6 +42,8 @@
   const overview = $derived(current?.days === days ? current : null);
   const previous = $derived(overview ? priorDays(overview, wider) : null);
   const writes = $derived(overview?.activity.reduce((sum, day) => sum + total(day), 0) ?? 0);
+  const currentMetric = $derived(summarize(overview?.activity ?? [], measure));
+  const single = $derived(currentMetric.active === 1 && !table && !(compare && previous));
   const quiet = $derived(Boolean(overview && writes === 0));
   const showReports = $derived(!quiet || !reports || reports.items.length > 0);
   const first = $derived(overview && !workspace?.archived && !writes && !overview.access.active_clients
@@ -102,10 +105,10 @@
   }
 </script>
 
-<div class="@container">
-  <div class="mb-6 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Overview</h1>
+<div class="@container page-stack">
+  <div class="flex min-h-9 flex-wrap items-center justify-between gap-x-5 gap-y-3">
+    <div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1">
+      <h1 id="page-title" tabindex="-1" class="rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Overview</h1>
       {#if overview}
         <time class="flex items-center gap-1.5 text-xs text-muted-foreground" datetime={new Date(overview.generated_at * 1000).toISOString()} title={stamp(overview.generated_at)}>
           <Clock3 class="size-3.5" aria-hidden="true" />
@@ -120,8 +123,8 @@
   </div>
 
   {#if first}
-    <section class={['grid items-center gap-7 @min-[60rem]:gap-9', (canInvite || canPublish) && '@min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]']}>
-      <div class="relative isolate overflow-hidden rounded-2xl bg-muted/60 p-6 dark:bg-card @min-[56rem]:px-9 @min-[56rem]:py-12">
+    <section class={['grid items-center gap-6 @min-[44rem]:gap-x-10 @min-[60rem]:gap-x-12', (canInvite || canPublish) && '@min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]']}>
+      <div class="relative isolate overflow-hidden rounded-2xl bg-muted/60 p-6 dark:bg-foreground/[0.065] @min-[56rem]:py-12">
         <div class="pointer-events-none absolute inset-y-0 -right-[3%] -z-10 hidden w-[46%] [mask-image:radial-gradient(ellipse,black_10%,transparent_70%)] @min-[56rem]:block">
           <StageShader class="absolute inset-0" />
         </div>
@@ -137,13 +140,13 @@
           <Button class="mt-6" onclick={() => open('context')}>Open Context <ArrowRight /></Button>
         </div>
       </div>
-      <div class="grid min-w-0 gap-3">
+      <div class="grid min-w-0 gap-3 empty:hidden">
         {#each [
           {name: 'Invite a client', hint: 'Share access to this workspace.', view: 'invitations' as const, icon: UserPlus},
           {name: 'Add guidance', hint: 'Set instructions for your clients.', view: 'guidance' as const, icon: ScrollText}
         ] as step (step.view)}
           {#if step.view === 'invitations' ? canInvite : canPublish}
-            <button type="button" class="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => open(step.view)}>
+            <button type="button" class="group -mx-2 flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => open(step.view)}>
               <step.icon class="size-5 shrink-0 text-primary" aria-hidden="true" />
               <span class="min-w-0 flex-1 text-sm"><span class="block font-medium">{step.name}</span><span class="text-muted-foreground">{step.hint}</span></span>
               <ArrowRight class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
@@ -153,18 +156,24 @@
       </div>
     </section>
   {:else}
-    <div class="grid grid-cols-1 gap-x-7 gap-y-7 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[60rem]:gap-x-9">
+    <!-- When review tasks move above activity, keep keyboard navigation in visual order. -->
+    <div class="grid grid-cols-1 gap-6 @max-[44rem]:[reading-flow:grid-rows] @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[44rem]:gap-8 @min-[44rem]:px-5">
       {#if overview}
-        <ActivityCard days={overview.activity} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
-          onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
-        <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)}
-          manager={overview.access.pending_invitations ? manager : canInvite} onopen={open} />
+        <div class="contents @min-[44rem]:col-span-full @min-[44rem]:grid @min-[44rem]:grid-cols-subgrid @min-[44rem]:rounded-2xl @min-[44rem]:bg-muted/60 @min-[44rem]:p-5 @min-[44rem]:dark:bg-foreground/[0.065] @min-[44rem]:-mx-5">
+          <ActivityCard days={overview.activity} current={currentMetric} {single} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
+            onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
+          <aside class="contents @min-[44rem]:flex @min-[44rem]:min-w-0 @min-[44rem]:flex-col @min-[44rem]:justify-between @min-[44rem]:gap-6" aria-label="Workspace now">
+            <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)}
+              manager={overview.access.pending_invitations ? manager : canInvite} onopen={open} />
+            {#if !single}<WorkspaceCounts {overview} onopen={open} />{/if}
+          </aside>
+        </div>
       {:else if overviewError}
         <Alert tone="destructive" class="col-span-full" title="Couldn’t load workspace activity" live>
           {#snippet action()}<Button variant="outline" size="sm" onclick={() => void loadOverview()}><RefreshCw /> Retry</Button>{/snippet}
         </Alert>
       {:else}
-        <div class="col-span-full"><Delayed><OverviewSkeleton /></Delayed></div>
+        <div class="col-span-full grid grid-cols-subgrid"><Delayed><OverviewSkeleton /></Delayed></div>
       {/if}
       {#if showReports}
         <Reports {reports} error={reportsError} onopen={() => open('reported')} onretry={() => void loadReports()} />
@@ -174,6 +183,7 @@
       {:else if overview && !quiet}
         <WritersCard writers={overview.writers} range={overview.days} {writes} />
       {/if}
+      {#if overview && single}<WorkspaceCounts {overview} wide onopen={open} />{/if}
     </div>
   {/if}
 </div>

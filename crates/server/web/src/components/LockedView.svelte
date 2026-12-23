@@ -77,7 +77,7 @@
 
 <div class="relative isolate flex min-h-svh flex-col bg-background">
   <StageShader variant="tide" class="pointer-events-none absolute inset-x-0 bottom-0 -z-10" />
-  <header class="flex items-center justify-between gap-3 px-5 py-4 sm:px-9 sm:py-6">
+  <header class="flex items-center justify-between gap-3 px-6 py-4 sm:px-9 sm:py-6">
     <p class="min-w-0 text-sm leading-tight tracking-tight sm:text-base"><Wordmark /></p>
     <div class="flex items-center gap-1 sm:gap-2">
       {#if identity}
@@ -86,7 +86,7 @@
           {#snippet trigger()}<CircleUserRound class="size-4" aria-hidden="true" />{/snippet}
           {#snippet children()}
             <div class="space-y-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-              <div class="flex items-center gap-2.5">
+              <div class="flex items-center gap-2">
                 {#if workspaceId}<WorkspaceAvatar id={workspaceId} class="size-7" />{/if}
                 <div class="min-w-0">
                   <p class="font-medium text-foreground"><bdi>{identity.principal_name}</bdi></p>
@@ -104,12 +104,12 @@
   </header>
   <main class="mx-auto w-full max-w-[27rem] px-6 pt-[max(1.5rem,50svh-17rem)] pb-20 [overflow-wrap:anywhere]">
     <Logo bare closed class="mx-auto mb-6 size-16 text-foreground sm:size-20" />
-    <h1 id="page-title" tabindex="-1" class="mx-auto w-fit rounded text-center text-[clamp(1.625rem,8.3vw,2.25rem)] leading-[1.12] font-medium tracking-[-0.04em] text-balance outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
+    <h1 id="page-title" tabindex="-1" class="mx-auto w-fit rounded text-center text-[clamp(1.625rem,8.3vw,2.25rem)] leading-[1.12] font-medium tracking-[-0.032em] text-balance outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
       {title}
     </h1>
 
     {#if app.waitingForWorkspaceCreate}
-      <p role="status" class="mt-3 text-center text-sm text-muted-foreground">{app.accessWrites > 0 ? 'Waiting for the access action to finish.' : 'Waiting for the workspace create to finish.'}</p>
+      <p role="status" class="mt-2 text-center text-sm text-muted-foreground">{app.accessWrites > 0 ? 'Waiting for the access action to finish.' : 'Waiting for the workspace create to finish.'}</p>
     {:else if app.canResumeDrafts}
       <SessionRecovery note="Saved until you close or reload this tab." label="Review draft">
         {#snippet action()}
@@ -128,7 +128,7 @@
       <p id="key-hint" role="alert" class="mt-2 text-center text-[15px] leading-6 text-balance text-muted-foreground">{reason}</p>
       <LoginView inline placeholder="Admin key" />
     {:else}
-      <div class="mt-5 grid min-w-0 grid-cols-1 gap-4 text-sm">
+      <div class="mt-6 grid min-w-0 grid-cols-1 gap-4 text-sm">
         <RetainedAccess />
         {#if ownerKey}
           <Secret title={`Workspace owner key for ${ownerKey.workspace_id}`} value={ownerKey.owner_key} ondismiss={dismissKey} plain />
@@ -137,7 +137,7 @@
           {#if app.lockAdvice}<p class="text-center text-balance text-muted-foreground">{app.lockAdvice}</p>{/if}
           {#if app.recoveryRequest}
             <details class="group">
-              <summary class="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+              <summary class="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
                 Original request <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
               </summary>
               <div class="grid grid-cols-1 gap-2">{@render localCopy()}</div>

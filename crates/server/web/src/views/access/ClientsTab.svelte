@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clientLabel} from '../../lib/clientLabel';
   // Grants in this workspace: workspace keys revoke a grant, instance keys
   // disable a client everywhere. Owners, admins and instance keys can open a
   // client's recovery and readmission history.
@@ -105,7 +106,7 @@
   </Alert>
 {:else if !page}
   <Delayed>
-    <div role="status" class="space-y-5">
+    <div role="status" class="space-y-4">
       <span class="sr-only">Loading clients</span>
       <Skeleton class="h-9 w-64 max-w-full" />
       {#each [0, 1, 2, 3] as n (n)}
@@ -158,7 +159,11 @@
               <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
                 <summary id={`grant-${grant.id}`} class={[columns, 'grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-y-1 rounded-xl py-3 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring group-open:hover:bg-transparent [&::-webkit-details-marker]:hidden']}>
                   <span class="flex min-w-0 items-center gap-3 text-sm font-semibold">
-                    <ClientMark id={grant.client_id} /><bdi class="truncate group-open:whitespace-normal">{grant.client_name}</bdi>
+                    <ClientMark id={grant.client_id} />
+                    <bdi class="truncate group-open:whitespace-normal" title={grant.client_name}>
+                      <span class="group-open:hidden">{clientLabel(grant.client_name, grant.client_id)}</span>
+                      <span class="hidden group-open:inline">{grant.client_name}</span>
+                    </bdi>
                   </span>
                   <span class="col-span-full row-start-2 pl-11 text-xs text-muted-foreground @min-[36rem]:col-span-1 @min-[36rem]:col-start-2 @min-[36rem]:row-start-1 @min-[36rem]:pl-0 @min-[36rem]:text-sm">{roleLabel(grant.role)}</span>
                   <span class="flex flex-col items-end gap-1 @min-[36rem]:items-start">

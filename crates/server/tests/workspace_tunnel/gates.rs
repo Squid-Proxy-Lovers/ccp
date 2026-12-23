@@ -145,9 +145,11 @@ async fn hyper_preserves_first_masked_tls_clienthello_buffered_with_upgrade() {
     let (code, health) = send(&mut inner, "/api/v1/health", None, "").await;
     assert_eq!(code, 200);
     assert_eq!(health["data"]["instance_id"], f.trust.instance_id);
-    drop(inner);
+    // Keep the duplex peer open until cancellation is observed. Dropping it
+    // first lets the relay finish normally on EOF before abort takes effect.
     relay.abort();
     assert!(relay.await.unwrap_err().is_cancelled());
+    drop(inner);
     drop(writer);
     f.finish().await;
 }

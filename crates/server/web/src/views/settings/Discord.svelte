@@ -108,7 +108,7 @@
       </Button>
     {/if}
     {#if routes && routes.length < 8}
-      <Button size="sm" variant="outline" disabled={blocked} busy={app.working('discord-save')} onclick={() => edit()}>
+      <Button size="sm" variant="outline" class="min-h-9" disabled={blocked} busy={app.working('discord-save')} onclick={() => edit()}>
         {routes.length ? 'Add channel' : 'Connect channel'}
       </Button>
     {/if}

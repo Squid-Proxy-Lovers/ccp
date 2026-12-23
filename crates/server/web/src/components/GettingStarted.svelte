@@ -14,15 +14,13 @@
   const root = 'https://github.com/Squid-Proxy-Lovers/ccp/blob/HEAD/';
 </script>
 
-<div class="mt-4 min-w-0">
-  {#each guides[topic] as [label, source] (label)}
-    <details class="group">
-      <summary class="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        {label} <ChevronDown aria-hidden="true" class="size-3.5 group-open:rotate-180" />
-      </summary>
-      <div class="py-3">
-        <Markdown text={source.replaceAll('](../', '](' + root)} />
-      </div>
-    </details>
-  {/each}
-</div>
+{#each guides[topic] as [label, source] (label)}
+  <details class="group">
+    <summary class="flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      {label} <ChevronDown aria-hidden="true" class="size-3.5 group-open:rotate-180" />
+    </summary>
+    <div class="pt-2 pb-4">
+      <Markdown text={source.replaceAll('](../', '](' + root)} />
+    </div>
+  </details>
+{/each}
