@@ -321,7 +321,7 @@ changes without stale PID lock files.
 
 Read-only commands release the lease after loading, before any request:
 `workspaces`, `guidance`, the content reads (`shelves`, `books`, `shelf`, `book`,
-`entry`, `entries`, `history`, `native-history`, `shelf-state`,
+`entry`, `entries`, `history`, `native-history`, `changes`, `shelf-state`,
 `archived-shelves`) and `status get` and `status list`. Reads that share one
 profile, for example several agents behind one MCP bridge, then overlap their
 network round trips with each other and with a writer. A read keeps the lease,

@@ -64,6 +64,7 @@ All paths below start with `/api/v1/content/`. Each request includes
 | `entries/list` | `book_id`, `archived`; optional `after`, `limit` | Summary `items`, `next_cursor` |
 | `entries/history` | `entry_id`; optional `after`, `limit` | Revision metadata `items`, `next_cursor` |
 | `entries/native-history` | `entry_id`; optional ordinal `after`, `limit` | Target IDs, optional source header, raw typed `items`, `next_cursor` |
+| `changes` | Optional `after`, `limit`, `wait_seconds` | Numbered revision metadata `items`, `next` |
 | `entries/resolve-operation` | Original `credential_id`, `operation_id`, `request_hash` | Body-free committed receipt or cancellation |
 | `entries/mutate` | `operation_id`, optional `agent`, `change` | `entry_id`, `revision` receipt |
 
@@ -91,6 +92,77 @@ revision numbers and start at 0. [Native source-history](native-provenance.md#re
 cursors are ordinals; its byte budget may yield a partial count page with a cursor. Record limits bound encoded JSON even when
 hierarchy descriptions require heavy escaping. Reads use current permissions;
 record IDs or prior ownership cannot bypass revocation or disabling.
+
+## Follow what changes
+
+`changes` lists the committed entry revisions of a workspace in the order in which they
+were made. `sequence` numbers them from 1 without gaps. Each workspace counts for itself.
+
+```json
+{
+  "workspace_id": "11111111-1111-4111-8111-111111111111",
+  "after": "41-5f0c9a7be1d2430c",
+  "wait_seconds": 25
+}
+```
+
+```json
+{
+  "items": [
+    {
+      "sequence": 42,
+      "entry_id": "22222222-2222-4222-8222-222222222222",
+      "book_id": "44444444-4444-4444-8444-444444444444",
+      "name": "findings",
+      "revision": {
+        "revision": 2, "action": "append",
+        "actor": {"kind": "credential", "id": "55555555-5555-4555-8555-555555555555"},
+        "client_id": "66666666-6666-4666-8666-666666666666", "admin_principal_id": null,
+        "agent": "reviewer", "recorded_at": 1798000000
+      }
+    }
+  ],
+  "next": "42-c81e08d1f7a64b92"
+}
+```
+
+Items have no text. Read it with `entries/get` and the revision.
+
+`next` is the position to continue from. Send it as `after` in the next request, also when
+`items` is empty. Do not build one yourself, except `"0"` for the start of the list.
+
+To start following a workspace:
+
+1. Send a request without `after`. It returns no items, and the current end as `next`.
+2. List the entries, if you need what is already there.
+3. Continue from that `next`. Skip revisions that the listing already had.
+
+Keep this order. A revision committed after the listing but before the first request would
+be in neither.
+
+With `wait_seconds` (up to 25) the server holds a request that has nothing to return and
+answers when a revision is committed in this workspace. Access is checked again before it
+returns an item.
+
+- An empty page may come early, because at most half of the
+  [connection slots](workspace-foundation.md#connection-slots) may wait. Pause before the
+  next request when that happens.
+- A held request uses one slot, and no thread or database connection.
+- The server closes every connection after 120 seconds, also while a request is held. Send
+  the same `after` again on a new connection.
+
+What the list leaves out:
+
+- Revisions from before the upgrade to schema 28 are not in it.
+- Revisions in a shelf that is archived at the time of the request are passed over. The list
+  does not show that a shelf was archived or restored. Read `shelves/state` to find out, and
+  list the entries of a restored shelf again.
+- Revisions of an archived entry are listed, including `archive`, but their text cannot be
+  read.
+- The revisions of a purged entry are gone. Their numbers are not used again.
+
+`409` with `content_conflict` means that `after` is not a position in this list, which
+happens when the server was restored from a backup. Start again with step 1.
 
 ## Mutate without losing another client's work
 
@@ -242,7 +314,7 @@ request bodies. Common status/code pairs are:
 | 401 | `unauthorized` | Missing or invalid admin bearer key |
 | 403 | `forbidden` | Current identity has insufficient access |
 | 404 | `not_found` | Missing, foreign or archived full-content target; unknown route |
-| 409 | `content_conflict` | Stale revision, duplicate active name, restore collision or mismatched operation replay |
+| 409 | `content_conflict` | Stale revision, duplicate active name, restore collision, mismatched operation replay or unknown position in `changes` |
 | 409 | `operation_cancelled` | Exact original mutation was terminally cancelled |
 | 409 | `content_conversion_required` | Authorized legacy workspace awaits verified conversion |
 | 413 | `request_too_large` | Encoded request exceeds its route's byte limit |

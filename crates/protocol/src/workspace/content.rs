@@ -5,10 +5,12 @@
 //! Additive JSON content DTOs. IDs are targets, never authentication claims.
 use serde::{Deserialize, Serialize};
 
+mod changes;
 mod fingerprint;
 mod native;
 mod purge;
 mod shelves;
+pub use changes::{Change, ChangePage, Changes, MAX_WAIT_SECONDS};
 pub use fingerprint::{
     BorrowedEntryChange, BorrowedEntryContent, borrowed_fingerprint_bytes, fingerprint_bytes,
 };
@@ -175,7 +177,7 @@ pub struct EntrySummary {
     pub updated_at: i64,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
 pub enum ContentActor {
     Admin(String),
@@ -183,7 +185,7 @@ pub enum ContentActor {
     Credential(String),
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct EntryRevision {
     pub revision: u64,
     pub action: String,

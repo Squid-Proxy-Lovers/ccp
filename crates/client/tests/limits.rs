@@ -33,6 +33,7 @@ fn listings() -> Vec<(Vec<String>, u32)> {
         (content(&["entries", "--book-id", NODE]), 32),
         (content(&["history", "--entry-id", NODE]), 32),
         (content(&["native-history", "--entry-id", NODE]), 32),
+        (content(&["changes"]), 32),
         (
             [
                 "workspace",

@@ -46,9 +46,10 @@ pub use content::{
     WorkspaceShelf,
 };
 pub use entry::{
-    ContentError, EntryChange, EntryContent, EntryMutation, EntryOperationOutcome,
-    EntryOperationTarget, EntryPageRequest, EntryPurge, EntryPurgeReceipt, EntryReceipt,
-    EntryRevision, EntrySnapshot, EntrySummary, RevisionPage, RevisionPageRequest,
+    ChangeCursor, ContentError, EntryChange, EntryChangePage, EntryChangePageRequest, EntryContent,
+    EntryMutation, EntryOperationOutcome, EntryOperationTarget, EntryPageRequest, EntryPurge,
+    EntryPurgeReceipt, EntryReceipt, EntryRevision, EntrySnapshot, EntrySummary, NumberedChange,
+    RevisionPage, RevisionPageRequest,
 };
 pub use guidance::{
     GUIDANCE_TEXT_BYTES, GuidanceBoard, GuidanceBundle, GuidanceContext, GuidancePrecedence,
@@ -106,6 +107,7 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     transaction.execute_batch(include_str!("content.sql"))?;
     transaction.execute_batch(include_str!("entry.sql"))?;
     operation_ledger::migrate(transaction)?;
+    transaction.execute_batch(include_str!("changes.sql"))?;
     transaction.execute_batch(include_str!("operation_resolution.sql"))?;
     transaction.execute_batch(include_str!("shelf_lifecycle.sql"))?;
     transaction.execute_batch(include_str!("guidance.sql"))?;

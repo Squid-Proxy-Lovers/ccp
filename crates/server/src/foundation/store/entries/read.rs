@@ -119,7 +119,7 @@ impl AccessStore<'_> {
     }
 }
 
-fn page_limit(limit: usize) -> anyhow::Result<()> {
+pub(super) fn page_limit(limit: usize) -> anyhow::Result<()> {
     if !(1..=500).contains(&limit) {
         return Err(ContentError::InvalidInput.into());
     }
@@ -160,7 +160,7 @@ pub(super) fn snapshot(
     })
 }
 
-fn id(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
+pub(super) fn id(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
     let raw: String = row.get(index)?;
     Uuid::parse_str(&raw).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(index, rusqlite::types::Type::Text, Box::new(e))
@@ -189,7 +189,7 @@ pub(super) fn head_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EntrySummary
     })
 }
 
-fn revision_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EntryRevision> {
+pub(super) fn revision_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<EntryRevision> {
     let actor_id = id(row, 3)?;
     let kind: String = row.get(2)?;
     let actor = match kind.as_str() {

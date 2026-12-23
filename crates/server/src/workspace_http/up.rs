@@ -65,6 +65,7 @@ impl WorkspaceServer {
                     browser_sessions,
                     setup,
                     mtls_port,
+                    changes: changes::Signals::new(session::admission_slots()),
                 }),
                 cleanup_budget: Arc::new(Semaphore::new(1)),
                 websocket_tunnels: false,

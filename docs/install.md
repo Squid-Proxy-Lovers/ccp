@@ -141,7 +141,7 @@ The fetched bootstrap script itself is trusted before its verification runs.
 
 Back up the complete data directory after a clean shutdown and keep its matching
 binary. Native mode retains wire protocol version 1 and its session-based CLI.
-Workspace mode uses schema 27 and a separate HTTPS/mTLS interface; it does not
+Workspace mode uses schema 28 and a separate HTTPS/mTLS interface; it does not
 adopt native contents in place.
 
 To move a complete native schema-2 instance, stop it and follow the

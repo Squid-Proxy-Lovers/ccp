@@ -68,7 +68,10 @@ free slot. A waiting connection holds no slot. Its 120-second deadline starts
 at admission. If no slot frees in time, or the server shuts down,
 the server closes the connection without a response. Clients with long round
 trips hold slots longer, so a server with many distant clients may need more
-slots. Shutdown waits for every slot, so database jobs still drain first.
+slots. So may one with many clients that
+[wait for changes](workspace-content-http.md#follow-what-changes): each holds a slot
+while it waits, up to half of the pool. Shutdown waits for every slot, so database jobs
+still drain first.
 
 ### Docker
 

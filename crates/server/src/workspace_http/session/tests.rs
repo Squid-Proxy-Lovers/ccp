@@ -61,6 +61,7 @@ async fn one_deadline_covers_outer_tls_upgrade_and_inner_http_without_renewing()
         browser_sessions: browser::Sessions::new().unwrap(),
         setup: None,
         mtls_port: 8444,
+        changes: changes::Signals::new(16),
     });
     let (a, b) = tokio::io::duplex(65536);
     let (stop, receiver) = watch::channel(false);
@@ -184,6 +185,7 @@ fn fixture(name: &str) -> Fixture {
         browser_sessions: browser::Sessions::new().unwrap(),
         setup: None,
         mtls_port: 8444,
+        changes: changes::Signals::new(16),
     });
     Fixture {
         directory,

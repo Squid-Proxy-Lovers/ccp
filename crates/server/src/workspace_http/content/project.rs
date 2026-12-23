@@ -56,6 +56,16 @@ pub(super) fn revision(value: domain::EntryRevision) -> api::EntryRevision {
     }
 }
 
+pub(super) fn change(value: domain::NumberedChange) -> api::Change {
+    api::Change {
+        sequence: value.sequence,
+        entry_id: value.entry_id.to_string(),
+        book_id: value.book_id.to_string(),
+        name: value.name,
+        revision: revision(value.revision),
+    }
+}
+
 pub(super) fn snapshot(value: domain::EntrySnapshot) -> api::EntrySnapshot {
     api::EntrySnapshot {
         entry: summary(value.entry),

@@ -5,8 +5,9 @@
 //! Independent reads that do not hold the exclusive profile lease across
 //! their network round trip.
 use super::content::{
-    ArchivedShelf, Book, BookPage, EntryPage, EntrySnapshot, EntrySummary, EntryTarget, History,
-    HistoryPage, NativeHistory, NodeTarget, Page, Shelf, ShelfPage, ShelfState,
+    ArchivedShelf, Book, BookPage, ChangePage, Changes, EntryPage, EntrySnapshot, EntrySummary,
+    EntryTarget, History, HistoryPage, NativeHistory, NodeTarget, Page, Shelf, ShelfPage,
+    ShelfState,
 };
 use super::*;
 use std::path::PathBuf;
@@ -110,6 +111,17 @@ impl ReadOnlyProfile {
 
     pub async fn content_history(&mut self, request: &HistoryPage) -> anyhow::Result<History> {
         self.read(async |p: &mut WorkspaceProfile| p.content_history(request).await)
+            .await
+    }
+
+    /// Waits only after releasing the lease. Otherwise nothing else could use
+    /// the profile meanwhile, so a leased call returns what is there now.
+    pub async fn content_changes(&mut self, request: &ChangePage) -> anyhow::Result<Changes> {
+        let mut request = request.clone();
+        if self.holds_lease() {
+            request.wait_seconds = None;
+        }
+        self.read(async |p: &mut WorkspaceProfile| p.content_changes(&request).await)
             .await
     }
 

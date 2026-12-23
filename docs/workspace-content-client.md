@@ -98,6 +98,7 @@ They return the underlying typed JSON data without the HTTP envelope.
 | `entry` | Workspace, `--entry-id UUID` | `--revision N` |
 | `history` | Workspace, `--entry-id UUID` | `--after REVISION`, `--limit N` |
 | `native-history` | Workspace, `--entry-id UUID` | `--after ORDINAL`, `--limit N` |
+| `changes` | Workspace | `--after POSITION`, `--limit N`, `--wait-seconds N` |
 
 Lists default to 32 items and accept 1–32; the client rejects other `--limit`
 values before contacting the server. Use `next_cursor` as `--after` until
@@ -105,6 +106,28 @@ it is null. History cursors are revision numbers; native source-history cursors 
 hierarchy cursors are UUIDs. [Native source history](native-provenance.md#read-original-source-records)
 returns original typed observations separately from workspace revisions.
 Request UUIDs must use the canonical lowercase hyphenated form.
+
+## Wait for changes
+
+`changes` lists [committed revisions](workspace-content-http.md#follow-what-changes) in
+order. The first call has no `--after` and returns only `next`, the position to continue
+from:
+
+```bash
+ccp-client workspace content --profile ./my-profile changes \
+  --workspace-id 11111111-1111-4111-8111-111111111111 \
+  --after 41-5f0c9a7be1d2430c --wait-seconds 25
+```
+
+The command returns as soon as there is something after that position, or an empty list
+when the time is up. It does not keep the profile from other commands while it waits.
+
+An empty list may come early. This happens when too many clients wait at the server, and when
+the command needs the profile's lease, for example for a renewal or while a write is pending.
+Pause before the next call in that case.
+
+An error with `HTTP 409` means that the server was restored from a backup and the position is
+not valid any more. Start again without `--after`, then list the entries.
 
 ## Inspect an archived shelf
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+The database schema advances to 28. The list of changes starts with the upgrade.
+
+### Added
+
+- `content/changes` and `ccp-client workspace content changes` list the committed
+  entry revisions of a workspace in order, from the position where the last call
+  ended. With `wait_seconds` the server holds the request until something is
+  committed.
+
 ## [0.2.2] - 2026-12-20
 
 Upgrade the workspace client and MCP bridge together to enable connection

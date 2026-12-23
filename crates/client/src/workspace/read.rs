@@ -3,7 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+use protocol::workspace::content::MAX_WAIT_SECONDS;
 use serde::de::DeserializeOwned;
+use std::time::Duration;
 
 impl WorkspaceProfile {
     pub(super) async fn authenticated_read<Q: Serialize, T: DeserializeOwned>(
@@ -52,9 +54,13 @@ impl WorkspaceProfile {
         crypto::credential(&self.trust, material, crypto::now()?)?;
         let http = network::read_client(&self.trust, material)?;
         network::health(&http, &self.trust.mtls_origin, &self.trust.instance_id).await?;
-        let request = http
+        let mut request = http
             .post(format!("{}{path}", self.trust.mtls_origin))
             .json(request);
+        if path == "api/v1/content/changes" {
+            let held = Duration::from_secs(MAX_WAIT_SECONDS.into());
+            request = request.timeout(network::REQUEST_TIMEOUT + held);
+        }
         if matches!(
             path,
             "api/v1/content/entries/get" | "api/v1/content/entries/native-history"

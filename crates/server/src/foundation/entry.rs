@@ -149,6 +149,67 @@ pub struct RevisionPage {
     pub next_cursor: Option<u64>,
 }
 
+/// A position in the list of changes, written as `42-0123456789abcdef`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ChangeCursor {
+    pub sequence: u64,
+    /// The mark of that change. None at the start of the list and where the
+    /// change was purged.
+    pub mark: Option<String>,
+}
+
+impl std::fmt::Display for ChangeCursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.sequence)?;
+        match &self.mark {
+            Some(mark) => write!(f, "-{mark}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::str::FromStr for ChangeCursor {
+    type Err = ContentError;
+
+    fn from_str(value: &str) -> Result<Self, ContentError> {
+        let (number, mark) = value
+            .split_once('-')
+            .map_or((value, None), |(number, mark)| (number, Some(mark)));
+        let digits = number.bytes().all(|b| b.is_ascii_digit());
+        let marked = mark.is_none_or(|mark| {
+            mark.len() == 16 && mark.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        });
+        match number.parse() {
+            Ok(sequence) if digits && marked => Ok(Self {
+                sequence,
+                mark: mark.map(str::to_owned),
+            }),
+            _ => Err(ContentError::InvalidInput),
+        }
+    }
+}
+
+pub struct EntryChangePageRequest {
+    /// Where the last page ended. None asks only where the list ends.
+    pub after: Option<ChangeCursor>,
+    pub limit: usize,
+}
+
+/// One committed revision and its place among all those of its workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NumberedChange {
+    pub sequence: u64,
+    pub entry_id: Uuid,
+    pub book_id: Uuid,
+    pub name: String,
+    pub revision: EntryRevision,
+}
+
+pub struct EntryChangePage {
+    pub items: Vec<NumberedChange>,
+    pub next: ChangeCursor,
+}
+
 /// Explicit permanent deletion intent for an individually archived entry.
 pub struct EntryPurge {
     pub operation_id: Uuid,

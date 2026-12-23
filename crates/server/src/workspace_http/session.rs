@@ -103,10 +103,14 @@ const DEFAULT_ADMISSION_SLOTS: u16 = 64;
 const MIN_ADMISSION_SLOTS: u16 = 16;
 const MAX_ADMISSION_SLOTS: u16 = 4096;
 
+pub(super) fn admission_slots() -> u16 {
+    parse_admission_slots(std::env::var("CCP_MAX_CONNECTIONS").ok().as_deref())
+}
+
 /// Parses `CCP_MAX_CONNECTIONS`. Each slot covers one HTTPS or mTLS connection
 /// and any database job it dispatched. Invalid values keep the default; valid
 /// values are clamped to 16..=4096.
-pub(super) fn parse_admission_slots(value: Option<&str>) -> u16 {
+fn parse_admission_slots(value: Option<&str>) -> u16 {
     value
         .and_then(|value| value.trim().parse::<u64>().ok())
         .map_or(DEFAULT_ADMISSION_SLOTS, |slots| {
@@ -268,7 +272,23 @@ async fn handle(context: Arc<Context>, request: Request<Incoming>) -> Reply {
         Ok(input) => input,
         Err(error) => return response::close(error.reply()),
     };
-    match tokio::task::spawn_blocking(move || dispatch::dispatch(&context, input)).await {
+    if input.path != content::CHANGES_PATH {
+        return answer(context, input).await;
+    }
+    let look = || answer(context.clone(), input.clone());
+    context.state.changes.hold(look).await
+}
+
+async fn answer(context: Arc<Context>, input: request::Input) -> Reply {
+    let work = move || {
+        let reply = dispatch::dispatch(&context, input);
+        // Here, because a client that leaves early stops only the async part.
+        if let Ok(reply) = &reply {
+            context.state.changes.announce(reply);
+        }
+        reply
+    };
+    match tokio::task::spawn_blocking(work).await {
         Ok(Ok(reply)) => reply,
         Ok(Err(error)) => error.reply(),
         Err(_task_error) => response::close(Error::Unavailable.reply()),

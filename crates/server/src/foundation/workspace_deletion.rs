@@ -46,6 +46,8 @@ pub(super) const PAYLOAD: &[(&str, &str)] = &[
     ("ccp_content_cancellations", "workspace_id"),
     ("ccp_content_operations", "workspace_id"),
     ("ccp_content_versions", "workspace_id"),
+    ("ccp_content_changes", "workspace_id"),
+    ("ccp_content_change_heads", "workspace_id"),
     ("ccp_content_entries", "workspace_id"),
     ("ccp_shelf_lifecycle", "workspace_id"),
     ("ccp_content_books", "workspace_id"),
@@ -81,11 +83,11 @@ const RETAIN: &[(&str, &str)] = &[
 pub(super) fn migrate(tx: &Transaction<'_>) -> anyhow::Result<()> {
     // Installed atomically with the schema marker. Avoid rewriting all retained
     // guards on every concurrent session startup once this migration is current.
-    let installed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_incomplete_workspace_deletion') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_native_entry_rows')", [], |r| r.get(0))?;
+    let installed: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_incomplete_workspace_deletion') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_native_entry_rows') AND EXISTS(SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='ccp_no_deleted_ccp_content_changes')", [], |r| r.get(0))?;
     if installed {
         return Ok(());
     }
-    // Schema25 adds payload tables. Rebuild the old completion predicate once,
+    // Schemas 25 and 28 add payload tables. Rebuild the old completion predicate once,
     // in the same schema transaction, before accepting a completion claim.
     tx.execute_batch("DROP TRIGGER IF EXISTS ccp_no_incomplete_workspace_deletion;")?;
     tx.execute_batch(include_str!("workspace_deletion.sql"))?;
