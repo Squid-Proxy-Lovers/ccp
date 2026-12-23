@@ -1,11 +1,12 @@
 <script lang="ts">
   import {LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
-    LogOut, Ellipsis, Copy, Check, X, PanelLeftClose, PanelLeftOpen} from '@lucide/svelte';
+    LogOut, Ellipsis, Copy, Check, X, PanelLeftClose, PanelLeftOpen, ArrowUpCircle} from '@lucide/svelte';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
   import Logo from './Logo.svelte';
   import PixelArt from './PixelArt.svelte';
   import {app} from '../lib/app.svelte';
+  import {isInstanceView} from '../lib/instanceViews.js';
   import {viewLifetime} from '../lib/viewLifecycle.js';
   import {stamp, relative} from '../lib/notify.svelte';
   import type {View} from '../lib/types';
@@ -92,7 +93,7 @@
       <div role="group" aria-label="Workspace" class="grid gap-1">
         {#if !compact}
           <p class="truncate px-3 pb-1.5 text-xs font-medium text-muted-foreground" dir="auto">
-            {onclose || app.view === 'workspaces' || app.view === 'global-guidance' ? app.workspace.name : 'Workspace'}
+            {onclose || isInstanceView(app.view) ? app.workspace.name : 'Workspace'}
           </p>
         {/if}
         {#each workspaceNav as item (item.view)}
@@ -104,6 +105,9 @@
       {#if !compact}<p class="px-3 pb-1.5 text-xs font-medium text-muted-foreground">Instance</p>{/if}
       {#if app.instanceScope}{@render destination('workspaces', 'Workspaces', Building2)}{/if}
       {@render destination('global-guidance', 'Global guidance', Globe)}
+      {#if app.instanceScope && (app.serverUpdates || app.view === 'updates')}
+        {@render destination('updates', 'Server updates', ArrowUpCircle)}
+      {/if}
     </div>
   </nav>
 

@@ -6,7 +6,7 @@ BASE ?= origin/main
 export RANGE
 export PATH := $(abspath $(LINT_BIN)):$(PATH)
 
-.PHONY: guide test-workspace-mcp check-quick check-guides test-protocol test-client test-server test-mcp test-panel lint-panel
+.PHONY: guide test-workspace-mcp check-quick check-guides test-protocol test-client test-server test-update test-mcp test-panel lint-panel
 .PHONY: check nightly-tests installer-tests quality-tests tools build test integration mcp-smoke compat coverage semver test-integrity lint lint-fast lint-text lint-attribution lint-rust lint-docs lint-deps lint-python lint-types lint-deadcode lint-shell lint-workflows lint-secrets security fmt hooks help
 
 guide: ## Suggest relevant guides and checks for local changes without running them.
@@ -26,6 +26,11 @@ test-client: ## Run client unit and integration tests.
 
 test-server: ## Run server unit and integration tests.
 	$(CARGO) test --locked -p server -- --test-threads=1
+
+test-update: ## Check standalone release verification, installation and server update decisions.
+	$(CARGO) test --locked -p ccp-update
+	$(CARGO) test --locked -p server --lib workspace_http::updates::
+	$(CARGO) test --locked -p server --test workspace_http server_update
 
 lint-panel: ## Type-check the Svelte panel with warnings treated as errors.
 	npm --prefix crates/server/web run check

@@ -10,6 +10,14 @@ private until the first administrator finishes setup. Anyone who can reach
 an unclaimed instance can become its owner. Existing instances keep their
 owners and keys.
 
+### Standalone updates
+
+- Check for a release with `ccp update --check` or `ccp-server update --check`.
+  Instance admins can [choose an update mode](docs/install.md#server-updates-in-the-admin-panel).
+  Restart the server after installation.
+- **Breaking change.** Use `ccp-server -- update` for a native session named
+  `update`. The command `ccp-server update` now runs the standalone updater.
+
 ## [0.2.2] - 2026-12-20
 
 Upgrade the workspace client and MCP bridge together to enable connection

@@ -3,6 +3,7 @@ members = [
     "crates/protocol",
     "crates/transport",
     "crates/server",
+    "crates/update",
     "crates/client",
     "tests",
 ]

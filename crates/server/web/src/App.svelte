@@ -4,6 +4,7 @@
   import AppSidebar from './components/AppSidebar.svelte';
   import SiteHeader from './components/SiteHeader.svelte';
   import Toaster from './components/Toaster.svelte';
+  import UpdateNotice from './components/UpdateNotice.svelte';
   import LoginView from './components/LoginView.svelte';
   import RetainedAccess from './components/RetainedAccess.svelte';
   import SavedDrafts from './components/SavedDrafts.svelte';
@@ -16,6 +17,7 @@
   import Reported from './views/Reported.svelte';
   import Guidance from './views/Guidance.svelte';
   import Settings from './views/Settings.svelte';
+  import Updates from './views/Updates.svelte';
   import Workspaces from './views/Workspaces.svelte';
   import NoWorkspace from './views/NoWorkspace.svelte';
   import DeletionTracker from './views/DeletionTracker.svelte';
@@ -89,6 +91,7 @@
         {#key `${app.workspace?.id ?? ''}:${app.view}:${app.refreshTick}`}
           {#if app.view === 'workspaces'}<Workspaces />
           {:else if app.view === 'global-guidance'}<Guidance global />
+          {:else if app.view === 'updates'}<Updates />
           {:else if !app.workspace}<NoWorkspace />
           {:else if app.view === 'overview'}<Overview />
           {:else if app.view === 'context'}<Context />
@@ -100,6 +103,9 @@
       </main>
     </div>
   </div>
+  {#if app.instanceScope}
+    {#key app.sessionEpoch}<UpdateNotice {drawer} />{/key}
+  {/if}
 {/if}
 <Toaster />
 <ConfirmHost />

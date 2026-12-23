@@ -235,14 +235,15 @@ def source_version(root: Path) -> str:
         "crates/client/Cargo.toml",
         "crates/server/Cargo.toml",
         "crates/protocol/Cargo.toml",
+        "crates/update/Cargo.toml",
         "mcp/pyproject.toml",
     ):
         matches = re.findall(r'^version = "([^"]+)"$', (root / filename).read_text(), re.M)
         require(len(matches) == 1, "Missing package version")
         versions.append(matches[0])
     require(
-        len(set(versions[:3])) == 1 and versions[3] == python_version(versions[0]),
-        "Client, server and MCP package versions differ",
+        len(set(versions[:-1])) == 1 and versions[-1] == python_version(versions[0]),
+        "Client, server, protocol, ccp-update and MCP package versions differ",
     )
     return versions[0]
 
