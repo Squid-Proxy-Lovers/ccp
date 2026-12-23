@@ -1,0 +1,59 @@
+name: Hosted Windows clients
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/live-server-branch]
+    paths:
+      - .github/workflows/hosted-windows.yml
+      - scripts/setup-client.ps1.in
+      - tests/hosted_client.ps1
+      - crates/client/**
+      - crates/protocol/**
+      - Cargo.lock
+      - rust-toolchain.toml
+
+permissions:
+  contents: read
+
+jobs:
+  client:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x86_64
+          - runner: windows-11-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ARCH: ${{ matrix.arch }}
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build standalone client from locked sources
+        shell: pwsh
+        run: |
+          $target = "$env:ARCH-pc-windows-msvc"
+          rustup target add $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --release --locked -p client --target $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item "target/$target/release/client.exe" "dist/ccp-client-windows-$env:ARCH.exe"
+      - name: Verify CLI and installation on the target OS
+        shell: pwsh
+        run: |
+          $client = (Resolve-Path "dist/ccp-client-windows-$env:ARCH.exe").Path
+          $help = & $client remote-sessions --help
+          if ($LASTEXITCODE -or "$help" -notmatch '--profile') { throw 'Client smoke test failed' }
+          ./tests/hosted_client.ps1 -Client $client
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hosted-windows-${{ matrix.arch }}
+          path: dist/*.exe
+          retention-days: 7
+          if-no-files-found: error
