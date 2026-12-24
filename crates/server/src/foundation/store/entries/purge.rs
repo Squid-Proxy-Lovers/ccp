@@ -81,7 +81,7 @@ fn record(
     let (kind, id) = actor_parts(actor);
     let principal = match actor {
         Actor::Admin(id) => id,
-        Actor::AdminKey(key) => parse_id(db.query_row(
+        Actor::AdminKey(key) | Actor::LinkedKey(key, _) => parse_id(db.query_row(
             "SELECT admin_id FROM ccp_admin_keys WHERE id=?1",
             [key.to_string()],
             |r| r.get(0),

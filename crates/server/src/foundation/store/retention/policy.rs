@@ -45,7 +45,7 @@ pub(super) fn current(db: &Connection, workspace: Uuid) -> anyhow::Result<EntryR
 fn parts(actor: Actor) -> anyhow::Result<(&'static str, Uuid)> {
     match actor {
         Actor::Admin(id) => Ok(("admin", id)),
-        Actor::AdminKey(id) => Ok(("key", id)),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => Ok(("key", id)),
         Actor::Credential(_) => Err(ContentError::Forbidden.into()),
     }
 }
@@ -89,7 +89,7 @@ pub(super) fn record(
     let (kind, id) = parts(actor)?;
     let principal = match actor {
         Actor::Admin(id) => id,
-        Actor::AdminKey(id) => parse_id(db.query_row(
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => parse_id(db.query_row(
             "SELECT admin_id FROM ccp_admin_keys WHERE id=?1",
             [id.to_string()],
             |r| r.get(0),

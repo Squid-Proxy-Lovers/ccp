@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {enabledProviders, oauthPath, providerDestination, reviewProvider, startProvider} from '../crates/server/web/src/lib/oauth.js';
+import {edit, preview, roleIds, serialize, validate} from '../crates/server/web/src/views/identity/roles.ts';
 import {panelAppClass} from './helpers/panelApp.mjs';
 
 const origin = 'https://panel.example:8443';
@@ -94,4 +95,51 @@ test('the sign-in return removes the marker before exchange, then activates the 
   await app.navigate('identity');
   assert.equal(app.view, 'identity');
   assert.equal(calls.length, before);
+});
+
+test('role editor keeps large Discord IDs intact and rejects conflicting or malformed requirements', () => {
+  const role = '1234567891234567890';
+  const login = {mode:'any',require:[role],block:['303']};
+  const saved = {login,instance:login,minutes:5,rules:[{actions:['publish_guidance'],condition:login}]};
+  const draft = edit(saved);
+  draft.login.require = '<@&' + role + '>';
+  draft.rules[0].actions.push('create_shelf');
+  assert.deepEqual(saved.rules[0].actions, ['publish_guidance']);
+  const policy = serialize(draft);
+  assert.deepEqual(policy.login,login);
+  assert.equal(validate(policy,'9988'),'');
+  for (const ids of ['303', '9988', '12.3', '0', '0101', '18446744073709551616', '222 222', 'Editor']) {
+    draft.login.require = ids;
+    assert.ok(validate(serialize(draft),'9988'));
+  }
+  assert.ok(validate({...policy,rules:[{condition:login,actions:[]}]},'9988'));
+});
+
+test('Discord preview checks global, instance and all matching action conditions independently', () => {
+  const login = {mode:'any',require:['202','404'],block:['303']};
+  const instance = {mode:'all',require:['202','505'],block:[]};
+  const rules = [
+    {actions:['publish_guidance','create_shelf'],condition:instance},
+    {actions:['publish_guidance'],condition:{mode:'any',require:[],block:['202']}},
+  ];
+  const policy = {minutes:15,login,instance,rules};
+  assert.equal(preview(policy,[]).login,false);
+  assert.equal(preview(policy,roleIds('202 505,303')).instance,false);
+  assert.deepEqual(preview(policy,roleIds('404')), {login:true,instance:false,denied:['publish_guidance','create_shelf']});
+  assert.deepEqual(preview(policy,roleIds('202, 505')), {login:true,instance:true,denied:['publish_guidance']});
+});
+
+test('Discord connection test reports role eligibility without linking or elevating the session', async () => {
+  for (const [workspace, instance, message] of [[false,false,'block sign-in'],[true,false,'workspace sign-in only'],[true,true,'both sign-in checks']]) {
+    const requests = [], notices = [];
+    await reviewProvider({
+      async request(path) {
+        requests.push(path);
+        return {intent:'test',provider:'discord',workspace_access:workspace,instance_access:instance};
+      },
+      notice(message) { notices.push(message); },
+    });
+    assert.deepEqual(requests,[oauthPath + 'finish']);
+    assert.ok(notices[0].includes(message));
+  }
 });

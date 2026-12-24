@@ -41,7 +41,7 @@ pub(super) fn issue(
     state: &State,
     input: &Input,
     metadata: AdminKeyIdentity,
-    link: Option<Uuid>,
+    link: Option<crate::foundation::oauth::LinkedAccess>,
     now: i64,
 ) -> Result<Reply, Error> {
     let key = metadata.key_id;
@@ -112,7 +112,10 @@ struct IdentityView {
     key_restricted: Option<bool>,
 }
 
-fn view(state: &State, session: sessions::Resolved, identity: AdminKeyIdentity) -> SessionView {
+fn view(state: &State, session: sessions::Resolved, mut identity: AdminKeyIdentity) -> SessionView {
+    if let Some(access) = session.link {
+        access.filter(&mut identity);
+    }
     let scope = match identity.scope {
         AdminKeyScope::Instance => api::Scope::Instance {},
         AdminKeyScope::Workspace(id) => api::Scope::Workspace {

@@ -37,15 +37,22 @@ pub(super) fn permitted(
     if now < 0 || action.instance_wide() != workspace.is_none() {
         bail!("invalid authorization target or server time");
     }
+    if let Actor::LinkedKey(key, scope) = actor
+        && (!scope.permits(action) || !scope.active(connection, key)?)
+    {
+        return Ok(false);
+    }
     let allowed = match actor {
         Actor::Admin(admin) => admin_allowed(connection, admin, action, workspace, None)?,
-        Actor::AdminKey(key) => match live_admin_key(connection, key, now)? {
-            Some((admin, scope)) if scope.is_none() || scope == workspace => {
-                let scope = scope.map_or(AdminKeyScope::Instance, AdminKeyScope::Workspace);
-                admin_allowed(connection, admin, action, workspace, Some((scope, key)))?
+        Actor::AdminKey(key) | Actor::LinkedKey(key, _) => {
+            match live_admin_key(connection, key, now)? {
+                Some((admin, scope)) if scope.is_none() || scope == workspace => {
+                    let scope = scope.map_or(AdminKeyScope::Instance, AdminKeyScope::Workspace);
+                    admin_allowed(connection, admin, action, workspace, Some((scope, key)))?
+                }
+                _ => false,
             }
-            _ => false,
-        },
+        }
         Actor::Credential(credential) => {
             client_allowed(connection, credential, action, workspace, now)?
         }

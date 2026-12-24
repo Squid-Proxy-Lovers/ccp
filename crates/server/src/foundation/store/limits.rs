@@ -41,7 +41,7 @@ impl AccessStore<'_> {
                     )?
                 }
                 PermissionTarget::Key(id) => {
-                    if actor == Actor::AdminKey(id)
+                    if matches!(actor, Actor::AdminKey(key) | Actor::LinkedKey(key,_) if key == id)
                         || !matches!(live_admin_key(tx,id,now)?,
                         Some((_,Some(scope))) if scope == workspace)
                     {

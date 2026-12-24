@@ -130,7 +130,7 @@ fn board(value: domain::GuidanceBoard) -> Result<api::Board, Error> {
 fn publisher(value: domain::GuidancePublisher) -> Result<api::Publisher, Error> {
     let (actor_kind, actor_id) = match value.actor {
         Actor::Admin(id) => (api::PublisherKind::Admin, id),
-        Actor::AdminKey(id) => (api::PublisherKind::Key, id),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => (api::PublisherKind::Key, id),
         Actor::Credential(_) => return Err(Error::Unavailable),
     };
     Ok(api::Publisher {

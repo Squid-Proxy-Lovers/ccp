@@ -122,7 +122,14 @@ impl Double {
                 if fault == "removed" {
                     return Err(Error::Unavailable);
                 }
-                json!({"roles":[],"user":{"id":"112233"},"pending":fault=="pending"})
+                let roles = match fault {
+                    "editor" => vec!["1234567891234567890", "202"],
+                    "reviewer" => vec!["202"],
+                    "blocked" => vec!["1234567891234567890", "202", "303"],
+                    "bad-role" => vec!["202", "nan"],
+                    _ => vec![],
+                };
+                json!({"roles":roles,"user":{"id":"112233"},"pending":fault=="pending"})
             }
             _ => panic!("unexpected provider request"),
         };
