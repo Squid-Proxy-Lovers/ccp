@@ -1,6 +1,6 @@
 <script lang="ts">
   import {tick} from 'svelte';
-  import {Check, ChevronDown, Minus, Plus} from '@lucide/svelte';
+  import {Check, ChevronDown, CircleAlert, Minus, Plus, TriangleAlert} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Dialog from '../../lib/ui/Dialog.svelte';
   import Field from '../../lib/ui/Field.svelte';
@@ -36,6 +36,7 @@
   const untouched = $derived(editing && !editing.actions.length && !editing.condition.require && !editing.condition.block);
   const sampleIds = $derived(roleIds(sample));
   const changes = $derived(tenant !== guild || JSON.stringify(policy) !== JSON.stringify(serialize(edit(settings.policy))));
+  const warnSignOut = $derived(changes && !error && !saveError);
   const sections = [{value: 'login', label: 'Sign-in'}, {value: 'actions', label: 'Actions'}, {value: 'preview', label: 'Preview'}];
 
   function start() {
@@ -124,9 +125,13 @@
       {:else if tab === 'actions'}
         <div class="space-y-1">
           <h3 class="font-semibold">Workspace actions</h3>
-          <p class="text-muted-foreground">{draft.rules.length
-            ? 'Each action requires CCP permission and all its rules. A failed rule also locks owner tools.'
-            : 'Require roles for specific actions, like publishing guidance or inviting clients.'}</p>
+          {#if draft.rules.length}
+            <p class="text-muted-foreground">Each action requires CCP permission and all its rules.
+              <strong class="font-medium text-warning-text">A failed rule also locks owner tools.</strong>
+            </p>
+          {:else}
+            <p class="text-muted-foreground">Require roles for specific actions, like publishing guidance or inviting clients.</p>
+          {/if}
         </div>
         {#if draft.rules.length}
           <div class="space-y-2">
@@ -176,13 +181,20 @@
   {#snippet footer()}
     <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
       {#if saveError || (error && !untouched && (server || guild))}
-        <p role="alert" class="text-[13px] text-warning-text">{saveError || error}</p>
-      {:else if changes}
-        <p class="mr-auto text-[13px] text-muted-foreground">Saving ends Discord sessions only.</p>
+        <p role="alert" class="mr-auto flex items-start gap-2 text-[13px] font-medium leading-5 text-warning-text">
+          <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          {saveError || error}
+        </p>
+      {:else if warnSignOut}
+        <p id="role-signout" role="status" class="mr-auto flex items-start gap-2 text-[13px] font-medium leading-5 text-warning-text">
+          <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+          Saving ends all Discord sessions in CCP.
+        </p>
       {/if}
       <div class="flex justify-end gap-2">
         <Button variant="ghost" class="min-h-10" disabled={busy} onclick={() => open = false}>Cancel</Button>
-        <Button class="min-h-10" busy={saving} disabled={!policy || !changes || !!error || !!saveError || busy} onclick={submit}>Save rules</Button>
+        <Button class="min-h-10" busy={saving} aria-describedby={warnSignOut ? 'role-signout' : undefined}
+          disabled={!policy || !changes || !!error || !!saveError || busy} onclick={submit}>Save rules</Button>
       </div>
     </div>
   {/snippet}
