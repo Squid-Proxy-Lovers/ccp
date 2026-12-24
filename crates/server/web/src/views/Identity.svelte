@@ -1,6 +1,6 @@
 <script lang="ts">
   import {onDestroy, onMount, tick} from 'svelte';
-  import {ArrowUpRight, Check, Copy, Link2} from '@lucide/svelte';
+  import {ArrowUpRight, Check, ChevronDown, Copy, Link2, Settings2} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import PixelArt from '../components/PixelArt.svelte';
   import Alert from '../lib/ui/Alert.svelte';
@@ -28,6 +28,7 @@
   const names = Object.keys(providers) as Provider[];
   let account = $state.raw<Account | null>(null);
   let failed = $state(false);
+  let managed = $state<Provider | null>(null);
   let expanded = $state<Provider | null>(null);
   // Workspace responses omit providers that are unavailable at this address.
   const rows = $derived(names.map(provider => ({provider, item: account?.providers.find(p => p.provider === provider)})));
@@ -101,6 +102,7 @@
       try {
         await app.request(oauthPath + action, body);
         expanded = null;
+        managed = null;
         app.notice(name + ' ' + ({configure: 'saved. Test the connection before enabling sign-in.', enable: 'sign-in enabled.',
           unlink: 'account unlinked.', remove: 'sign-in removed.'})[action], 'success');
       } catch {
@@ -122,10 +124,10 @@
   </span>
 {/snippet}
 
-<div class="max-w-2xl page-stack [overflow-wrap:anywhere]">
+<div class="@container/providers max-w-2xl page-stack [overflow-wrap:anywhere]">
   <PageHeader title={app.instanceScope ? 'Sign-in providers' : 'Linked accounts'}
-    description={app.instanceScope ? 'Test each provider before enabling sign-in. Keep your admin key for recovery.'
-      : 'Linked accounts can use up to this key’s permissions. Keep your key for recovery.'} />
+    description={app.instanceScope ? 'Sign-in applies to all workspaces. Keep your admin key for recovery.'
+      : 'Your key sets the access limit. Keep it for recovery.'} />
   {#if failed}
     <Alert tone="destructive" title="Could not load sign-in options" live>Refresh to try again.</Alert>
   {:else if !account}
@@ -136,19 +138,18 @@
     {/if}
     {#if setup}
       <section class="space-y-4">
-        <div class="space-y-1">
-          <h2 class="text-lg font-semibold tracking-tight">Instance setup</h2>
-          <p class="text-sm text-muted-foreground">Sign-in applies to all workspaces. For Discord notifications, open workspace Settings.</p>
-        </div>
+        <h2 class="sr-only">Instance setup</h2>
         {#if !account.supported}
           <Alert title="Private credential storage unavailable">Provider setup requires a Unix server.</Alert>
         {:else}
-          <div class={expanded || rows.some(row => row.item?.configuration) ? 'grid gap-8' : 'grid gap-4'}>
+          <div class="grid gap-5">
             {#each rows as {provider, item} (provider)}
               {@const config = item?.configuration}
               {@const callback = config?.callback ?? location.origin + oauthPath + 'callback/' + provider}
+              {@const details = config ? managed === provider : expanded === provider}
+              {@const manageLabel = item?.enabled ? 'Manage' : 'Finish setup'}
               <article class="min-w-0 space-y-4 text-sm">
-                <div class="flex flex-wrap items-center gap-3">
+                <div class="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 @min-[25rem]/providers:gap-3">
                   {@render providerMark(provider)}
                   <div>
                     <h3 class="text-base font-semibold tracking-tight">{providers[provider]}</h3>
@@ -156,60 +157,77 @@
                       {item?.enabled ? 'Enabled' : config ? 'Saved but off' : 'Not configured'}
                     </p>
                   </div>
-                  {#if !config && expanded !== provider}
-                    <Button id={provider + '-setup'} variant="outline" size="sm" class="ml-auto min-h-9" disabled={app.busy}
-                      onclick={() => toggleSetup(provider)}>Set up {providers[provider]}</Button>
-                  {/if}
-                </div>
-                {#if config || expanded === provider}
-                  <div class="space-y-2">
-                    <p class="font-medium">Callback URL</p>
-                    <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
-                      <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
-                        {#each callback.split('/') as segment, i}{#if i > 0}/{/if}{#if i > 2}<wbr />{/if}{segment}{/each}
-                      </code>
-                      <Button variant="ghost" size="sm" aria-label={'Copy ' + providers[provider] + ' callback URL'}
-                        onclick={() => copyCallback(callback)}>
-                        {#if copied === callback}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}
-                        <span class="hidden sm:inline">{copied === callback ? 'Copied' : 'Copy'}</span>
-                      </Button>
-                    </div>
-                    <span role="status" class="sr-only">{copied === callback ? providers[provider] + ' callback URL copied.' : ''}</span>
-                    {#if !config}
-                      <p class="text-[13px] text-muted-foreground">Add this URL to your {providers[provider]} app before saving.</p>
-                    {/if}
-                  </div>
-                {/if}
-                {#if config}
-                  <div>
-                    <p>Client ID {config.client_id}</p>
-                    <p>{provider === 'discord' ? 'Server' : 'Workspace'} {item?.tenant || 'unrestricted'}</p>
-                    {#if provider === 'discord' && config.here && !item?.tenant}
-                      <p class="mt-2 text-muted-foreground">Add a server ID under Role rules to require membership.</p>
-                    {:else if config.roles?.revision}
-                      <p class="mt-2 text-muted-foreground">Discord roles checked at sign-in. Session length is {config.roles.policy.minutes} {config.roles.policy.minutes === 1 ? 'minute' : 'minutes'}.</p>
-                    {/if}
-                    <p class="mt-2 text-muted-foreground">{config.here ? 'Testing opens the provider and returns you to CCP.' : 'Open the registered panel address to test or enable.'}</p>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
-                    {#if config.here}
-                      <Button variant="outline" disabled={app.busy} onclick={() => start(provider, 'test')}>Test connection <ArrowUpRight /></Button>
-                      {#if provider === 'discord' && item && config.roles}
+                  {#if config}
+                    {#if provider === 'discord' && config.here && item && config.roles}
+                      <div class="col-start-3">
                         {#key config.id + config.roles.revision}
                           <RoleRules settings={config.roles} guild={item.tenant} busy={app.busy}
                             save={(policy, tenant) => saveRoles({id: config.id, revision: config.roles?.revision, tenant, policy})} />
                         {/key}
-                      {/if}
-                      {#if !item?.enabled}
-                        <Button disabled={app.busy} onclick={() => change(provider, 'enable', {id: config.id})}>Enable</Button>
-                      {/if}
+                      </div>
                     {/if}
-                    <Button variant="ghost" class="text-destructive" disabled={app.busy}
-                      onclick={() => change(provider, 'remove', {id: config.id})}>Remove</Button>
+                    <Button size="sm" class="col-start-4 min-h-10" variant="ghost"
+                      aria-expanded={details} title={manageLabel} disabled={app.busy}
+                      aria-label={manageLabel + (item?.enabled ? ' ' : ' for ') + providers[provider]}
+                      onclick={() => managed = details ? null : provider}>
+                      <Settings2 class="@min-[22rem]/providers:hidden" aria-hidden="true" />
+                      <span class="hidden @min-[22rem]/providers:inline">{manageLabel}</span>
+                      <ChevronDown class={['hidden @min-[22rem]/providers:inline', details && 'rotate-180']} aria-hidden="true" />
+                    </Button>
+                  {:else if !details}
+                    <Button id={provider + '-setup'} variant="outline" size="sm" class="col-start-4 min-h-10" disabled={app.busy}
+                      onclick={() => toggleSetup(provider)}>Set up {providers[provider]}</Button>
+                  {/if}
+                </div>
+                {#if details}
+                  <div class="min-w-0 space-y-4 @min-[25rem]/providers:pl-12">
+                    <div class="space-y-2">
+                      <p class="font-medium">Callback URL</p>
+                      <div class="flex min-h-10 items-center gap-2 rounded-lg bg-muted/60 pr-1 pl-3">
+                        <code class="min-w-0 flex-1 text-[13px] leading-5 select-all">
+                          {#each callback.split('/') as segment, i}{#if i > 0}/{/if}{#if i > 2}<wbr />{/if}{segment}{/each}
+                        </code>
+                        <Button variant="ghost" size="sm" aria-label={'Copy ' + providers[provider] + ' callback URL'}
+                          onclick={() => copyCallback(callback)}>
+                          {#if copied === callback}<Check aria-hidden="true" />{:else}<Copy aria-hidden="true" />{/if}
+                          <span class="hidden sm:inline">{copied === callback ? 'Copied' : 'Copy'}</span>
+                        </Button>
+                      </div>
+                      <span role="status" class="sr-only">{copied === callback ? providers[provider] + ' callback URL copied.' : ''}</span>
+                      {#if !config}
+                        <p class="text-[13px] text-muted-foreground">Add this URL to your {providers[provider]} app before saving.</p>
+                      {/if}
+                    </div>
+                  {#if config}
+                    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 tabular-nums">
+                      <dt class="text-muted-foreground">Client ID</dt><dd class="select-all">{config.client_id}</dd>
+                      <dt class="text-muted-foreground">{provider === 'discord' ? 'Server' : 'Workspace'}</dt>
+                      <dd class="select-all">{item?.tenant || 'Unrestricted'}</dd>
+                      {#if config.roles?.revision}
+                        <dt class="text-muted-foreground">Session length</dt>
+                        <dd>{config.roles.policy.minutes} {config.roles.policy.minutes === 1 ? 'minute' : 'minutes'}</dd>
+                      {/if}
+                    </dl>
+                    {#if !config.here}
+                      <p class="text-muted-foreground">Open the registered panel address to test or enable sign-in.</p>
+                    {:else if !item?.enabled}
+                      <p class="text-muted-foreground">Test the connection before enabling sign-in.</p>
+                    {/if}
+                    <div class="flex flex-wrap items-center gap-2">
+                      {#if config.here}
+                        <Button variant="outline" disabled={app.busy} onclick={() => start(provider, 'test')}>Test connection <ArrowUpRight /></Button>
+                        {#if !item?.enabled}
+                          <Button disabled={app.busy} onclick={() => change(provider, 'enable', {id: config.id})}>Enable</Button>
+                        {/if}
+                      {/if}
+                      <Button variant="ghost" class="ml-auto text-destructive" disabled={app.busy}
+                        onclick={() => change(provider, 'remove', {id: config.id})}>Remove</Button>
+                    </div>
+                  {:else}
+                    <ProviderForm {provider} busy={app.busy} cancel={() => toggleSetup(provider)}
+                      save={data => change(provider, 'configure', data)} />
+                  {/if}
                   </div>
-                {:else if expanded === provider}
-                  <ProviderForm {provider} busy={app.busy} cancel={() => toggleSetup(provider)}
-                    save={data => change(provider, 'configure', data)} />
                 {/if}
               </article>
             {/each}
@@ -218,19 +236,16 @@
       </section>
     {/if}
     {#if links.length}
-      <section class="grid gap-4 text-sm" class:pt-2={setup}>
+      <section class="grid gap-4 text-sm" class:pt-4={setup}>
         <div class="space-y-1">
-          <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-            <PixelArt icon="key" class="size-5 shrink-0 text-primary" />
-            <span>Accounts for <bdi>{app.session?.identity.key_name}</bdi></span>
-          </h2>
+          <h2 class="section-heading">Accounts for <bdi>{app.session?.identity.key_name}</bdi></h2>
           {#if app.instanceScope}
-            <p class="text-muted-foreground">Linked accounts can use up to this key’s permissions.</p>
+            <p class="text-muted-foreground">This key limits what linked accounts can do.</p>
           {/if}
         </div>
         {#each links as {provider, item} (provider)}
           {@const name = providers[provider]}
-          <div class="flex flex-wrap items-center gap-3">
+          <div class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @min-[25rem]/providers:grid-cols-[auto_minmax(0,1fr)_auto] @min-[25rem]/providers:gap-3">
             {@render providerMark(provider)}
             <div class="min-w-0 grow">
               <h3 class="text-base font-semibold tracking-tight">{name}</h3>
@@ -246,9 +261,9 @@
             </div>
             {#if account.direct && item?.link}
               {@const id = item.link.id}
-              <Button variant="outline" disabled={app.busy} onclick={() => change(provider, 'unlink', {id})}>Unlink {name}</Button>
+              <Button size="sm" class="col-start-2 min-h-10 justify-self-start @min-[25rem]/providers:col-start-3" variant="outline" disabled={app.busy} onclick={() => change(provider, 'unlink', {id})}>Unlink {name}</Button>
             {:else if account.direct && item?.available}
-              <Button variant="outline" disabled={app.busy} onclick={() => start(provider, 'link')}><Link2 aria-hidden="true" />Link {name}</Button>
+              <Button size="sm" class="col-start-2 min-h-10 justify-self-start @min-[25rem]/providers:col-start-3" variant="outline" disabled={app.busy} onclick={() => start(provider, 'link')}><Link2 aria-hidden="true" />Link {name}</Button>
             {/if}
           </div>
         {/each}
