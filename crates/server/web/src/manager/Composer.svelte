@@ -27,7 +27,7 @@
   ];
   const activeChat = $derived(localModel && !provider && !preferences.shortcutsOnly);
   const control = 'grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-foreground/10 aria-expanded:text-foreground xl:size-9';
-  const option = 'flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-ring';
+  const option = 'flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50';
 
   function close(restore = false) {
     panel = null;
@@ -38,7 +38,7 @@
     opener = trigger;
     panel = next;
     await tick();
-    const first = popover?.querySelector<HTMLElement>('input:checked, [aria-pressed=true]')
+    const first = popover?.querySelector<HTMLElement>('input:checked, button:enabled[aria-pressed=true]')
       ?? popover?.querySelector<HTMLElement>('button:enabled:not([aria-label="Close options"])');
     (first ?? popover?.querySelector('button'))?.focus({preventScroll:true});
   }
@@ -86,17 +86,17 @@
         <button type="button" class={control} aria-label="Close options" onclick={() => close(true)}><X class="size-4" /></button>
       </div>
       {#if panel === 'actions'}
-        <div class="grid gap-1">{@render shortcuts(() => close())}</div>
+        <div class="grid gap-1">{@render shortcuts(() => close(true))}</div>
       {:else if panel === 'model'}
         {#if localModel}
-          <button type="button" class={option} aria-pressed={!!activeChat} onclick={() => choose(false)}>
+          <button type="button" class={option} disabled={waiting} aria-pressed={!!activeChat} onclick={() => choose(false)}>
             <span><strong class="font-medium">{localModel}</strong><span class="block text-xs text-muted-foreground">Local AI on this server</span></span>
-            {#if activeChat}<Check class="size-4 shrink-0 text-primary" />{/if}
+            {#if activeChat}<Check class="size-4 shrink-0 text-primary-ink" />{/if}
           </button>
         {/if}
-        <button type="button" class={option} aria-pressed={!provider && !activeChat} onclick={() => choose(true)}>
+        <button type="button" class={option} disabled={waiting} aria-pressed={!provider && !activeChat} onclick={() => choose(true)}>
           <span><strong class="font-medium">Shortcuts only</strong><span class="block text-xs text-muted-foreground">Use CCP directly without a model</span></span>
-          {#if !provider && !activeChat}<Check class="size-4 shrink-0 text-primary" />{/if}
+          {#if !provider && !activeChat}<Check class="size-4 shrink-0 text-primary-ink" />{/if}
         </button>
         {#if provider}
           <p class="px-2 py-2 text-xs text-muted-foreground">{provider} routes tasks using {selectedModel}. Switching modes disconnects it.</p>
@@ -119,7 +119,7 @@
             </div>
           </fieldset>
           <button type="button" role="switch" aria-label="Workspace context" aria-checked={preferences.includeWorkspace}
-            class={option} onclick={() => oncontext(!preferences.includeWorkspace)}>
+            class={option} disabled={waiting} onclick={() => oncontext(!preferences.includeWorkspace)}>
             <span>Workspace context<span class="block text-xs leading-4 text-muted-foreground">Include counts, access and recent messages</span></span>
             {@render switchTrack(preferences.includeWorkspace)}
           </button>

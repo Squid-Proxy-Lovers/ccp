@@ -39,6 +39,7 @@
   const topics = $derived(preview(question));
   let message = $state('');
   let summary = $state.raw<Summary | null>(null);
+  let retryRead = $state.raw<{kind: Read; after: string | null} | null>(null);
   let pending = $state.raw<ReturnType<typeof visit> | null>(null);
   const waiting = $derived(!!pending && !loadingIntro);
   let link = $state.raw<Link | null>(null);
@@ -63,6 +64,8 @@
   }
 
   function stop() {
+    if (retryRead) message = '';
+    retryRead = null;
     pending?.cancel();
     pending = null;
     loadingIntro = false;
@@ -104,7 +107,7 @@
         forget();
         message = error instanceof Denied ? 'Provider sign-in failed or expired. Start a new connector to reconnect.'
           : 'Connection unconfirmed. Stop the connector in your terminal. Manager is local again.';
-      } else message = 'Couldn’t verify this summary. Refresh to check again.';
+      } else message = 'Couldn’t verify this summary.';
     } finally {
       if (pending === task) {
         pending = null;
@@ -126,8 +129,12 @@
   }
 
   function read(kind: Read, after: string | null = null, intro = false) {
+    if (!after) summary = null;
     void run(async task => {
-      const result = await task.summary(kind, after);
+      const result = await task.summary(kind, after).catch(error => {
+        if (task.current()) retryRead = {kind, after};
+        throw error;
+      });
       if (task.current()) {
         summary = result;
         if (turns.length) add('assistant', [result.title, result.details, ...result.items ?? []].join('\n'));
@@ -190,6 +197,7 @@
     const view = JSON.stringify([app.generation, app.view]);
     if (lastView && lastView !== view) untrack(() => {
       stop();
+      summary = null;
       forget();
       options = false;
       if (!sending) form = null;
@@ -360,6 +368,7 @@
   }
 
   function changeMode(shortcutsOnly: boolean) {
+    if (waiting || (!link && shortcutsOnly === preferences.shortcutsOnly)) return;
     if (link) disconnect();
     else stop();
     preferences.shortcutsOnly = shortcutsOnly;
@@ -368,6 +377,7 @@
   }
 
   function setContext(include: boolean) {
+    if (waiting) return;
     stop();
     preferences.includeWorkspace = include;
     history = [];
@@ -415,7 +425,7 @@
   <div class="flex h-full min-h-0 flex-col [overflow-wrap:anywhere]">
     <div class="flex h-14 shrink-0 items-center justify-between gap-2 px-4 sm:px-5">
       <h2 id="manager-title" class="section-heading flex items-center gap-2">
-        <PixelArt icon="squid" class="w-5 text-primary" />Manager
+        <PixelArt icon="squid" class="w-5 text-primary-ink" />Manager
       </h2>
       <div class="flex gap-1 text-muted-foreground">
         {#if turns.length}
@@ -465,24 +475,28 @@
               <p class="ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-sm bg-muted px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
             {:else}
               <div class="flex items-start gap-3">
-                <PixelArt icon="squid" class="mt-1 w-4 shrink-0 text-primary" />
+                <PixelArt icon="squid" class="mt-1 w-4 shrink-0 text-primary-ink" />
                 <p class="min-w-0 leading-relaxed whitespace-pre-wrap"><span class="sr-only">Manager: </span>{turn.content}</p>
               </div>
             {/if}
           {/each}
         </div>
-        {#if !options && summary?.next}
-          <Button size="sm" variant="outline" disabled={waiting} onclick={() => read('invitations', summary?.next)}>Next page</Button>
+        {#if !options && summary?.next && !retryRead}
+          <Button size="sm" variant="outline" disabled={waiting} onclick={() => { read('invitations', summary?.next); field?.focus(); }}>Next page</Button>
         {/if}
         {#if offered && !pending}
           <Button variant="outline" class="max-xl:min-h-11" onclick={() => reviewSkill(offered)}>Review {offered} skill</Button>
         {/if}
         <div role="status" class="text-[13px] empty:hidden">{message}</div>
+        {#if retryRead && !pending}
+          {@const retry = retryRead}
+          <Button size="sm" variant="outline" onclick={() => { read(retry.kind, retry.after); field?.focus(); }}>Retry summary</Button>
+        {/if}
         {#if pending}
           <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
             <span>{loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
             {#if !options}
-              <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; }}>
+              <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; field?.focus(); }}>
                 <Square class="size-3" aria-hidden="true" /> Cancel
               </Button>
             {/if}

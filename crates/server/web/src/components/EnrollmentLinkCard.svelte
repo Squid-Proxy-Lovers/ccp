@@ -57,7 +57,7 @@
 <section aria-label="Private enrollment link" class={['grid grid-cols-1', variant === 'issued' && 'gap-4 rounded-lg border bg-card p-4']}>
   {#if variant === 'issued'}
     <div class="flex gap-2.5">
-      <ShieldAlert class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+      <ShieldAlert class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
       <div class="space-y-0.5">
         <h3 class="text-sm font-semibold">This enrollment link is shown once</h3>
         <p class="text-sm text-muted-foreground">Anyone with this link can join until it expires or you revoke it. Share it privately.</p>

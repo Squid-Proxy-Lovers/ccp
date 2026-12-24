@@ -20,6 +20,7 @@ const appSidebar = await read('components/AppSidebar.svelte');
 const loginView = await read('components/LoginView.svelte');
 const context = await read('views/Context.svelte');
 const workspaces = await read('views/Workspaces.svelte');
+const ownerFields = await read('views/OwnerFields.svelte');
 const createNodeForm = await read('views/context/CreateNodeForm.svelte');
 
 function slice(text, fromMarker, toMarker) {
@@ -365,6 +366,11 @@ test('[source] Workspaces.svelte disables the submit (not just a toast) while th
 test('[source] Workspaces.svelte freezes every field and both buttons, and the Discard button can actually appear', () => {
   assert.match(workspaces, /const frozen = \$derived\(formFrozen\(app\.busy, app\.busyKey, FORM\)\);/);
   const form = slice(workspaces, '<form class="grid gap-4', '</form>');
+  assert.match(form, /<OwnerFields \{draft\} \{frozen\}/);
+  assert.match(form, /<Input id="create-workspace-name"[^>]*disabled=\{frozen\}/);
+  const controls = ownerFields.match(/<(?:Select|Input) [^>]+/g);
+  assert.equal(controls.length, 4);
+  for (const control of controls) assert.match(control, /disabled=\{frozen\}/);
   const disabledCount = (form.match(/disabled=\{frozen\}/g) ?? []).length;
   assert.ok(disabledCount >= 2, `expected name and owner to read {frozen}; found ${disabledCount}`);
   assert.match(form, /\{#if hasDraftContent\(draft\)\}/);

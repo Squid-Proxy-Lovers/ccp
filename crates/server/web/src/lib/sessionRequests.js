@@ -93,6 +93,9 @@ export function adoptSession(state, session) {
 export const ownerKeyReminder = 'Workspace created. Save the owner key shown below before signing in again.';
 
 export function creationRecovery(path, result) {
+  if (path === '/api/v1/admin/workspaces/first-owner' && result?.workspace_id) {
+    return 'Owner appointed. Save the owner key shown below before signing in again.';
+  }
   if (path === '/api/v1/admin/workspaces/create' && result?.workspace_id) {
     return ownerKeyReminder;
   }

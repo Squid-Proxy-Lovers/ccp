@@ -30,14 +30,14 @@
 </script>
 <section bind:this={root} tabindex="-1" class={['min-w-0 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring', !plain && 'border bg-card p-4']} aria-label={title}>
   <div class="flex items-start gap-3">
-    <KeyRound class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+    <KeyRound class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
     <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
       <h3 class="text-sm font-medium">{title}</h3>
-      <p class="text-sm text-muted-foreground">Shown once. Store it privately.</p>
+      <p class="text-sm text-warning-text">Shown once. Store it privately.</p>
     </div>
   </div>
   <div class="flex items-center gap-2">
-    <code bind:this={code} tabindex="-1" class="min-w-0 flex-1 truncate rounded-md border bg-muted/40 px-3 py-2 font-mono text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring">{shown ? value : '•'.repeat(Math.min(value.length, 48))}</code>
+    <code bind:this={code} tabindex="-1" class={['min-w-0 flex-1 rounded-md border bg-muted/40 px-3 py-2 font-mono text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring', shown ? 'break-all select-all' : 'truncate']}>{shown ? value : '•'.repeat(Math.min(value.length, 48))}</code>
     <Button variant="outline" size="icon" aria-label={shown ? 'Hide secret' : 'Show secret'} onclick={() => (shown = !shown)}>
       {#if shown}<EyeOff />{:else}<Eye />{/if}
     </Button>

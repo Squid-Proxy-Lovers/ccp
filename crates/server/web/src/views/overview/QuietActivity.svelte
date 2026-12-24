@@ -13,7 +13,7 @@
 </script>
 
 <div class="flex flex-1 flex-col items-center justify-center pb-6 text-center">
-  <PixelArt scene class="w-full max-w-sm text-primary" />
+  <PixelArt scene class="w-full max-w-sm text-primary-ink" />
   <h2 class="text-lg font-semibold tracking-tight">No writes in {days.length} days</h2>
   <p class="mt-1 text-sm text-muted-foreground">
     {#if last}

@@ -9,8 +9,8 @@
   import PermissionPicker from './PermissionPicker.svelte';
 
   const app = mountedView(panelApp);
-  let {admin, key, expired, onclose, onoutcome}: {
-    admin: Admin; key?: WorkspaceKey; expired: boolean; onclose: () => void; onoutcome: Report;
+  let {admin, key, expired, stale, onclose, onoutcome}: {
+    admin: Admin; key?: WorkspaceKey; expired: boolean; stale: boolean; onclose: () => void; onoutcome: Report;
   } = $props();
 
   const target = $derived(key ?? admin);
@@ -26,7 +26,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!changed || expired) return;
+    if (!changed || stale || expired) return;
     void app.run(() => changePermissions(app, onoutcome, admin, key, permissions, () => app.confirmAction({
       title: key ? 'Change key permissions?' : 'Change administrator permissions?',
       confirm: 'Save permissions',
@@ -58,13 +58,16 @@
     {#if !admin.enabled}<p class="text-sm text-warning-text">This account is disabled. The preview applies once it’s enabled.</p>{/if}
   </div>
   <form class="grid min-w-0 grid-cols-1 gap-4" onsubmit={submit}>
-    <fieldset class="contents" disabled={app.busy || expired}>
+    <fieldset class="contents" disabled={app.busy || stale || expired}>
       <PermissionPicker editing value={permissions} account={key ? admin : null} archived={workspace.archived}
         onchange={next => permissions = next} />
     </fieldset>
     {#if expired}
       <p role="status" class="text-sm text-warning-text">This key has expired. Its permissions can no longer change.</p>
-    {:else if changed}
+    {:else if stale}
+      <p role="status" class="text-sm text-warning-text">The latest team list no longer matches this preview. Return to the team and reopen the account or key to review current access.</p>
+    {/if}
+    {#if changed}
       <dl class="grid grid-cols-1 gap-3 rounded-xl bg-muted/60 p-3 text-sm @min-[28rem]:grid-cols-2">
         {#each review as item (item.label)}
           <div><dt class="mb-1 text-xs text-muted-foreground">{item.label}</dt><dd>{item.value}</dd></div>
@@ -72,7 +75,7 @@
       </dl>
     {/if}
     <div class="flex flex-wrap items-center gap-2">
-      <Button type="submit" disabled={!changed || expired || app.busy} busy={app.working('edit-permissions')}>Review changes</Button>
+      <Button type="submit" disabled={!changed || stale || expired || app.busy} busy={app.working('edit-permissions')}>Review changes</Button>
       <Button variant="ghost" disabled={app.busy} onclick={onclose}>Cancel</Button>
     </div>
   </form>

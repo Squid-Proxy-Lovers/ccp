@@ -143,7 +143,7 @@
       {/if}
     {:else if configuring && !ctl.loading && policy?.retention_seconds === null && ctl.canManageRetention && !ctl.admin}
       <form class="max-w-2xl space-y-4" onsubmit={enable} oninput={() => ctl.retentionDraft()} onchange={() => ctl.retentionDraft()}>
-        <div class="grid max-w-sm grid-cols-2 gap-3">
+        <div class="grid max-w-sm grid-cols-1 gap-3 @min-[20rem]:grid-cols-2">
           <Field id="retention-duration" label="Retention duration">
             <Input id="retention-duration" type="number" min="1" step="1" required inputmode="numeric"
               disabled={blocked} bind:value={ctl.retention.duration} />

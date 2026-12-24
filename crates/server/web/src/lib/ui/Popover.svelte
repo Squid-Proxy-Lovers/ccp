@@ -17,7 +17,10 @@
     if (open && event.relatedTarget instanceof Node && !root.contains(event.relatedTarget)) open = false;
   }
   $effect(() => {
-    if (open && panel) panel.querySelector<HTMLElement>('input:checked, button, input, [tabindex="0"]')?.focus();
+    if (open && panel) {
+      const selected = panel.querySelector<HTMLElement>('input:checked');
+      (selected ?? panel.querySelector<HTMLElement>('button, input, [tabindex="0"]'))?.focus();
+    }
   });
 </script>
 

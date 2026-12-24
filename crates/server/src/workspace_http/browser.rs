@@ -19,6 +19,13 @@ mod sessions;
 pub(super) use oauth::callback_path;
 pub(super) use sessions::Sessions;
 
+pub(super) struct Runtime {
+    pub https_port: u16,
+    pub connection_limit: u16,
+    pub websocket_tunnels: bool,
+}
+
+const SERVER_INFO: &str = "/api/v1/admin/server-info";
 const UPDATES: &str = "/api/v1/admin/updates";
 const LOGIN: &str = "/api/v1/admin/session/login";
 const STATUS: &str = "/api/v1/admin/session";
@@ -27,7 +34,7 @@ const LOGOUT: &str = "/api/v1/admin/session/logout";
 pub(super) fn handles(path: &str) -> bool {
     matches!(
         path,
-        LOGIN | STATUS | LOGOUT | UPDATES | manager::PATH | manager::CHAT_PATH
+        LOGIN | STATUS | LOGOUT | SERVER_INFO | UPDATES | manager::PATH | manager::CHAT_PATH
     ) || path.starts_with("/api/v1/admin/oauth/")
 }
 
@@ -46,6 +53,34 @@ pub(super) fn dispatch(
     match (&input.method, input.path.as_str()) {
         (&Method::POST, manager::PATH) => manager::handle(state, store, input, now),
         (&Method::POST, manager::CHAT_PATH) => manager::chat(state, store, input, now),
+        (&Method::GET, SERVER_INFO) => {
+            let session = resolve(state, store, input)?;
+            let metadata = handlers::identity(store, session.key_id, now)?;
+            if metadata.scope != crate::foundation::AdminKeyScope::Instance {
+                return Err(Error::Forbidden);
+            }
+            let runtime = state
+                .browser_sessions
+                .runtime
+                .get()
+                .ok_or(Error::Unavailable)?;
+            let trust = state.identity.trust();
+            // Only public certificate metadata and effective settings. No host
+            // paths, bind addresses, connector paths or environment variables.
+            response::success(serde_json::json!({
+                "instance_id":trust.instance_id,
+                "version":env!("CARGO_PKG_VERSION"),
+                "https_port":runtime.https_port,
+                "mtls_port":state.mtls_port,
+                "connection_limit":runtime.connection_limit,
+                "websocket_tunnels":runtime.websocket_tunnels,
+                "names":trust.names,
+                "server_sha256":trust.server_sha256,
+                "ca_sha256":trust.ca_sha256,
+                "server_expires_at":trust.server_expires_at,
+                "ca_expires_at":trust.ca_expires_at,
+            }))
+        }
         (&Method::GET | &Method::POST, UPDATES) => {
             let session = resolve(state, store, input)?;
             let metadata = handlers::identity(store, session.key_id, now)?;

@@ -16,7 +16,7 @@
     return cells.join('');
   });
 </script>
-<span aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+<span aria-hidden="true" class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary-ink">
   {#if id}
     <svg viewBox="0 0 19 19" class="size-[17px] fill-current"><path d={pattern} /></svg>
   {:else}

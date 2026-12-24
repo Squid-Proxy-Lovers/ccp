@@ -147,7 +147,12 @@
         detail = {kind: 'loading'};
         stage = 'detail'; detailFrom = 'entries';
         detailSerial += 1;
-        try { await openEntry(next.id); } catch (error) { closeDetail(); stage = 'entries'; throw error; }
+        try { await openEntry(next.id); } catch (error) {
+          closeDetail();
+          stage = 'entries';
+          void focusRow(app, `entry:${next.id}`, 'entries-title');
+          throw error;
+        }
       }
     }, 'select-entry');
   }
@@ -160,6 +165,7 @@
       entries.clear();
       entry = null;
       closeDetail();
+      void focusId(app, 'entries-title');
       await entries.first();
     }, 'toggle-archived');
   }
@@ -245,11 +251,15 @@
   async function written(action: EntryChange['action'], receipt: EntryReceipt) {
     if (action === 'create') created = new Set([...created, receipt.entry_id]);
     // A restored entry is active again: show the active list it now belongs to.
-    if (action === 'restore') archivedEntries = false;
+    if (action === 'restore') {
+      archivedEntries = false;
+      entry = null;
+      entries.clear();
+    }
     const failure = await refreshed(() => entries.reload());
     if (action === 'archive') {
       entry = null;
-      show({kind: 'message', title: 'Entry archived', text: 'Its body and history are unavailable until it is restored. Find it under archived entries.'}, 'entries');
+      show({kind: 'message', title: 'Entry archived', text: 'Check Archived entries for its status. If enabled, timed cleanup can permanently delete the entry and its history after the retention period.'}, 'entries');
     } else {
       try { await openEntry(receipt.entry_id); }
       catch (error) {
@@ -381,7 +391,7 @@
   });
 </script>
 
-<div class="page-stack">
+<div class="page-stack [overflow-wrap:anywhere]">
   <div class="flex min-h-9 min-w-0 flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-3">
       <h1 id="page-title" tabindex="-1" class="rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Context</h1>
@@ -484,7 +494,7 @@
             <Button variant={archivedEntries ? 'secondary' : 'ghost'} size="sm" aria-label="Archived entries" aria-pressed={archivedEntries}
               title={archivedEntries ? 'Show active entries' : 'Show archived entries'}
               busy={app.working('toggle-archived')} onclick={toggleArchived}>
-              <Archive /><span class="hidden @min-[20rem]/pane:inline">{archivedEntries ? 'Show active' : 'Archived'}</span>
+              <Archive /><span class="hidden @min-[20rem]/pane:inline">Archived entries</span>
             </Button>
           {/snippet}
         </ListPane>

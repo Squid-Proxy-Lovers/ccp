@@ -61,8 +61,15 @@
   async function load(cursor: string | null, carried: string): Promise<void> {
     if (!app.mayLeave()) return;
     const session = app.forSession();
-    await reader.run(async readApp => reportedWorkPage(await readApp.read('/api/v1/work/status/list',
-      {workspace_id: workspace.id, after: cursor, limit: 32}), workspace.id) as ReportPage, {
+    await reader.run(async readApp => {
+      const result = reportedWorkPage(await readApp.read('/api/v1/work/status/list',
+        {workspace_id: workspace.id, after: cursor, limit: 32}), workspace.id) as ReportPage;
+      // Safe integer seconds can still exceed the range of Date.toISOString().
+      if ([result.observed_at, ...result.items.map(item => item.updated_at)].some(time => Number.isNaN(new Date(time * 1000).getTime()))) {
+        throw new Error('A report timestamp is outside the supported date range.');
+      }
+      return result;
+    }, {
       receive: data => {
         page = data; after = cursor; confirmed = carried; mode = 'list'; loadError = '';
       },
@@ -105,7 +112,9 @@
 
   async function send(next: StatusClearIntent): Promise<void> {
     const session = app.forSession();
+    observation = null;
     await app.verify();
+    if (!canClear) throw new Error('Your current access doesn’t allow clearing this message.');
     confirmed = '';
     app.pending = next;
     let receipt: unknown;
@@ -140,6 +149,7 @@
 
   function observe(original: StatusClearIntent) {
     void app.run(async () => {
+      observation = null;
       const data = await app.read('/api/v1/work/status/get', {workspace_id: original.workspace_id, status_id: original.status_id});
       reportedWorkStatus(data, original.workspace_id);
       if (data.workspace_id !== original.workspace_id || data.status_id !== original.status_id || data.client_id !== original.client_id) {
@@ -165,6 +175,8 @@
     failure = '';
     observation = null;
     mode = 'local-copy';
+    await tick();
+    app.effect(() => document.getElementById('reported-local-copy')?.focus());
   }
 
   async function discardCopy() {
@@ -178,6 +190,8 @@
     app.clean();
     localCopy = '';
     mode = 'discarded';
+    await tick();
+    app.effect(() => document.getElementById('reported-return')?.focus());
   }
 </script>
 
@@ -250,12 +264,12 @@
             {#if observation.message === null}
               <p>No current message.</p>
             {:else}
-              <p class="max-h-52 overflow-auto whitespace-pre-wrap text-foreground" dir="auto">{observation.message}</p>
+              <Textarea aria-label="Observed message" readonly rows={6} class="text-foreground" dir="auto" value={observation.message} />
             {/if}
             <p>This is a separate read. It <strong>can’t confirm or cancel</strong> your original clear.</p>
             <details class="space-y-2">
               <summary class="w-fit cursor-pointer rounded text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">Observation details</summary>
-              <pre class="max-h-64 overflow-auto rounded-lg bg-muted/60 p-3 font-mono text-xs whitespace-pre-wrap text-foreground">{JSON.stringify(observation, null, 2)}</pre>
+              <Textarea aria-label="Observation JSON" readonly rows={8} class="font-mono text-xs text-foreground" value={JSON.stringify(observation, null, 2)} />
             </details>
           </div>
         {/if}
@@ -270,8 +284,8 @@
         <span class="text-xs text-muted-foreground">Receipt</span>
         <ChevronDown aria-hidden="true" class="size-3.5 text-muted-foreground group-open:rotate-180" />
       </summary>
-      <p class="my-2 text-muted-foreground">The client can publish a new message after this clear.</p>
-      <pre class="max-h-60 overflow-auto rounded-xl bg-muted/60 p-4 font-mono text-xs whitespace-pre-wrap">{confirmed}</pre>
+      <p class="my-2 text-muted-foreground">This receipt confirms the clear. It doesn’t show the client’s current status or access.</p>
+      <pre class="rounded-xl bg-muted/60 p-4 font-mono text-xs whitespace-pre-wrap">{confirmed}</pre>
     </details>
   {/if}
 
@@ -288,7 +302,7 @@
   {:else if mode === 'discarded'}
     <div class="space-y-3">
       <p class="text-sm">Local copy discarded. The server outcome is still <strong class="font-semibold">unconfirmed</strong>.</p>
-      <Button variant="outline" busy={app.working('reported-read')} onclick={() => read(after)}>Return to reported work</Button>
+      <Button id="reported-return" variant="outline" busy={app.working('reported-read')} onclick={() => read(after)}>Return to reported work</Button>
     </div>
   {:else if mode === 'unavailable'}
     <Alert tone="destructive" title="Couldn’t load reports" live>
@@ -334,8 +348,9 @@
   {#if selected}
     <div class="space-y-4 text-sm leading-relaxed [overflow-wrap:anywhere] [&_strong]:font-semibold">
       <p>Remove the <strong>message and agent label</strong> from <strong><bdi>{selected.client_name}</bdi></strong> in <strong><bdi>{workspace.name}</bdi></strong>?</p>
-      <p class="max-h-36 overflow-auto rounded-lg bg-muted/65 p-3 whitespace-pre-wrap" dir="auto">{selected.message}</p>
-      <p class="text-muted-foreground">The client keeps ownership and can report again. Past receipts stay available.</p>
+      {#if selected.agent}<p>Agent label <strong><bdi>{selected.agent}</bdi></strong></p>{/if}
+      <Textarea aria-label="Message to clear" readonly rows={4} class="resize-none rounded-lg border-0 bg-muted/65 p-3 shadow-none" dir="auto" value={selected.message} />
+      <p class="text-muted-foreground">The client keeps ownership. {selected.client_disabled ? 'Clearing this message leaves the client disabled.' : 'The client can report again.'} Past receipts stay available.</p>
       <details>
         <summary class="w-fit cursor-pointer rounded text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">Target details for revision {selected.revision}</summary>
         <dl class="mt-2 grid gap-2 text-xs [&_dd]:font-mono [&_dd]:text-[11px] [&_dd]:break-all [&_dt]:text-muted-foreground">

@@ -23,7 +23,7 @@ import {submitDraftCreate, reportCreateFailure} from '../crates/server/web/src/l
 import {discardDraft} from '../crates/server/web/src/lib/draftDiscard.js';
 import {identitySwitchInFlight, formFrozen, hashSwitchBlocked, unsavedWorkSummary, runSignOut, runLogin, runIdentitySwitch}
   from '../crates/server/web/src/lib/identitySwitch.js';
-import {createWorkspaceFlow} from '../crates/server/web/src/lib/workspaceCreate.js';
+import {createWorkspaceFlow, ownerProvisioning} from '../crates/server/web/src/lib/workspaceCreate.js';
 import {focusHandoffKey} from '../crates/server/web/src/lib/focusHandoff.js';
 import {hasUnsavedWork} from '../crates/server/web/src/lib/unsavedWork.js';
 import {clearedSessionState} from '../crates/server/web/src/lib/sessionReset.js';
@@ -932,7 +932,7 @@ test('a confirmed clear records its receipt before refreshing the same page and 
       verify: async () => { if (lock && context.confirmed) throw new Error('locked'); },
     };
     const context = {
-      app, intent: null, observation: null, confirmed: '', failure: '', after: 'cursor',
+      app, canClear: true, intent: null, observation: null, confirmed: '', failure: '', after: 'cursor',
       receiptNotice: text => 'retained ' + text, tick: async () => {},
       wire: async (path, body, proof) => { calls.push([path, body, proof]); return receipt; },
       load: async (cursor, carried) => {
@@ -2171,9 +2171,9 @@ test('guidance examples only fill an untouched first draft and reverting cleans 
 test('guidance retries the original request and a failed refresh keeps its receipt', async () => {
   const original = new GuidanceIntent(session(), {kind: 'global'}, 7, 'Draft', 'guidance-test');
   const requests = [];
-  const app = {session: session(), pending: original, dirty: true, verify: async () => {}, clean() { this.dirty = false; }};
+  const app = {session: session(), pending: original, dirty: true, verify: async () => {}, effect() {}, clean() { this.dirty = false; }};
   const context = {
-    app, SAVE: '/api/v1/admin/guidance/save', workspaceId: null, global: true,
+    app, tick: async () => {}, SAVE: '/api/v1/admin/guidance/save', workspaceId: null, global: true,
     edited: true, intent: null, failure: '', conflict: false, forgotten: false, comparison: null, confirmedRevision: null,
     wire: async (_path, body) => {
       requests.push(body);
@@ -3768,4 +3768,129 @@ test('a build ahead of stable does not claim to be the published release', async
   const summary = updateSummary({current: '0.2.1', latest: '0.2.0', state: 'idle', available: false});
   assert.equal(summary.label, 'Ahead of stable');
   assert.equal(summary.text, 'No newer stable release is available.');
+});
+
+test('opening a workspace honours the latest sidebar choice after inspection finishes', async t => {
+  const {app} = realAppHarness(t);
+  const waiting = defer(), inspected = defer();
+  app.view = 'workspaces';
+  let reads = 0;
+  app.inspectWorkspace = async () => { if (++reads === 1) { inspected.resolve(); await waiting.promise; } };
+  const opening = app.run(() => app.openWorkspace({id: 'atlas', name: 'Atlas'}), 'open:atlas');
+  await inspected.promise;
+  await app.requestView('settings');
+  await app.requestView('access', 'invitations');
+  assert.equal(app.view, 'overview');
+  waiting.resolve();
+  await opening;
+  assert.equal(app.view, 'access');
+  assert.equal(app.accessStart, 'invitations');
+  assert.equal(reads, 2);
+  assert.equal(app.busy, false);
+});
+
+for (const reason of ['edited', 'write', 'locked', 'replaced', 'failed', 'generation']) {
+  test('delayed navigation respects ' + reason + ' state', async t => {
+    const {app} = realAppHarness(t);
+    const wait = defer();
+    const work = app.run(() => wait.promise, reason === 'write' ? 'submit' : 'verify');
+    const initial = app.view;
+    await app.requestView('settings');
+    if (reason === 'edited') app.setDraft('in progress');
+    if (reason === 'locked') app.lock('Session changed');
+    if (reason === 'replaced') adoptSession(app, {...app.session});
+    if (reason === 'generation') app.generation++;
+    if (reason === 'failed') wait.reject(new Error('Connection lost'));
+    else wait.resolve();
+    await work;
+    assert.equal(app.view, initial);
+    if (reason === 'edited') assert.equal(app.navigationBlocked, true);
+    await app.run(async () => {}, 'refresh');
+    assert.equal(app.view, initial);
+  });
+}
+
+test('owner provisioning accepts explicit identities and requires future custom expiry', () => {
+  assert.deepEqual(ownerProvisioning(' New owner ', {}), {owner: {kind: 'new_principal', name: 'New owner'}, key_expires_at: null});
+  const id = '12345678-90ab-4cde-9abc-0123456789ab';
+  const future = new Date(Math.floor(Date.now() / 1000) * 1000 + 86400000);
+  const fields = {ownerExpiry: 'custom', ownerUntil: future.toISOString(), ownerMode: 'existing'};
+  assert.deepEqual(ownerProvisioning(id.toUpperCase(), fields),
+    {owner: {kind: 'existing', principal_id: id}, key_expires_at: future.getTime() / 1000});
+  assert.throws(() => ownerProvisioning('An existing name', fields));
+  for (const ownerUntil of ['', 'invalid', '2020-01-01T12:00']) {
+    assert.throws(() => ownerProvisioning(id, {...fields, ownerUntil}));
+  }
+  assert.throws(() => ownerProvisioning('Owner', {ownerExpiry: 'typo'}));
+});
+
+function firstOwnerHarness(t) {
+  const {app} = realAppHarness(t);
+  app.session.identity.scope = {kind: 'instance'};
+  app.view = 'settings';
+  app.workspace = {id: 'migration', name: 'Migration', archived: true};
+  app.inspection = {workspace: app.workspace, owner_id: null};
+  const key = 'first-owner:migration';
+  const draft = app.formDraft(key);
+  draft.owner = 'New owner';
+  const send = () => app.createWorkspace('Migration', draft.owner, key, draft, 'migration');
+  return {app, key, send};
+}
+
+test('first owner appointment never overwrites an undismissed key and preserves the receipt', async t => {
+  const {app, key, send} = firstOwnerHarness(t);
+  const result = {workspace_id: 'migration', owner_key: 'fixture', owner_id: 'new'};
+  let writes = 0;
+  app.request = async (path, body, confirmed) => {
+    assert.equal(path, '/api/v1/admin/workspaces/first-owner');
+    assert.deepEqual(body, {workspace_id: 'migration', owner: {kind: 'new_principal', name: 'New owner'}, key_expires_at: null});
+    writes++;
+    assert.match(confirmed(result), /Owner appointed/);
+    assert.equal(app.createdWorkspace, result);
+    assert.equal(app.drafts[key], undefined);
+    return result;
+  };
+  app.inspectWorkspace = async () => { throw new Error('Offline'); };
+  app.createdWorkspace = {workspace_id: 'other', owner_key: 'previous'};
+  assert.equal(await send(), null);
+  assert.equal(writes, 0);
+  app.createdWorkspace = null;
+  assert.equal(await send(), result);
+  assert.equal(writes, 1);
+  assert.equal(app.createdWorkspace, result);
+  assert.equal(app.inspection, null);
+  await assert.rejects(send(), /check the current owner/);
+});
+
+test('first owner appointment rejects unverified scope, stale inspection and an uncertain retry', async t => {
+  const {app, key, send} = firstOwnerHarness(t);
+  let writes = 0;
+  app.request = async () => { writes++; throw new Error('Lost response'); };
+  const checks = [() => { app.session.identity.scope = {kind: 'workspace'}; },
+    () => { app.inspection.owner_id = 'already assigned'; },
+    () => { app.inspection.workspace = {id: 'other'}; }, () => { app.inspection = null; },
+    () => { app.pending = {}; }, () => { app.dirty = true; }];
+  for (const block of checks) {
+    block();
+    await assert.rejects(send(), /check the current owner/);
+    app.session.identity.scope = {kind:'instance'};
+    app.inspection = {workspace:app.workspace, owner_id:null};
+    app.pending = null; app.dirty = false;
+  }
+  assert.equal(writes, 0);
+  await assert.rejects(send(), /unconfirmed/);
+  assert.equal(app.drafts[key].owner, 'New owner');
+  await assert.rejects(send(), /check the current owner/);
+  assert.equal(writes, 1);
+});
+
+test('transfer requires a live unrestricted key belonging to the selected administrator', async () => {
+  const ready = await componentCallback('views/settings/state.svelte.ts', 'function transferKeyReady(', '\nexport class SettingsState', {}, 'transferKeyReady;');
+  const key = {principal_id: 'new', role_active:true, permissions:null, revoked_at:null, expires_at:null};
+  assert.equal(ready(key, 'new', 1000), true);
+  assert.equal(ready({...key, expires_at:2}, 'new', 1000), true);
+  for (const change of [{principal_id:'old'}, {role_active:false}, {permissions:[]}, {permissions:['create_book']},
+    {permissions:undefined}, {revoked_at:1}, {expires_at:1}, {expires_at:0}]) {
+    assert.equal(ready({...key,...change}, 'new', 1000), false);
+  }
 });
