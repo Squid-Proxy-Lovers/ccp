@@ -206,6 +206,7 @@ impl Binding {
 }
 
 struct Authority {
+    actor: Actor,
     csrf: String,
     identity: AdminKeyIdentity,
     selected: Option<Uuid>,
@@ -220,7 +221,10 @@ fn authority(
     now: i64,
 ) -> Result<Authority, Error> {
     let session = resolve(state, store, input)?;
-    let identity = handlers::identity(store, session.key_id, now)?;
+    let mut identity = handlers::identity(store, session.key_id, now)?;
+    if let Some(access) = session.link {
+        access.filter(&mut identity);
+    }
     let selected = workspace_id.map(dispatch::id).transpose()?;
     if let AdminKeyScope::Workspace(id) = identity.scope
         && selected != Some(id)
@@ -229,7 +233,7 @@ fn authority(
     }
     let archived = if let Some(id) = selected {
         store
-            .workspace_administration(Actor::AdminKey(identity.key_id), id, now)
+            .workspace_administration(session.actor(), id, now)
             .map_err(|error| response::operation(error, Error::Forbidden))?
             .workspace
             .archived
@@ -237,6 +241,7 @@ fn authority(
         false
     };
     Ok(Authority {
+        actor: session.actor(),
         csrf: session.csrf,
         identity,
         selected,
@@ -252,6 +257,7 @@ fn bind(
     now: i64,
 ) -> Result<Binding, Error> {
     let Authority {
+        actor: _,
         csrf,
         identity,
         selected,

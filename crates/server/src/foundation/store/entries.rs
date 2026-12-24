@@ -63,7 +63,7 @@ impl AccessStore<'_> {
 fn actor_parts(actor: Actor) -> (&'static str, Uuid) {
     match actor {
         Actor::Admin(id) => ("admin", id),
-        Actor::AdminKey(id) => ("key", id),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => ("key", id),
         Actor::Credential(id) => ("credential", id),
     }
 }

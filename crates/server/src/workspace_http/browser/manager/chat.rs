@@ -202,7 +202,7 @@ impl Authority {
     }
 
     fn summary(&self, store: &mut AccessStore<'_>, now: i64) -> Result<String, Error> {
-        let actor = Actor::AdminKey(self.identity.key_id);
+        let actor = self.actor;
         let Some(id) = self.selected else {
             let page = store
                 .visible_workspaces_page(actor, None, 100, now)

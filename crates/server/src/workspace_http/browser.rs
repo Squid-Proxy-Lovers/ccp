@@ -75,8 +75,8 @@ pub(super) fn authenticate(
         return dispatch::admin(store, input.authorization.as_deref(), now);
     }
     let session = resolve(state, store, input)?;
-    let identity = handlers::identity(store, session.key_id, now)?;
-    Ok(Actor::AdminKey(identity.key_id))
+    handlers::identity(store, session.key_id, now)?;
+    Ok(session.actor())
 }
 
 fn resolve(

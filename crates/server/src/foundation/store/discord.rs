@@ -105,13 +105,18 @@ impl AccessStore<'_> {
         command: Command,
         context: Context<'_>,
     ) -> Result<Settings> {
-        let Actor::AdminKey(key) = actor else {
+        let (Actor::AdminKey(key) | Actor::LinkedKey(key, _)) = actor else {
             return Err(ContentError::Forbidden.into());
         };
         let now = context.now;
         self.mutate(|tx| {
             ensure!(
-                unrestricted_owner_key(tx, key, workspace, now)?,
+                unrestricted_owner_key(tx, key, workspace, now)?
+                    && match actor {
+                        Actor::LinkedKey(_, access) =>
+                            !access.limited() && access.active(tx, key)?,
+                        _ => true,
+                    },
                 ContentError::Forbidden
             );
             let ws = workspace.to_string();
