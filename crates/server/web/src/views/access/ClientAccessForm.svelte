@@ -124,13 +124,13 @@
         {/if}
       {:else}
         <h3 id={`${id}-note`} class="flex items-center gap-2.5 text-lg font-semibold tracking-tight text-foreground">
-          <PixelArt icon="letter" class="w-5 text-primary" /> Before you share
+          <PixelArt icon="letter" class="w-5 text-primary-ink" /> Before you share
         </h3>
         <p>Share privately. The client needs a <strong>fresh key</strong> and a <strong>new, empty profile</strong>.</p>
         <p>Earlier invitations <strong>aren’t canceled</strong>. Arrange to revoke any you couldn’t deliver.</p>
       {/if}
       <details class="group">
-        <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded font-medium text-foreground outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <summary class="inline-flex min-h-8 cursor-pointer list-none items-center gap-1.5 rounded font-medium text-foreground outline-none hover:text-primary-ink focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           {readmit ? 'How readmission works' : 'Which credentials change?'} <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" />
         </summary>
         {#if readmit}

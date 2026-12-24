@@ -3,7 +3,7 @@
   // The entry fields and the separate append note are tracked apart; the
   // recovery copy (app.draft) is recomputed from both on every change.
   import {untrack} from 'svelte';
-  import {Archive, ChevronDown, Copy, DatabaseZap, History, MessageSquarePlus, Pencil, Send} from '@lucide/svelte';
+  import {Archive, ChevronDown, Copy, DatabaseZap, History, MessageSquarePlus, Pencil, Send, TriangleAlert} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Input from '../../lib/ui/Input.svelte';
@@ -41,6 +41,7 @@
   const canSave = $derived(canWriteEntry(app, entry ? 'revise' : 'create'));
   const canAppend = $derived(canWriteEntry(app, 'append'));
   const canArchive = $derived(canWriteEntry(app, 'archive'));
+  const archiveWarning = 'If timed cleanup is enabled, archiving starts the retention period. After it ends, cleanup can permanently delete this entry and its revision history.';
 
   // Keep the fresh server snapshot as the baseline for edits and discards.
   const draft = untrack(() => restored);
@@ -101,6 +102,7 @@
     if (!outcome) return;
     if (!outcome.ok) {
       unconfirmed = {intent, error: outcome.message};
+      void focusId(app, 'entry-pending');
       notice(`${outcome.message} The original write is kept in the editor.`, 'warning');
       return;
     }
@@ -139,7 +141,11 @@
     if (!target || !canArchive || frozen) return;
     void app.run(async () => {
       if (!app.mayLeave()) return;
-      const ok = await confirmAction({title: 'Archive this entry?', body: 'Its body and history become unavailable until it is restored.', confirm: 'Archive entry', destructive: true});
+      const ok = await confirmAction({
+        title: 'Archive this entry?',
+        body: `Archiving hides the entry text and history. ${archiveWarning}`,
+        confirm: 'Archive entry', destructive: true,
+      });
       if (ok && canArchive) await write({action: 'archive', entry_id: target.id, expected_revision: exactRevision(target.revision)});
     }, 'entry-archive');
   }
@@ -147,7 +153,7 @@
   function discard() {
     if (entry && !entryChanged && !forgotten && !app.pending) {
       editing = false;
-      void focusId(app, 'entry-edit');
+      void focusId(app, canSave ? 'entry-edit' : 'context-detail-title');
       return;
     }
     void app.run(async () => {
@@ -190,7 +196,7 @@
     note = '';
     noteOpen = false;
     sync();
-    void focusId(app, 'entry-note-summary');
+    void focusId(app, canAppend ? 'entry-note-summary' : 'context-detail-title');
   }
 
   async function copyBody() {
@@ -208,7 +214,7 @@
   }
 
   function toggleNote() {
-    if (!canAppend || frozen) return;
+    if ((!canAppend && !note.trim()) || frozen) return;
     noteOpen = !noteOpen;
     if (noteOpen) void focusId(app, 'entry-note');
   }
@@ -270,14 +276,14 @@
         </ul>
       {/if}
     </div>
-    {#if entry && (canSave || canAppend)}
+    {#if entry && (canSave || canAppend || note.trim())}
       <div class="flex flex-wrap items-center gap-2">
         {#if !editing && canSave}
           <Button id="entry-edit" size="sm" class="min-h-9" onclick={edit} disabled={frozen}>
             <Pencil aria-hidden="true" /> Edit entry
           </Button>
         {/if}
-        {#if canAppend}
+        {#if canAppend || note.trim()}
           <Button id="entry-note-summary" variant="ghost" size="sm" class="min-h-9" aria-expanded={noteOpen}
             aria-controls={noteOpen ? 'entry-note-form' : undefined} onclick={toggleNote} disabled={frozen}>
             <MessageSquarePlus aria-hidden="true" />
@@ -306,7 +312,9 @@
       <Field id="entry-note" label="Note" hint="Appends exactly as typed. Start with a line break for a new paragraph.">
         <Textarea id="entry-note" bind:value={note} required readonly={frozen || !canAppend} rows={4} aria-describedby="entry-note-hint" />
       </Field>
-      {#if entryChanged}
+      {#if !canAppend}
+        <p role="status" class="text-sm text-muted-foreground">Appending is unavailable. You can copy or discard this note.</p>
+      {:else if entryChanged}
         <p role="status" class="text-sm text-muted-foreground">{note.trim() ? 'Discard the entry edits to append this note.' : 'Save or discard your entry edits before appending.'}</p>
       {/if}
       <div class="flex flex-wrap justify-end gap-2">
@@ -323,6 +331,9 @@
   {#if editing}
     {@render details()}
     <form class="grid grid-cols-1 gap-4" onsubmit={save} oninput={sync}>
+      {#if !canSave}
+        <p role="status" class="text-sm text-muted-foreground">Saving is unavailable. You can copy or discard these edits.</p>
+      {/if}
       {#if !entry}
         <Field id="entry-name" label="Entry name">
           <Input id="entry-name" bind:value={name} required readonly={frozen || !canSave} autocomplete="off" />
@@ -390,11 +401,17 @@
         <DatabaseZap aria-hidden="true" /> {@render actionLabel('Source history', 'Source')}
       </Button>
       {#if canArchive}
-        <Button variant="ghost" size="sm" class="ml-auto min-h-9 px-2 text-muted-foreground hover:text-destructive" busy={app.working('entry-archive')} disabled={frozen} onclick={archive}>
+        <Button variant="ghost" size="sm" class="ml-auto min-h-9 px-2 text-muted-foreground hover:text-destructive" aria-describedby="entry-archive-warning" busy={app.working('entry-archive')} disabled={frozen} onclick={archive}>
           <Archive aria-hidden="true" /> {@render actionLabel('Archive entry', 'Archive')}
         </Button>
       {/if}
     </div>
+    {#if canArchive}
+      <p id="entry-archive-warning" class="flex max-w-prose items-start gap-2 text-xs leading-5 text-warning-text">
+        <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+        {archiveWarning}
+      </p>
+    {/if}
     {#if history}
       <div class="[&>section]:border-0 [&>section]:p-0">
         {#if history === 'revisions'}<EntryHistory entryId={entry.id} />{:else}<NativeHistory entryId={entry.id} />{/if}

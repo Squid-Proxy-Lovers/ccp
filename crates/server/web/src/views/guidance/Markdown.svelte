@@ -45,20 +45,21 @@
     {:else if token.type === 'blockquote'}
       <blockquote class="space-y-2 ps-4 text-muted-foreground italic">{@render render(token.tokens, depth + 1)}</blockquote>
     {:else if token.type === 'code'}
-      <pre class="overflow-x-auto rounded-lg bg-foreground/[0.06] p-3 font-mono text-[13px] leading-6"><code>{token.text}</code></pre>
+      <pre class="rounded-lg bg-foreground/[0.06] p-3 font-mono text-[13px] leading-6 whitespace-pre-wrap"><code>{token.text}</code></pre>
     {:else if token.type === 'codespan'}
       <code class="rounded bg-foreground/[0.08] px-1 py-0.5 font-mono text-[0.88em]">{token.text}</code>
     {:else if token.type === 'link'}
       {@const url = webLink(token.href)}
       {#if url}
-        <a href={url} title={token.title ?? url} rel="noopener noreferrer" target="_blank" class="text-primary underline underline-offset-4">{@render render(token.tokens, depth + 1)}</a>
+        <a href={url} title={token.title ?? url} rel="noopener noreferrer" target="_blank" class="text-primary-ink underline underline-offset-4">{@render render(token.tokens, depth + 1)}</a>
       {:else}
         {@render render(token.tokens, depth + 1)}
       {/if}
     {:else if token.type === 'image'}
       <span class="text-muted-foreground"><ImageOff class="me-1 inline size-4" aria-hidden="true" />{token.text || 'Image'}</span>
     {:else if token.type === 'table'}
-      <div class="overflow-x-auto">
+      <!-- The focusable preview owns scrolling in both directions. -->
+      <div>
         <table class="w-full text-sm">
           <thead><tr>
             {#each token.header as cell, col (col)}

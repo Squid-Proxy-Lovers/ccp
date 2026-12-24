@@ -20,7 +20,7 @@
 </script>
 
 <Alert tone="warning" title="Write not confirmed" live>
-  <div class="space-y-3">
+  <div {id} tabindex="-1" class="scroll-mt-28 space-y-3 rounded focus-visible:ring-2 focus-visible:ring-ring [&_button]:h-auto [&_button]:min-h-8 [&_button]:max-w-full [&_button]:whitespace-normal">
     <p>{error}</p>
     <p>Don't create a replacement write. Check this exact operation in the same session, or copy it for investigation. Forgetting it locally does not cancel a request that was already sent.</p>
     <Field id={`${id}-operation`} label="Original operation">
@@ -33,7 +33,7 @@
         <span class="text-xs">Your current access doesn’t allow retrying this write.</span>
       {/if}
       <Button size="sm" variant="outline" onclick={() => copyText(intent.body)}><Copy /> Copy original request</Button>
-      <Button size="sm" variant="ghost" onclick={onforget}><Trash2 /> Forget local attempt</Button>
+      <Button size="sm" variant="ghost" disabled={app.busy} onclick={onforget}><Trash2 /> Forget local attempt</Button>
     </div>
   </div>
 </Alert>

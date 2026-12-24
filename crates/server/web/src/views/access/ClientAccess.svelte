@@ -200,7 +200,7 @@
           <li class="min-w-0">
             <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
               <summary class="grid min-h-16 cursor-pointer list-none grid-cols-[auto_minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-1 rounded-xl px-3 py-3 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring group-open:hover:bg-transparent @min-[40rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_8rem_1rem] [&::-webkit-details-marker]:hidden">
-                <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary"><Mail aria-hidden="true" class="size-4" /></span>
+                <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary-ink"><Mail aria-hidden="true" class="size-4" /></span>
                 <span class="min-w-0 truncate font-mono text-xs">…{item.invitation_id.slice(-8)}</span>
                 <span class="col-span-full row-start-2 pl-11 text-xs text-muted-foreground @min-[40rem]:col-span-1 @min-[40rem]:col-start-3 @min-[40rem]:row-start-1 @min-[40rem]:pl-0">Deadline {stamp(status.expires_at)}</span>
                 {#if status.revoked}<Badge tone="destructive">Revoked</Badge>

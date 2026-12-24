@@ -43,7 +43,7 @@
 <section class="@container/enrollment space-y-4 [overflow-wrap:anywhere]" aria-labelledby="enrollment-title">
   <div class="flex min-h-9 items-center justify-between gap-2">
     <div class="flex items-center gap-3">
-      <div class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+      <div class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary-ink">
         <PixelArt icon="letter" class="size-5" />
       </div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -96,7 +96,7 @@
                   {/each}
                 </div>
               {:else}
-                <svg class="h-2 w-full rounded-xs bg-foreground/10 text-primary" aria-hidden="true">
+                <svg class="h-2 w-full rounded-xs bg-foreground/10 text-primary-ink" aria-hidden="true">
                   <rect width={`${100 * invitation.uses / invitation.max_uses}%`} height="100%" fill="currentColor" />
                 </svg>
               {/if}

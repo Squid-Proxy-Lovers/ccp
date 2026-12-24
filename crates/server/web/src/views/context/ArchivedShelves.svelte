@@ -27,7 +27,7 @@
 <article class="space-y-4" aria-labelledby="context-detail-title">
   <div class="space-y-1">
     <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight outline-none">Archived shelves</h2>
-    <p class="text-sm text-muted-foreground">Restore a shelf to see its books and entries again.</p>
+    <p class="text-sm text-muted-foreground">Restore a shelf to see its books and remaining active entries.</p>
   </div>
   <div aria-live="polite" aria-busy={pager.loading || undefined}>
     {#if pager.error && !pager.loaded}

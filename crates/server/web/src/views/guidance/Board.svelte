@@ -2,7 +2,7 @@
   // One guidance board. A save is bound to the loaded revision and carries an
   // operation ID; an unconfirmed save keeps the exact request and never retries
   // on its own. Saves go live immediately.
-  import {onMount, untrack, type Snippet} from 'svelte';
+  import {onMount, tick, untrack, type Snippet} from 'svelte';
   import {ArrowUpRight, Copy, Eye, GitCompare, Info, Lightbulb, LockKeyhole, RefreshCw, RotateCcw, Save} from '@lucide/svelte';
   import WorkspaceAvatar from '../../components/WorkspaceAvatar.svelte';
   import Alert from '../../lib/ui/Alert.svelte';
@@ -108,7 +108,7 @@
     event.preventDefault();
     if (frozen || !edited || over) return;
     void app.run(async () => {
-      if (!text.length && !await confirmAction({
+      if (!text.trim() && !await confirmAction({
         title: global ? 'Clear global instructions?' : 'Clear workspace instructions?',
         body: global ? 'This removes the global instructions for every workspace immediately.'
           : 'This removes the workspace instructions immediately. Global instructions still apply.',
@@ -125,6 +125,7 @@
   }
 
   async function send(next: GuidanceIntent): Promise<void> {
+    comparison = null;
     let revision: number;
     try {
       await app.verify();
@@ -137,6 +138,8 @@
       intent = next;
       failure = (error as Error).message;
       conflict = status === 409;
+      await tick();
+      app.effect(() => document.getElementById(`${id}-unconfirmed`)?.focus());
       return;
     }
     app.pending = null;
@@ -180,6 +183,7 @@
 
   function compare(original: GuidanceIntent) {
     void app.run(async () => {
+      comparison = null;
       const bundle = await readGuidance(app, workspaceId);
       if (intent === original) comparison = global ? bundle.global : bundle.workspace;
     }, `${busyKey}:compare`);
@@ -248,7 +252,7 @@
       {/if}
     {/snippet}
     {#snippet children()}
-      <div class="space-y-4 text-sm leading-relaxed [&_strong]:font-semibold [&_strong]:whitespace-nowrap">
+      <div class="space-y-4 text-sm leading-relaxed [&_strong]:font-semibold">
         {#if !editable}
           {#if global}
             <p>
@@ -370,13 +374,13 @@
   {#if intent}
     {@const original = intent}
     <Alert tone="warning" title={conflict ? 'Revision conflict' : 'Save not confirmed'} live class="mt-4">
-      <div class="space-y-3">
+      <div id={`${id}-unconfirmed`} tabindex="-1" class="scroll-mt-28 space-y-3 rounded focus-visible:ring-2 focus-visible:ring-ring">
         {#if conflict}
           <p>Compare your draft with the latest revision. Your save may already have gone through.</p>
         {:else}
           <p>Your draft is intact. CCP won’t retry automatically.</p>
         {/if}
-        <div class="flex flex-wrap gap-2">
+        <div class="flex flex-wrap gap-2 [&_button]:h-auto [&_button]:min-h-8 [&_button]:max-w-full [&_button]:whitespace-normal">
           <Button size="sm" variant={conflict ? 'default' : 'outline'} busy={app.working(`${busyKey}:compare`)} onclick={() => compare(original)}>
             <GitCompare aria-hidden="true" /> Compare current guidance
           </Button>
@@ -402,7 +406,7 @@
       </div>
     {/if}
   {:else if forgotten}
-    <Alert title="Local attempt forgotten" live class="mt-4">
+    <Alert tone="warning" title="Local attempt forgotten" live class="mt-4">
       <p>Your draft still uses revision {board.revision}. Copy it before reloading to merge your changes.</p>
     </Alert>
   {:else if needsRefresh}
