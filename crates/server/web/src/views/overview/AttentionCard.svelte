@@ -1,16 +1,16 @@
 <script lang="ts">
-  import {Archive, ChevronRight, CircleCheck, Clock3, KeyRound, Mail, Users} from '@lucide/svelte';
+  import {Archive, ChevronRight, CircleCheck, Clock3, KeyRound, Mail, UserPlus, Users} from '@lucide/svelte';
   import {whole, type Overview, type ReportPage} from './types';
   import type {View} from '../../lib/types';
 
-  let {overview, reports, archived, manager, onopen}: {
-    overview: Overview; reports: ReportPage | null; archived: boolean; manager: boolean;
+  let {overview, reports, archived, unowned, manager, onopen}: {
+    overview: Overview; reports: ReportPage | null; archived: boolean; unowned: boolean; manager: boolean;
     onopen: (view: View | 'invitations') => void;
   } = $props();
 
   const access = $derived(overview.access);
   const stale = $derived(reports?.items.filter(report => report.stale).length ?? 0);
-  const needsReview = $derived(archived || access.credentials_expiring_within_7d || stale
+  const needsReview = $derived(unowned || archived || access.credentials_expiring_within_7d || stale
     || access.pending_invitations || !access.active_clients);
   const link = 'group -mx-2 flex min-h-10 items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring';
 </script>
@@ -31,6 +31,7 @@
 
 <section class={['grid min-w-0 content-start', needsReview ? 'order-first @min-[44rem]:order-none' : 'order-last @min-[44rem]:order-none']}>
   <h2 class="mb-2 flex min-h-9 items-center section-heading">{needsReview ? 'Needs review' : 'Status'}</h2>
+  {#if unowned}{@render task(UserPlus, 'Appoint a first owner', 'settings', true)}{/if}
   {#if archived}{@render task(Archive, 'Workspace archived', 'settings', true)}{/if}
   {#if access.credentials_expiring_within_7d}
     {@const n = access.credentials_expiring_within_7d}

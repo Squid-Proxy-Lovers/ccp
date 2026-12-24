@@ -15,7 +15,7 @@ import {verifySession, sessionRequest, adoptSession, creationRecovery} from './s
 import {discardAndSignIn, lockedSignInBlocked} from './lockedSignIn.js';
 import {identityKey, takeFragment, wire, canWrite} from './model.js';
 import {acquireDraft, dropDraft, peekDraft, hasAnyDraftContent, draftLabels, recoveryText as draftsRecoveryText} from './drafts.js';
-import {createWorkspaceFlow} from './workspaceCreate.js';
+import {createWorkspaceFlow, ownerProvisioning} from './workspaceCreate.js';
 import {runSignOut, runLogin, runIdentitySwitch, hashSwitchBlocked, unsavedWorkSummary} from './identitySwitch.js';
 import {approveRetainedLink} from './retainedLink.js';
 import {hasUnsavedWork} from './unsavedWork.js';
@@ -64,6 +64,7 @@ export class App {
   busy = $state(false);
   busyKey = $state('');
   actionOwner = $state.raw<object | null>(null);
+  #nextView: {view: View; start: 'clients' | 'invitations'; epoch: number; generation: number} | null = null;
   activationOwner = $state.raw<object | null>(null);
   booted = $state(false);
   /** True while a new session loads its workspaces and opens the first view. */
@@ -203,19 +204,43 @@ export class App {
 
   registerReload(reload: () => Promise<void>): () => void { return this.#reloads.register(this, reload); }
 
+  // The next page can already be visible while its metadata is loading.
+  // Retain only the last destination, never a write or an old view callback.
+  async requestView(view: View, start: 'clients' | 'invitations' = 'clients'): Promise<void> {
+    if (!this.session || this.locked) return;
+    if (!this.busy) {
+      await this.run(() => this.navigate(view, start), 'nav:' + view);
+    } else if (this.busyKey === 'verify' || this.busyKey === 'switch' || this.busyKey === 'refresh'
+      || this.busyKey.startsWith('nav:') || this.busyKey.startsWith('open:')) {
+      this.#nextView = {view, start, epoch: this.sessionEpoch, generation: this.generation};
+    }
+  }
+
+  private takeNextView() {
+    const next = this.#nextView;
+    this.#nextView = null;
+    return next;
+  }
+
   /** Serialises user actions. Controls stay focusable; `busyKey` marks which one is working. */
   async run(action: () => unknown, key = 'action'): Promise<void> {
     if (this.busy) return;
     const owner = {};
     this.actionOwner = owner;
+    this.#nextView = null;
     this.busy = true;
     this.busyKey = key;
-    try { await action(); }
+    let finished = false;
+    try { await action(); finished = true; }
     catch (error) { if (this.actionOwner === owner && !this.locked && !isSupersededRead(error)) notice((error as Error).message, 'destructive'); }
     finally {
       if (this.actionOwner === owner) {
-        this.actionOwner = null;
-        this.busy = false; this.busyKey = '';
+        const next = this.takeNextView();
+        releaseAction(this);
+        if (finished && next && this.session && !this.locked
+          && this.sessionEpoch === next.epoch && this.generation === next.generation) {
+          await this.requestView(next.view, next.start);
+        }
       }
     }
   }
@@ -399,7 +424,7 @@ export class App {
     const generation = this.generation, session = this.session;
     let metadataError: unknown;
     try {
-      if (this.view === 'identity' || this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
+      if (this.view === 'identity' || this.view === 'updates' || this.view === 'server' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
       else if (this.view === 'workspaces' || !this.workspace) await this.loadWorkspaces(this.workspacesAfter);
       else await this.inspectWorkspace();
     } catch (error) { metadataError = error; }
@@ -433,8 +458,14 @@ export class App {
    * screen: creating a second workspace would otherwise silently overwrite
    * and lose it, and there is no safe default to ask for instead.
    */
-  async createWorkspace(name: string, owner: string, draftKey: string, submitted: Record<string, string>): Promise<CreatedWorkspace | null> {
+  async createWorkspace(name: string, owner: string, draftKey: string, submitted: Record<string, string>, firstOwnerFor?: string): Promise<CreatedWorkspace | null> {
     const session = this.session;
+    if (firstOwnerFor !== undefined && (!this.instanceScope || this.view !== 'settings'
+      || !firstOwnerFor || this.workspace?.id !== firstOwnerFor || this.inspection?.workspace.id !== firstOwnerFor
+      || this.inspection.owner_id !== null || this.pending || this.dirty)) {
+      throw new Error('Refresh Settings and check the current owner before appointing one.');
+    }
+    const path = firstOwnerFor ? '/api/v1/admin/workspaces/first-owner' : '/api/v1/admin/workspaces/create';
     const outcome = await createWorkspaceFlow({
       activity: this,
       hasUndismissedOwnerKey: () => this.createdWorkspace !== null,
@@ -442,27 +473,37 @@ export class App {
       // Only reached once the owner-key block is known not to apply, so this
       // never fires a "Creating workspace…" toast for a request never sent.
       request: confirmed => {
-        notice('Creating workspace. If the response is lost, refresh the list before repeating.');
-        return this.request<CreatedWorkspace>('/api/v1/admin/workspaces/create', {
-          name, owner: {kind: 'new_principal', name: owner}, key_expires_at: null,
-        }, confirmed);
+        const provisioning = ownerProvisioning(owner, submitted);
+        if (!firstOwnerFor) notice('Creating workspace. If the response is lost, refresh the list before repeating.');
+        const target = firstOwnerFor ? {workspace_id: firstOwnerFor} : {name};
+        return this.request<CreatedWorkspace>(path, {...target, ...provisioning}, confirmed);
       },
       // Runs on acknowledgement, before another await or view/lock check:
       // the owner key must surface even if the post-write check cannot finish.
       confirmedText: data => {
         this.createdWorkspace = data as CreatedWorkspace;
-        return creationRecovery('/api/v1/admin/workspaces/create', data as {workspace_id?: string});
+        return creationRecovery(path, data as {workspace_id?: string});
       },
     });
     if (outcome.blocked) return null;
-    if (!outcome.ok) throw outcome.error;
+    if (!outcome.ok) {
+      if (firstOwnerFor && session === this.session && !this.locked) {
+        this.inspection = null;
+        throw new Error('Appointment unconfirmed. Refresh Settings to check ownership before trying again.');
+      }
+      throw outcome.error;
+    }
     const result = outcome.result as CreatedWorkspace;
     if (session !== this.session) return null;
     // Acknowledgement already surfaced the key; a dismissal must stay final.
-    try { await this.loadWorkspaces(); }
-    catch (error) {
+    if (firstOwnerFor) this.inspection = null;
+    try {
+      if (firstOwnerFor) await this.inspectWorkspace();
+      else await this.loadWorkspaces();
+    } catch (error) {
       if (session !== this.session) return null;
-      if (this.locked) this.lock(creationRecovery('/api/v1/admin/workspaces/create', result));
+      if (this.locked) this.lock(creationRecovery(path, result));
+      else if (firstOwnerFor) notice('Owner appointed. Save the key, then refresh Settings.', 'warning');
       else notice(`Workspace created. Copy its owner key privately before navigating away. Workspace list refresh failed: ${(error as Error).message}`, 'warning');
     }
     return result;

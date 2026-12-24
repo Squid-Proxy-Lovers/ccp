@@ -3,6 +3,7 @@
 // once and never persisted, so creating a second workspace before dismissing
 // the first would silently overwrite and lose it. There is no safe default a
 // confirm dialog could offer here, so this blocks instead of asking.
+import {keyExpiry, principalIdentity} from './model.js';
 import {submitDraftCreate} from './draftCreate.js';
 
 /**
@@ -23,4 +24,11 @@ export async function createWorkspaceFlow({hasUndismissedOwnerKey, drafts, key, 
     const outcome = await submitDraftCreate({drafts, key, submitted, request, confirmedText});
     return {...outcome, blocked: false};
   } finally { activity.workspaceCreates -= 1; }
+}
+
+export function ownerProvisioning(name, draft) {
+  const owner = principalIdentity(draft.ownerMode || 'new_principal', name);
+  if (draft.ownerExpiry && draft.ownerExpiry !== 'custom') throw new Error('Choose an owner key expiry.');
+  if (draft.ownerExpiry && !draft.ownerUntil) throw new Error('Choose an expiry date and time.');
+  return {owner, key_expires_at: draft.ownerExpiry ? keyExpiry(draft.ownerUntil) : null};
 }

@@ -87,7 +87,7 @@
           {#each days as day (day.day)}
             <span class={['relative h-2 flex-1 rounded-[2px]', day === peak ? 'bg-primary' : 'bg-foreground/10']}>
               {#if peak === day}
-                <PixelArt class="absolute bottom-full left-1/2 mb-1 w-4 -translate-x-1/2 text-primary" />
+                <PixelArt class="absolute bottom-full left-1/2 mb-1 w-4 -translate-x-1/2 text-primary-ink" />
               {/if}
             </span>
           {/each}
@@ -133,7 +133,7 @@
         {:else}
           <div class="flex h-[200px] flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
             No writes of this type in this period.
-            <button type="button" class="cursor-pointer font-medium text-primary underline underline-offset-4" onclick={() => measure = 'all'}>Show all writes</button>
+            <button type="button" class="cursor-pointer font-medium text-primary-ink underline underline-offset-4" onclick={() => measure = 'all'}>Show all writes</button>
           </div>
         {/if}
       </div>

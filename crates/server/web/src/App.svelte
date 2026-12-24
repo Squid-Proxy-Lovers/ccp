@@ -17,6 +17,7 @@
   import Reported from './views/Reported.svelte';
   import Guidance from './views/Guidance.svelte';
   import Settings from './views/Settings.svelte';
+  import ServerDetails from './views/ServerDetails.svelte';
   import Updates from './views/Updates.svelte';
   import Identity from './views/Identity.svelte';
   import Workspaces from './views/Workspaces.svelte';
@@ -98,6 +99,7 @@
           {#if app.view === 'workspaces'}<Workspaces />
           {:else if app.view === 'global-guidance'}<Guidance global />
           {:else if app.view === 'updates'}<Updates />
+          {:else if app.view === 'server' && app.instanceScope}<ServerDetails />
           {:else if app.view === 'identity'}<Identity />
           {:else if !app.workspace}<NoWorkspace />
           {:else if app.view === 'overview'}<Overview />
