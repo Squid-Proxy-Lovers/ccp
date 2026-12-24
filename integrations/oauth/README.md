@@ -40,6 +40,43 @@ admin key. A name, email address or community membership alone grants nothing.
    in that server. A missing or pending member is denied. CCP uses the Discord
    user ID. No bot token, webhook, email, or guild listing is needed.
 
+### Require Discord roles
+
+Sign in directly with an **instance admin key**. Under **Instance → Sign-in
+providers → Discord → Role rules**, enter the server ID if you skipped it
+during setup. Saving binds the app to that server and keeps existing links.
+To change servers later, remove the provider and set it up again.
+
+1. In Discord, enable Developer Mode and copy IDs from **Server Settings →
+   Roles**. Paste role IDs or role mentions into CCP. Names can change.
+   The server ID represents @everyone and cannot be used as a role.
+2. Under **Sign-in**, choose **Any** or **All** for the required roles.
+   Leave them empty to allow all verified members. A blocked role always
+   wins. Add an extra condition for instance admins if needed. These checks
+   apply when linking and signing in.
+3. Under **Actions**, select workspace actions and the roles they require.
+   For example, require the Editors role to publish guidance and a separate
+   Maintainers role to purge entries. If two rules name an action, both
+   must pass. An unmet action rule also restricts owner tools for that
+   session, including issuing keys. Baseline reads are unchanged.
+4. Try role combinations in **Preview** before saving. This checks role
+   rules locally. CCP still enforces the linked key and workspace limits.
+   Use **Test connection** to check your own sign-in eligibility with Discord
+   without linking an account.
+
+Rules apply across workspaces to **Discord sign-ins only**. Direct keys,
+Slack and client credentials remain independent. Someone who holds the
+underlying key can still use its full scope directly. Restrict the key
+itself for limits that must apply across all login methods.
+
+Saving invalidates existing Discord sessions on their next request and
+cancels pending sign-ins. Discord membership and roles refresh at login.
+Set a session length from 1 to 15 minutes to bound the time before a new
+sign-in. For immediate offboarding, unlink the account or revoke the key.
+CCP checks the [member's role IDs](https://docs.discord.com/developers/resources/guild#guild-member-object)
+without modifying Discord roles. It stores the configured rules and keeps
+only the resulting limits in active sessions.
+
 ## Slack
 
 1. Create a dedicated app at [Your Apps](https://api.slack.com/apps) for the
@@ -96,7 +133,10 @@ file alongside `ccp.sqlite3`. Protect the directory and backups. The file
 must be regular, mode `0600`, with one link. The panel accepts the secret
 once and never displays it again. Provider access, refresh and ID tokens are
 discarded after verification. Database schema 28 holds provider settings and
-stable account links. Audit entries identify changes by internal IDs.
+stable account links, plus the optional Discord role rules. Audit entries identify changes by internal IDs.
+
+Before running a build without role support, remove the Discord provider.
+Older builds cannot enforce these rules.
 
 1. Verify direct instance key access first. In **Sign-in providers**, choose
    **Remove** for the affected provider and confirm. This removes the saved

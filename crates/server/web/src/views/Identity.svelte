@@ -9,6 +9,8 @@
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
   import {oauthPath, providers, startProvider} from '../lib/oauth.js';
+  import RoleRules from './identity/RoleRules.svelte';
+  import type {Settings} from './identity/roles';
   import ProviderForm from './identity/ProviderForm.svelte';
 
   type Provider = keyof typeof providers;
@@ -17,7 +19,7 @@
     tenant: string;
     available: boolean;
     enabled: boolean;
-    configuration: {id: string; callback: string; client_id: string; here: boolean} | null;
+    configuration: {id: string; callback: string; client_id: string; here: boolean; roles?: Settings | null} | null;
     link: {id: string; subject: string} | null;
   }
   interface Account {direct: boolean; supported: boolean; providers: AccountProvider[]}
@@ -67,6 +69,22 @@
   reloadView(app, load);
   onMount(() => { void load(); });
 
+  async function saveRoles(body: Record<string, unknown>) {
+    let error = 'Save unconfirmed. Refresh the provider settings before trying again.';
+    await app.run(async () => {
+      try {
+        await app.request(oauthPath + 'roles', body);
+      } catch (cause) {
+        if ((cause as {status?: number})?.status === 409) error = 'Another admin changed these rules. Close and refresh before editing.';
+        return;
+      }
+      error = '';
+      app.notice('Discord role rules saved.', 'success');
+      await load();
+    }, 'identity-change');
+    return error;
+  }
+
   function change(provider: Provider, action: 'configure' | 'enable' | 'unlink' | 'remove', body: Record<string, string>) {
     void app.run(async () => {
       const name = providers[provider];
@@ -107,7 +125,7 @@
 <div class="max-w-2xl page-stack [overflow-wrap:anywhere]">
   <PageHeader title={app.instanceScope ? 'Sign-in providers' : 'Linked accounts'}
     description={app.instanceScope ? 'Test each provider before enabling sign-in. Keep your admin key for recovery.'
-      : 'Linked accounts inherit this key’s permissions. Keep your key for recovery.'} />
+      : 'Linked accounts can use up to this key’s permissions. Keep your key for recovery.'} />
   {#if failed}
     <Alert tone="destructive" title="Could not load sign-in options" live>Refresh to try again.</Alert>
   {:else if !account}
@@ -166,11 +184,22 @@
                   <div>
                     <p>Client ID {config.client_id}</p>
                     <p>{provider === 'discord' ? 'Server' : 'Workspace'} {item?.tenant || 'unrestricted'}</p>
+                    {#if provider === 'discord' && config.here && !item?.tenant}
+                      <p class="mt-2 text-muted-foreground">Add a server ID under Role rules to require membership.</p>
+                    {:else if config.roles?.revision}
+                      <p class="mt-2 text-muted-foreground">Discord roles checked at sign-in. Session length is {config.roles.policy.minutes} {config.roles.policy.minutes === 1 ? 'minute' : 'minutes'}.</p>
+                    {/if}
                     <p class="mt-2 text-muted-foreground">{config.here ? 'Testing opens the provider and returns you to CCP.' : 'Open the registered panel address to test or enable.'}</p>
                   </div>
                   <div class="flex flex-wrap gap-2">
                     {#if config.here}
                       <Button variant="outline" disabled={app.busy} onclick={() => start(provider, 'test')}>Test connection <ArrowUpRight /></Button>
+                      {#if provider === 'discord' && item && config.roles}
+                        {#key config.id + config.roles.revision}
+                          <RoleRules settings={config.roles} guild={item.tenant} busy={app.busy}
+                            save={(policy, tenant) => saveRoles({id: config.id, revision: config.roles?.revision, tenant, policy})} />
+                        {/key}
+                      {/if}
                       {#if !item?.enabled}
                         <Button disabled={app.busy} onclick={() => change(provider, 'enable', {id: config.id})}>Enable</Button>
                       {/if}
@@ -196,7 +225,7 @@
             <span>Accounts for <bdi>{app.session?.identity.key_name}</bdi></span>
           </h2>
           {#if app.instanceScope}
-            <p class="text-muted-foreground">Linked accounts inherit this key’s permissions.</p>
+            <p class="text-muted-foreground">Linked accounts can use up to this key’s permissions.</p>
           {/if}
         </div>
         {#each links as {provider, item} (provider)}
