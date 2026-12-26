@@ -29,8 +29,22 @@ curl -fsSL https://ccp.dev/install | bash
 
 Choose **1 Server** to install both tools and start [local setup](#local-web-setup).
 Choose **2 Client** to install the client with native and workspace MCP
-registration (Python 3.10+). Type `q` to cancel. Pressing Enter selects Server
+registration (Python 3.10+). Type `p` before selecting a role for a preview
+or `q` to cancel. Pressing Enter selects Server
 on a fresh install. On an existing install, Enter updates both binaries only.
+
+The banner links to the GitHub repository. **Installation complete** confirms
+that the tools are installed. For Server, follow the private setup link printed
+next. For Client, enroll with your invitation.
+
+To preview any mode, add `--dry-run`. After curl fetches the script, the
+preview works offline. It skips downloads, writes, Docker calls and startup.
+It shows the requested channel without looking up a release or checking
+availability. Remove the flag to install.
+
+```bash
+curl -fsSL https://ccp.dev/install | bash -s -- --server --dry-run
+```
 
 To skip the prompt, use one of these commands.
 
@@ -49,14 +63,16 @@ The short URL may move to a newer installer. To pin this revision, download
 the script into an empty directory and inspect it before running it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/3c4dcecf74687a023fad73ab9c4ffff16592395a/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh -o install.sh
 ```
 
 The installer downloads the latest stable binaries into `~/.local/bin` and
 verifies the matching release archive when installing MCP. Use `--install-dir`
 to choose another directory. It provides `ccp` as an alias for `ccp-client`
 when available. Without an interactive terminal, the default installs both
-binaries without starting the server or configuring MCP.
+binaries without starting the server or configuring MCP. Use `--non-interactive`
+to get the same behavior in a terminal. With an explicit `--server`, this flag
+still starts the server in the foreground and skips launching the browser.
 
 MCP registration adds missing entries and keeps existing ones. It backs
 up Claude and Cursor JSON files before replacing them atomically. Quit both

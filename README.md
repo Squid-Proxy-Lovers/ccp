@@ -15,7 +15,7 @@ You host the server and control access from your browser.
 
 ## Get Started
 
-Paste this into your coding agent (Claude, Codex, OpenCode, Cursor, etc.).
+**Using a coding agent?** Copy this prompt into Claude, Codex, OpenCode or Cursor.
 
 ```text
 Help me get started with CCP.
@@ -24,24 +24,30 @@ https://ccp.dev
 
 ## Install
 
-On **macOS or Linux**, open a terminal and run this with curl, Bash and Python 3.
+On **macOS or Linux**, run this in a terminal with curl, Bash and Python 3.
 
 ```bash
 curl -fsSL https://ccp.dev/install | bash
 ```
 
-Choose what you want to do on this computer.
+`ccp.dev/install` redirects to [install.sh on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh).
+The script downloads [stable GitHub releases](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest)
+and checks their SHA-256 sums before installing.
 
-1. **Server** installs both tools and starts [local setup](#start-a-workspace).
-   Keep the terminal open and follow the private link it prints.
-2. **Client** installs the client and registers MCP for your coding tools.
-   You'll need Python 3.10+. Close Claude Code and Cursor first, then
-   [join with your invitation](#join-a-workspace).
+- **1  Server** installs both tools. Keep the terminal open and follow the
+  private link to [create your first workspace](#start-a-workspace).
+- **2  Client** installs the client and registers MCP for your coding tools.
+  Close Claude Code and Cursor first. You'll need Python 3.10+ and a
+  [workspace invitation](#join-a-workspace).
 
-The installer downloads the latest stable release, currently
-[v0.2.2](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.2).
-See [installation options](docs/install.md#macos-and-linux) to inspect the script
-or skip the prompt.
+**Just looking?** Press `p` before choosing, or preview the server install directly.
+
+```bash
+curl -fsSL https://ccp.dev/install | bash -s -- --server --dry-run
+```
+
+A dry run shows the plan without installing anything. See [installation options](docs/install.md#macos-and-linux)
+for unattended installs, updates and removal.
 
 <details>
 <summary>Windows and Docker</summary>
