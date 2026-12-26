@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Cephalopod Coordination Protocol installer.
 #
-# curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install.sh | bash
+# curl -fsSL https://ccp.dev/install | bash
 #
 # Copyright (C) 2026 Squid Proxy Lovers
 # SPDX-License-Identifier: AGPL-3.0-or-later
@@ -14,8 +14,10 @@ REPO_ROOT="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]:-$0}" 2>/dev/null)"
 INSTALL_DIR="${HOME:-}/.local/bin"
 SESSION_NAME="my-session"
 MODE="both"
+ROLE_FLAG=""
 START_LOCAL=false
 OPEN_PANEL=false
+LOCAL_PORT=8443
 LOCAL_DATA="${HOME:-}/.ccp-server/workspace"
 FROM_SOURCE=false
 CHANNEL="stable"
@@ -63,9 +65,20 @@ banner() {
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --local)       START_LOCAL=true; INSTALL_ONLY_OPTIONS+=" --local"; shift ;;
-        --client)      MODE="client"; INSTALL_ONLY_OPTIONS+=" --client"; shift ;;
-        --docker)      MODE="docker"; INSTALL_ONLY_OPTIONS+=" --docker"; shift ;;
+        --server|--local|--client|--docker)
+            if [ -n "$ROLE_FLAG" ] && [ "$ROLE_FLAG" != "$1" ]; then
+                err "$ROLE_FLAG cannot be combined with $1. Choose one install mode."
+                exit 1
+            fi
+            ROLE_FLAG="$1"
+            INSTALL_ONLY_OPTIONS+=" $1"
+            case "$1" in
+                --server|--local) START_LOCAL=true ;;
+                --client) MODE=client ;;
+                --docker) MODE=docker ;;
+            esac
+            shift
+            ;;
         --install-dir)
             if [ $# -lt 2 ] || [[ "$2" == --* ]]; then err "--install-dir requires a value."; exit 1; fi
             INSTALL_DIR="$2"; shift 2
@@ -87,13 +100,16 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             cat <<EOF
-Usage: bash install.sh [--local | --client | --docker] [OPTIONS]
+Usage: bash install.sh [--server | --client | --docker] [OPTIONS]
 
-  (default)        Install server + client. First-time terminal installs offer web setup.
-  --local          Install both, skip MCP and run the local web server in this terminal
+  (default)        Choose Server or Client in a terminal. Without a terminal,
+                   install both binaries without starting a server or configuring MCP.
+  --server         Install both binaries and start local web setup in this terminal.
                    Opens the panel when supported. Press Ctrl+C to stop.
-                   Data stays in ~/.ccp-server/workspace. Cannot be used with --workspace-mcp.
-  --client         Client only + auto-configure MCP for Claude/Cursor/Codex
+                   Data stays in ~/.ccp-server/workspace. Skips MCP.
+  --local          Alias for --server
+  --client         Client and native MCP bridge. Add --workspace-mcp to join a
+                   workspace with a coding agent, as in the interactive Client option.
   --docker         Pull and start the server container
   --uninstall      Remove what this installer installed (see below)
 
@@ -161,7 +177,7 @@ fi
 
 if [ "$START_LOCAL" = true ] && { [ "$MODE" != both ] || [ "$WORKSPACE_MCP" = true ] ||
     [[ "$INSTALL_ONLY_OPTIONS" == *" --session"* ]]; }; then
-    err "--local cannot be combined with --client, --docker, --session or --workspace-mcp."
+    err "$ROLE_FLAG cannot be combined with --client, --docker, --session or --workspace-mcp."
     exit 1
 fi
 
@@ -285,6 +301,30 @@ check_local_support() {
         err "This build could not run local web setup. No binaries installed."
         info "Use a build with ccp-server up, or install again without local setup."
         return 1
+    fi
+    if [ ! -e "$LOCAL_DATA" ] && command -v python3 >/dev/null &&
+        [[ "$help" == *"--https-listen"* && "$help" == *"--mtls-listen"* ]]; then
+        # Reserve nothing persistently. The server still performs the final bind.
+        LOCAL_PORT="$(python3 -I - <<'PY'
+import errno
+import socket
+import sys
+
+for port in range(8443, 8463, 2):
+    with socket.socket() as panel, socket.socket() as client:
+        try:
+            panel.bind(("127.0.0.1", port))
+            client.bind(("127.0.0.1", port + 1))
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                continue
+            raise
+        print(port)
+        break
+else:
+    sys.exit("Local ports 8443 through 8462 are busy. Stop a server or use a custom listener.")
+PY
+)" || return 1
     fi
     if [ -t 1 ] && [[ "$help" =~ [[:space:]]--open([[:space:]]|$) ]]; then
         OPEN_PANEL=true
@@ -1590,29 +1630,48 @@ uninstall_ccp() {
     [ "$UNINSTALL_FAILED" -eq 0 ]
 }
 
-# Read prompts from the controlling terminal, leaving a piped script intact.
-# An empty answer counts as yes only after an actual successful read.
-offer_local_setup() {
-    local answer
-    if [ "$MODE" != both ] || [ "$WORKSPACE_MCP" = true ] || [ "$START_LOCAL" = true ] || [ ! -t 1 ] ||
-        [[ "$INSTALL_ONLY_OPTIONS" == *" --session"* ]] ||
-        [ -e "$INSTALL_DIR/ccp-server" ] || [ -e "$INSTALL_DIR/ccp-client" ] ||
-        [ -e "$LOCAL_DATA" ]; then
-        return
+# The script itself may be arriving on stdin through curl. Read answers only
+# from the controlling terminal. A repeat install must not launch by accident.
+choose_install() {
+    local answer default=server
+    if [ -e "$INSTALL_DIR/ccp-server" ] || [ -e "$INSTALL_DIR/ccp-client" ] || [ -e "$LOCAL_DATA" ]; then
+        default=update
     fi
-    printf '  Start local web setup after installation? [Y/n] '
-    if read -r answer 2>/dev/null </dev/tty; then
+    step "What would you like to set up?"
+    printf '  %s1  Server%s    Host a workspace here. Includes the client.\n' "$BOLD" "$RESET"
+    printf '  %s2  Client%s    Join a workspace. Sets up MCP for coding agents.\n\n' "$BOLD" "$RESET"
+    while true; do
+        if [ "$default" = update ]; then
+            printf '  Choose 1 or 2, or press Enter to update both binaries only: '
+        else
+            printf '  Choose 1 or 2 [1]: '
+        fi
+        if ! IFS= read -r answer; then
+            printf '\n'
+            err "No choice received. Run again with --server or --client."
+            return 1
+        fi
         case "$answer" in
-            ""|[yY]|[yY][eE][sS]) START_LOCAL=true ;;
+            "") [ "$default" = server ] && START_LOCAL=true; return 0 ;;
+            1|[Ss]|[Ss][Ee][Rr][Vv][Ee][Rr]|[Yy]|[Yy][Ee][Ss]) START_LOCAL=true; return 0 ;;
+            2|[Cc]|[Cc][Ll][Ii][Ee][Nn][Tt]) MODE=client; WORKSPACE_MCP=true; return 0 ;;
+            [Nn]|[Nn][Oo])
+                # Compatibility with the old startup prompt's install-only path.
+                printf '  Install the MCP bridge for Claude/Cursor/Codex? [y/N] '
+                IFS= read -r answer || return 1
+                case "$answer" in [Yy]|[Yy][Ee][Ss]) INSTALL_MCP=true ;; esac
+                return 0 ;;
+            [Qq]|[Qq][Uu][Ii][Tt]) info "Cancelled."; exit 0 ;;
+            *) warn "Enter 1 for Server, 2 for Client, or q to cancel." ;;
         esac
-    fi
+    done
 }
 
 validate_local_setup() {
     local path platform
     if ! platform="$(detect_platform)"; then err "$platform"; return 1; fi
     if [[ "$HOME" != /* ]]; then
-        err "--local requires an absolute HOME directory."
+        err "Local server setup requires an absolute HOME directory."
         return 1
     fi
     for path in "$HOME/.ccp-server" "$LOCAL_DATA"; do
@@ -1627,9 +1686,14 @@ start_local_setup() {
     local server
     server="$(physical_path "$INSTALL_DIR/ccp-server")" || return 1
     local args=("$server" up --data-dir "$LOCAL_DATA")
-    if [ "$OPEN_PANEL" = true ]; then args+=(--open); fi
     step "Starting the local web panel"
-    info "Keep this terminal open. Use the address below if needed."
+    if [ "$LOCAL_PORT" != 8443 ]; then
+        args+=(--https-listen "127.0.0.1:$LOCAL_PORT" --mtls-listen "127.0.0.1:$((LOCAL_PORT + 1))")
+        warn "Default ports are busy. Using local ports $LOCAL_PORT and $((LOCAL_PORT + 1))."
+    fi
+    if [ "$OPEN_PANEL" = true ]; then args+=(--open); fi
+    info "Keep this terminal open. Follow the printed link to open CCP."
+    info "Keep the setup link private and save both keys when shown."
     info "Press Ctrl+C to stop. To start again, run"
     printf '   '
     printf ' %q' "${args[@]}"
@@ -1734,23 +1798,18 @@ fi
 
 # ── Binary install ───────────────────────────────────────────────────────────
 
-offer_local_setup
+INSTALL_MCP=false
+if [ -z "$ROLE_FLAG" ] && [ "$WORKSPACE_MCP" = false ] &&
+    [[ "$INSTALL_ONLY_OPTIONS" != *" --session"* ]] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+    choose_install </dev/tty || exit 1
+fi
 if [ "$START_LOCAL" = true ]; then
     validate_local_setup || exit 1
 fi
 
-# Decide on the MCP bridge first, so release downloads fetch and verify its
-# archive only when it will be installed.
-INSTALL_MCP=false
-if [ "$MODE" = "client" ] || [ "$WORKSPACE_MCP" = true ]; then
+# Select the bridge before fetching and verifying release assets.
+if [ "$MODE" = client ] || [ "$WORKSPACE_MCP" = true ]; then
     INSTALL_MCP=true
-elif [ "$START_LOCAL" = false ] && [ -t 1 ]; then
-    printf '  Install the MCP bridge for Claude/Cursor/Codex? [y/N] '
-    read -r INSTALL_MCP_ANSWER 2>/dev/null </dev/tty || INSTALL_MCP_ANSWER="n"
-    case "$INSTALL_MCP_ANSWER" in
-        [yY]|[yY][eE][sS]) INSTALL_MCP=true ;;
-    esac
-    echo ""
 fi
 
 if [ "$MODE" = client ]; then
@@ -1813,21 +1872,14 @@ fi
 ensure_path
 
 echo ""
-if [ "$WORKSPACE_MCP" = true ]; then
-    info "Enroll in a workspace with an enrollment link:"
-    echo -e "  ${DIM}ccp enroll${RESET}"
-    echo ""
+if [ "$MODE" = both ]; then
+    info "Start your local workspace with"
+    printf '    %q up --data-dir %q\n' "$INSTALL_DIR/ccp-server" "$LOCAL_DATA"
+    info "For an existing server, reuse its original data directory."
 fi
-if [ "$MODE" = "client" ]; then
-    info "Enroll with a server:"
-    echo -e "  ${DIM}ccp-client enroll --redeem-url <url> --token <token>${RESET}"
-else
-    info "Start a server:"
-    echo -e "  ${DIM}ccp-server <session-name>${RESET}"
-    echo ""
-    info "Enroll a client:"
-    echo -e "  ${DIM}ccp-client enroll --redeem-url <url> --token <token>${RESET}"
-fi
+info "Enroll in a workspace with an enrollment link:"
+printf '    %q enroll\n' "$INSTALL_DIR/ccp-client"
+info "Paste your private enrollment link at the hidden prompt."
 echo ""
 if [ -n "$MCP_CONFIG_WARNINGS" ]; then
     echo -e "${BOLD}${GREEN}Done, with warnings: $MCP_CONFIG_WARNINGS; see above.${RESET}"

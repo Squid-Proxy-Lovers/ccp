@@ -1,5 +1,6 @@
 """Exercise install.sh against private, offline release and server doubles."""
 
+import errno
 import fcntl
 import hashlib
 import json
@@ -8,6 +9,7 @@ import pty
 import select
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,7 @@ if [ "$1" = --help ]; then
 fi
 if [ "$2" = --help ]; then
     echo 'Usage: server up --data-dir <DIR>'
+    if [ "$BUILD" = listeners ]; then echo '  --https-listen <ADDR> --mtls-listen <ADDR>'; fi
     if [ "$BUILD" = current ]; then echo '  --open    Open the panel'
     else echo '  --open-other'; fi
     exit 0
@@ -87,10 +90,14 @@ class LocalInstallerTests(unittest.TestCase):
         ]
         (self.assets / "SHA256SUMS").write_text("".join(checksums))
 
-    def install(self, *args: str, tty_input: bytes | None = None) -> tuple[int, str]:
+    def install(
+        self, *args: str, tty_input: bytes | None = None, piped: bool = False
+    ) -> tuple[int, str]:
         bash = shutil.which("bash", path="/usr/bin:/bin")
         self.assertIsNotNone(bash)
         command = [bash, "install.sh", *args]
+        if piped:
+            command = [bash, "-c", 'cat install.sh | "$@"', "pipe", bash, "-s", "--", *args]
         options = dict(cwd=self.root, env=self.env, stdin=subprocess.DEVNULL)
         if tty_input is None:
             # Run the checkout script with isolated HOME, PATH, downloads and binaries.
@@ -133,6 +140,7 @@ class LocalInstallerTests(unittest.TestCase):
         code, text = self.install("--workspace-mcp", tty_input=b"\n")
         self.assertNotEqual(code, 0)
         self.assertIn("ccp-mcp.tar.gz", text)
+        self.assertNotIn("What would you like to set up?", text)
         self.assertNotIn("Start local web setup", text)
         self.assertFalse(self.log.exists())
 
@@ -155,20 +163,88 @@ class LocalInstallerTests(unittest.TestCase):
     def test_web_setup_defaults_to_yes_only_for_first_interactive_install(self) -> None:
         code, text = self.install(tty_input=b"\n")
         self.assertEqual(code, 0, text)
-        self.assertIn("Start local web setup", text)
+        self.assertIn("What would you like to set up?", text)
+        self.assertIn("Server", text)
+        self.assertIn("Client", text)
         self.assertNotIn("MCP bridge", text)
         self.assertNotIn("\x1b", text)
         self.assertEqual(self.log.read_text().splitlines()[-1], "--open")
         self.log.unlink()
         code, text = self.install(tty_input=b"\n")
         self.assertEqual(code, 0, text)
+        self.assertIn("press Enter to update both binaries only", text)
         self.assertNotIn("Start local web setup", text)
         self.assertFalse(self.log.exists())
+
+    def test_piped_server_reprompts_and_starts_on_repeat(self) -> None:
+        for answer in (b"maybe\n1\n", b"server\n"):
+            code, text = self.install(tty_input=answer, piped=True)
+            self.assertEqual(code, 0, text)
+            if answer.startswith(b"maybe"):
+                self.assertIn("Enter 1 for Server", text)
+            self.assertIn("What would you like to set up?", text)
+            self.assertTrue((self.install_dir / "ccp-client").is_file())
+            self.assertEqual(self.log.read_text().splitlines()[-1], "--open")
+            self.log.unlink()
+
+    def test_piped_server_flag_needs_no_answer(self) -> None:
+        code, text = self.install("--server", piped=True, tty_input=b"")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("What would you like to set up?", text)
+        self.assertTrue((self.install_dir / "ccp-client").is_file())
+        self.assertEqual(
+            self.log.read_text().splitlines()[:3],
+            [str(self.install_dir / "ccp-server"), "up", "--data-dir"],
+        )
+
+    def test_piped_client_installs_workspace_bridge_without_server(self) -> None:
+        archive = self.assets / "ccp-mcp.tar.gz"
+        archive.write_bytes(b"fixture")
+        with (self.assets / "SHA256SUMS").open("a") as checks:
+            checks.write(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+        tools = self.home / ".ccp-mcp/venv/bin"
+        tools.mkdir(parents=True)
+        (tools / "pip").write_text('#!/bin/sh\necho "$@" > "$HOME/pip-args"\n')
+        (tools / "pip").chmod(0o700)
+        for name in ("ccp-mcp-server", "ccp-workspace-mcp"):
+            (tools / name).touch()
+        codex = self.home / ".codex/config.toml"
+        codex.parent.mkdir()
+        codex.write_text("")
+        for answer in (b"2\n", b"client\n"):
+            code, text = self.install(tty_input=answer, piped=True)
+            self.assertEqual(code, 0, text)
+            self.assertIn("ccp-mcp.tar.gz", (self.home / "pip-args").read_text())
+            self.assertIn("ccp-workspace", codex.read_text())
+            self.assertIn("enroll", text)
+            self.assertTrue((self.install_dir / "ccp-client").is_file())
+            self.assertFalse((self.install_dir / "ccp-server").exists())
+            self.assertFalse(self.log.exists())
+            self.assertFalse(self.data.exists())
+
+    def test_conflicting_modes_fail_without_installing(self) -> None:
+        for flag in ("--client", "--docker", "--workspace-mcp", "--uninstall"):
+            for args in (("--server", flag), (flag, "--server")):
+                with self.subTest(args=args):
+                    code, _ = self.install(*args)
+                    self.assertNotEqual(code, 0)
+                    self.assertFalse(self.install_dir.exists())
+
+    def test_cancel_and_end_of_input_do_not_install(self) -> None:
+        code, text = self.install(tty_input=b"q\n", piped=True)
+        self.assertEqual(code, 0, text)
+        self.assertIn("Cancelled", text)
+        self.assertFalse(self.install_dir.exists())
+        code, text = self.install(tty_input=b"\x04", piped=True)
+        self.assertNotEqual(code, 0)
+        self.assertIn("No choice received", text)
+        self.assertFalse(self.install_dir.exists())
 
     def test_unattended_first_install_never_starts_a_server(self) -> None:
         code, text = self.install()
         self.assertEqual(code, 0, text)
         self.assertNotIn("Start local web setup", text)
+        self.assertNotIn("What would you like to set up?", text)
         self.assertFalse(self.log.exists())
         self.assertFalse(self.data.exists())
         self.assertFalse((self.home / ".ccp-mcp").exists())
@@ -201,6 +277,28 @@ class LocalInstallerTests(unittest.TestCase):
         self.assertIn("Open: https://localhost:8443/admin/setup", text)
         self.assertNotIn("--open", self.log.read_text())
 
+    def test_first_run_avoids_busy_loopback_ports_and_prints_exact_restart(self) -> None:
+        self.env["BUILD"] = "listeners"
+        with socket.socket() as occupied:
+            try:
+                occupied.bind(("127.0.0.1", 8444))
+            except OSError as error:
+                if error.errno != errno.EADDRINUSE:
+                    raise
+            code, text = self.install("--server")
+            self.assertEqual(code, 0, text)
+            args = self.log.read_text().splitlines()
+            port = int(args[args.index("--https-listen") + 1].split(":")[1])
+            self.assertGreater(port, 8444)
+            self.assertIn(f"127.0.0.1:{port}", args)
+            self.assertEqual(args[args.index("--mtls-listen") + 1], f"127.0.0.1:{port + 1}")
+            restart = next(line for line in text.splitlines() if " up --data-dir " in line)
+            self.assertEqual(shlex.split(restart), args)
+            # A previously initialized data directory keeps its configured defaults.
+            code, text = self.install("--server")
+            self.assertEqual(code, 0, text)
+            self.assertNotIn("--https-listen", self.log.read_text())
+
     def test_unsupported_release_preserves_binaries(self) -> None:
         self.env["BUILD"] = "legacy"
         self.install_dir.mkdir(parents=True)
@@ -217,6 +315,7 @@ class LocalInstallerTests(unittest.TestCase):
         code, text = self.install("--help")
         self.assertEqual(code, 0)
         self.assertIn("--local", text)
+        self.assertIn("--server", text)
         for flags in (["--client"], ["--docker"], ["--session", "name"], ["--uninstall"]):
             with self.subTest(flags=flags):
                 self.assertNotEqual(self.install("--local", *flags)[0], 0)
