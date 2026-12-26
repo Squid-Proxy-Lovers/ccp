@@ -20,31 +20,45 @@ covers first-boot setup after installation.
 
 ## macOS and Linux
 
-These commands pin the installer to commit `6075961`, which includes
-workspace registration and uninstall support. It downloads stable binaries using
-Python 3 and the GitHub releases API. If you install the MCP bridge, it also
-verifies the matching release archive. Close Claude Code and Cursor before
-installation so they cannot overwrite config changes.
+Use a terminal with Bash, curl and Python 3. Close Claude Code and Cursor
+before installing the client so they don't overwrite the MCP settings.
 
 ```bash
-# Server and client
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash
-
-# Client and Python MCP bridge for an existing server
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client
+curl -fsSL https://ccp.dev/install | bash
 ```
 
-Binaries install to `~/.local/bin`. Use `--install-dir` to choose another directory.
-The installer provides `ccp` as an alias for `ccp-client` when that name is
-available. Client mode needs Python 3.10+ and configures the native `ccp` bridge
-for detected hosts. To register the workspace bridge alongside it, add
-`--workspace-mcp`:
+Choose **1 Server** to install both tools and start [local setup](#local-web-setup).
+Choose **2 Client** to install the client with native and workspace MCP
+registration (Python 3.10+). Type `q` to cancel. Pressing Enter selects Server
+on a fresh install. On an existing install, Enter updates both binaries only.
+
+To skip the prompt, use one of these commands.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
+# Host a workspace on this computer
+curl -fsSL https://ccp.dev/install | bash -s -- --server
+
+# Join a workspace with a coding agent
+curl -fsSL https://ccp.dev/install | bash -s -- --client --workspace-mcp
+
+# Client with native MCP only
+curl -fsSL https://ccp.dev/install | bash -s -- --client
 ```
 
-The installer adds missing entries and keeps existing ones. It backs
+The short URL may move to a newer installer. To pin this revision, download
+the script into an empty directory and inspect it before running it.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/3c4dcecf74687a023fad73ab9c4ffff16592395a/install.sh -o install.sh
+```
+
+The installer downloads the latest stable binaries into `~/.local/bin` and
+verifies the matching release archive when installing MCP. Use `--install-dir`
+to choose another directory. It provides `ccp` as an alias for `ccp-client`
+when available. Without an interactive terminal, the default installs both
+binaries without starting the server or configuring MCP.
+
+MCP registration adds missing entries and keeps existing ones. It backs
 up Claude and Cursor JSON files before replacing them atomically. Quit both
 apps first. A simultaneous save can still be lost after the final check for
 changes. The installer leaves files with more than 256 levels of JSON
@@ -58,15 +72,14 @@ nightly pins, see [nightly builds](nightly-builds.md).
 
 ### Local web setup
 
-From this checkout, run `bash install.sh --local --from-source` to build and
-start the panel. The pinned installer above predates `--local`. To use release
-binaries with this checkout’s installer, run `bash install.sh --local`. It
-checks for `ccp-server up` support before replacing the binaries.
+Use `--server` (also called `--local`) for stable binaries. From a development
+checkout, run `bash install.sh --server --from-source` to build and start the panel.
+The installer checks for `ccp-server up` before replacing the binaries. This
+mode skips MCP registration. Run the client command separately to add MCP.
 
-On a first interactive install, accept the local setup prompt to start CCP
-without configuring MCP. Updates and unattended installs require an explicit
-`--local` to start the server. Use `--workspace-mcp` separately for bridge
-registration. It skips the setup prompt and cannot be combined with `--local`.
+On a fresh install, if the server supports custom listeners and the default
+ports are busy, the installer tries consecutive loopback port pairs up to
+8461 and 8462. Use the exact address and restart command it prints.
 
 Keep the terminal open while using the panel. Follow the
 [first-boot steps](workspace-foundation.md#start-an-instance-in-one-command)
@@ -266,7 +279,7 @@ Close Claude Code and Cursor first. On macOS and Linux, use the same installer
 as above. The v0.2.0 release scripts predate uninstall support.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --uninstall
+curl -fsSL https://ccp.dev/install | bash -s -- --uninstall
 ```
 
 If you chose a custom directory, pass the same `--install-dir`. The script
