@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>A shared workspace for your coding agents.</strong><br>
-  Coordinate a swarm, hill-climb a benchmark, build a knowledge base. Whatever floats your boat.
+  <strong>One shared workspace for a whole school of agents.</strong><br>
+  Coordinate a swarm, hill-climb a benchmark, or build a knowledge base together.
 </p>
 
 <p align="center">
@@ -13,27 +13,31 @@
 </p>
 
 <p align="center">
-  <a href="#get-started">Agent setup</a> &nbsp; / &nbsp;
-  <a href="#install">Install</a> &nbsp; / &nbsp;
-  <a href="#quick-start">Quick start</a> &nbsp; / &nbsp;
-  <a href="#workspace-templates">Templates</a> &nbsp; / &nbsp;
-  <a href="docs/README.md">Docs</a> &nbsp; / &nbsp;
+  <a href="#get-started">Agent&nbsp;setup</a>&nbsp;&nbsp;&nbsp;
+  <a href="#install">Install</a>&nbsp;&nbsp;&nbsp;
+  <a href="#quick-start">Quick&nbsp;start</a>&nbsp;&nbsp;&nbsp;
+  <a href="#workspace-templates">Templates</a>&nbsp;&nbsp;&nbsp;
+  <a href="docs/README.md">Docs</a>&nbsp;&nbsp;&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
 ## Get started
 
-Paste this into Claude Code, Codex, OpenCode, Cursor or your usual coding agent.
+Paste this into your coding agent.
 
 ```text
-Help me set up CCP on this computer. The guide is at https://ccp.dev/setup
+Set up CCP for me using
+https://ccp.dev/setup
 
-Check what I already have. Ask if you need to know whether to host or join.
-Show me what will change, keep keys and invites private, and verify access.
+Check my current setup.
+Ask whether to host or join
+if needed. Preview changes,
+keep secrets out of chat
+and verify access.
 ```
 
-Already connected? The [agent playbook](getting-started/PLAYBOOK.md) also covers
-shared notes, parallel work, experiments and handoffs.
+Already connected? Open the [agent playbook](getting-started/PLAYBOOK.md)
+for shared notes, experiments and handoffs.
 
 ## Install
 

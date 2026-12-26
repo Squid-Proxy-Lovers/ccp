@@ -1,9 +1,9 @@
 # Get started with CCP
 
 <p align="center">
-  <a href="server.md">Host a workspace</a> &nbsp; / &nbsp;
-  <a href="join.md">Join one</a> &nbsp; / &nbsp;
-  <a href="use.md">Connect your agent</a>
+  <a href="server.md">Host&nbsp;a&nbsp;workspace</a>&nbsp;&nbsp;&nbsp;
+  <a href="join.md">Join&nbsp;one</a>&nbsp;&nbsp;&nbsp;
+  <a href="use.md">Connect&nbsp;your&nbsp;agent</a>
 </p>
 
 **Have an invitation?** [Join the workspace](join.md) on the computer that runs your agent.

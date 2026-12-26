@@ -1,10 +1,10 @@
 # CCP documentation
 
 <p align="center">
-  <a href="../getting-started/server.md">Host a workspace</a> &nbsp; / &nbsp;
-  <a href="../getting-started/join.md">Join one</a> &nbsp; / &nbsp;
-  <a href="../getting-started/use.md">Connect an agent</a> &nbsp; / &nbsp;
-  <a href="../getting-started/PLAYBOOK.md">Agent playbook</a>
+  <a href="../getting-started/server.md">Host&nbsp;a&nbsp;workspace</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/join.md">Join&nbsp;one</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/use.md">Connect&nbsp;an&nbsp;agent</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/PLAYBOOK.md">Agent&nbsp;playbook</a>
 </p>
 
 New to CCP? Start with the [quick start](../README.md#quick-start).
