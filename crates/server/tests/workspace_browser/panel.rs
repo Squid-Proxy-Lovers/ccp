@@ -77,9 +77,8 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
     for (path, mime) in [
         ("/admin", "text/html"),
         ("/admin/", "text/html"),
-        ("/admin/guides/server", "text/html"),
-        ("/admin/guides/join", "text/html"),
-        ("/admin/guides/use", "text/html"),
+        ("/admin/setup", "text/html"),
+        ("/join", "text/html"),
         ("/admin/app.css", "text/css"),
         ("/admin/app.js", "text/javascript"),
         ("/admin/theme.js", "text/javascript"),
@@ -140,6 +139,11 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
         assert!(!body.is_empty());
         assert!(!body.contains(f.setup.owner_key.secret()));
         assert!(!body.contains(&f.setup.workspace_id.to_string()));
+        if path == "/admin/app.js" {
+            assert!(!body.contains("# Set up a server"));
+            assert!(!body.contains("# Join a workspace"));
+            assert!(!body.contains("# Use your workspace"));
+        }
     }
     let (receipt, key) = f.enroll().await;
     let private = f.private_client(receipt["certificate_pem"].as_str().unwrap(), &key);
@@ -173,6 +177,9 @@ async fn panel_rejects_queries_unknown_paths_and_non_get_requests() {
     for path in [
         "/admin/missing.js",
         "/admin/guides/",
+        "/admin/guides/server",
+        "/admin/guides/join",
+        "/admin/guides/use",
         "/admin/guides/missing",
         "/admin/guides/server/extra",
     ] {

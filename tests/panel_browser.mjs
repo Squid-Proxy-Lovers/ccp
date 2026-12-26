@@ -72,32 +72,40 @@ async function navigate(page, name) {
   await button(nav, name).and(page.locator('[aria-current="page"]')).waitFor();
 }
 
-test('help opens a local guide without interrupting setup or joining', {timeout: 45000}, async t => {
+test('help opens GitHub privately without interrupting setup or joining', {timeout: 45000}, async t => {
   const {page, open, errors} = await pendingSetup(t);
-  for (const [form, topic, input, heading] of [
-    [page, 'server', '#setup-workspace', 'Set up a server'],
-    [await open('/join'), 'join', '#join-link', 'Join a workspace'],
+  for (const [form, topic, input] of [
+    [page, 'server', '#setup-workspace'],
+    [await open('/join'), 'join', '#join-link'],
   ]) {
     const field = form.locator(input);
     await field.fill('Keep this draft');
-    const href = '/admin/guides/' + topic;
-    const link = form.locator('footer a[href="' + href + '"]');
+    const link = form.getByRole('link', {name: /guide \(opens in a new tab\)/i});
     assert.equal(await link.getAttribute('target'), '_blank');
+    assert.ok((await link.getAttribute('rel')).split(' ').includes('noreferrer'));
+    const href = await link.getAttribute('href');
+    const url = new URL(href);
+    assert.equal(url.origin, 'https://github.com');
+    assert.ok(url.pathname.startsWith('/Squid-Proxy-Lovers/ccp/blob/'));
+    assert.ok(url.pathname.endsWith('/getting-started/' + topic + '.md'));
+    assert.equal(url.search + url.hash, '');
+    assert.ok((await link.getAttribute('rel')).split(' ').includes('noopener'));
     assert.equal(await form.locator('main summary').filter({hasText: /guide|how to join|after enrollment/i}).count(), 0);
     const box = await field.boundingBox();
+    // Intercept the external navigation so the test stays offline.
+    let visited = false;
+    await form.context().route(href, route => {
+      visited = true;
+      assert.equal(route.request().headers().referer, undefined);
+      return route.fulfill({contentType: 'text/html', body: '<main>Guide</main>'});
+    });
     const opened = form.context().waitForEvent('page');
     await link.click();
     const guide = await opened;
-    await guide.getByRole('heading', {level: 1, name: heading}).waitFor();
-    assert.equal(guide.url(), new URL(href, form.url()).href);
+    await guide.getByText('Guide', {exact: true}).waitFor();
+    assert.ok(visited);
+    assert.equal(guide.url(), href);
     assert.equal(await guide.evaluate(() => window.opener === null && !document.referrer), true);
-    const nav = guide.getByRole('navigation', {name: 'Getting started'});
-    assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), href);
-    await guide.setViewportSize({width: 320, height: 720});
-    assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await nav.getByRole('link', {name: 'Connect a tool'}).click();
-    await guide.getByRole('heading', {level: 1, name: 'Use your workspace'}).waitFor();
-    assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await guide.close();
     assert.equal(await field.inputValue(), 'Keep this draft');
     assert.deepEqual(await field.boundingBox(), box);
@@ -268,7 +276,30 @@ test('first workspace previews a template without claiming or publishing', {time
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
   await button(page, 'Create workspace').click();
   assert.equal((await claimed).status(), 200);
-  await page.getByText(/Workspace created/i).first().waitFor();
+  await page.getByRole('heading', {name: 'Save both keys'}).waitFor();
+  assert.equal(await page.locator('[role=status].sr-only').filter({hasText: /Workspace created/i}).count(), 1);
+  assert.equal(await page.getByText('Shown once. Keep both keys private.').count(), 0);
+  const keyInfo = button(page, 'How to save your keys');
+  const tip = page.getByText(/Save each key separately/);
+  assert.ok(await tip.isHidden());
+  await keyInfo.press('Enter');
+  await tip.waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await tip.isHidden());
+  assert.ok(await keyInfo.evaluate(el => el === document.activeElement));
+  // Never copy test keys to the system clipboard or expose them in test output.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}}));
+  const ownerCopy = button(page, 'Copy workspace owner key');
+  const adminCopy = button(page, 'Copy instance admin key');
+  for (const input of ['#setup-owner-key', '#setup-instance-key']) {
+    assert.ok(await page.locator(input).evaluate(field => field.value.includes('•')));
+  }
+  await ownerCopy.click();
+  await ownerCopy.filter({hasText: 'Copied'}).waitFor();
+  await adminCopy.click();
+  await adminCopy.filter({hasText: 'Copied'}).waitFor();
+  assert.equal((await ownerCopy.innerText()).trim(), 'Copy');
+  assert.ok(await button(page, 'Open instance administration').isDisabled());
   assert.equal(claims, 1);
   assert.ok(await button(page, 'Open workspace').isDisabled());
   assert.equal(db.prepare('SELECT name FROM ccp_content_shelves').get().name, shelf.name);

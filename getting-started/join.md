@@ -61,4 +61,4 @@ appears as you paste. This keeps the link out of shell history.
   with your admin over a trusted channel before retrying.
 
 **Check** that the terminal reports the expected workspace and a profile path.
-Save that path for your tool and keep the profile folder private.
+Keep the profile folder private. Use its path to [connect your coding tool](use.md#connect-a-tool).

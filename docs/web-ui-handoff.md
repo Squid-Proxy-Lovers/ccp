@@ -30,10 +30,10 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   Both keys stay masked until revealed. Opening either destination requires
   acknowledgement. In a template preview, keep the guidance explanation
   behind the info button beside the draft in its book.
-- [GettingStarted.svelte](../crates/server/web/src/components/GettingStarted.svelte)
-  displays the bundled server, join and tool guides on separate pages.
-  Setup and Join open them in a new tab from the footer. The guide links
-  carry no form values, keys or invitation fragments.
+- [GuideLink.svelte](../crates/server/web/src/components/GuideLink.svelte)
+  links directly to the setup and enrollment guides on GitHub until the
+  documentation site is available. The panel serves no guide pages. Help
+  opens in a new tab without a referrer or any form or invitation data.
 
 - [StageFrame.svelte](../crates/server/web/src/components/StageFrame.svelte)
   puts the artwork on the left and the flat sign-in card on the right. At

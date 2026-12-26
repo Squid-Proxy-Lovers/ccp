@@ -1,11 +1,12 @@
 <script lang="ts">
   // First-run setup. Only an explicit submission can claim the server.
   import {onMount, tick} from 'svelte';
-  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
+  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, Info, LogIn, Server} from '@lucide/svelte';
   import SetupTemplates, {type Selection} from './SetupTemplates.svelte';
   import PixelArt from './PixelArt.svelte';
   import GuideLink from './GuideLink.svelte';
   import StageFrame from './StageFrame.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
   import SecretField from '../lib/ui/SecretField.svelte';
@@ -21,6 +22,7 @@
   let invalidField = $state<'workspace' | 'operator' | null>(null);
   let acknowledged = $state(false);
   let copied = $state('');
+  let copiedId = $state('');
   let keys = $state<{instance_admin_key: {secret: string}; workspace_owner_key: {secret: string}} | null>(null);
   const titles = {
     details: 'Your first workspace',
@@ -174,21 +176,24 @@
           </Button>
         </form>
       {:else if step === 'keys' && keys}
-        <p role="status" class="mt-3 flex items-center gap-2 text-sm font-medium text-success-text">
-          <CircleCheck class="size-4 shrink-0" aria-hidden="true" />
-          Workspace created{selection ? ' with ' + selection.label : ''}.
-        </p>
-        <p class="mt-2 text-muted-foreground">Shown once. Keep both keys private.</p>
+        <p role="status" class="sr-only">Workspace created{selection ? ' with ' + selection.label : ''}.</p>
         <div class="mt-8 grid grid-cols-1 gap-6">
-          <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} oncopy={keyCopied}
-            hint="Edit context and manage access to this workspace." />
-          <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} oncopy={keyCopied}
-            hint="Manage the server and create workspaces. Can’t edit workspace content." />
+          <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} bind:copiedId oncopy={keyCopied}
+            hint="Manage content and access for this workspace." />
+          <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} bind:copiedId oncopy={keyCopied}
+            hint="Manage the server and create workspaces." />
           <p role="status" class="sr-only">{copied}</p>
           {@render alert()}
-          <label class="flex cursor-pointer items-center gap-2 py-1 text-sm">
-            <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
-          </label>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <label class="flex min-h-10 cursor-pointer items-center gap-2">
+              <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
+            </label>
+            <Popover label="How to save your keys" class="w-64 max-w-[calc(100vw-5rem)] p-3 shadow-sm"
+              triggerClass="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
+              {#snippet trigger()}<Info class="size-4" aria-hidden="true" />{/snippet}
+              {#snippet children()}<p>Save each key separately in your password manager. Once you leave this page, you can’t view them again.</p>{/snippet}
+            </Popover>
+          </div>
           <div class="grid gap-2">
             <Button class="h-11" disabled={!acknowledged} onclick={() => open('workspace_owner_key')}>
               Open workspace <ArrowRight aria-hidden="true" />

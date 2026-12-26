@@ -4,8 +4,7 @@
   import {MAX_BYTES, bytes} from './guidance';
   import {builtins, markdownTokens, webLink} from './markdown';
 
-  let {text, fullPage = false}: {text: string; fullPage?: boolean} = $props();
-  const headings = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'] as const;
+  let {text}: {text: string} = $props();
   const parsed = $derived(text.length <= MAX_BYTES && bytes(text) <= MAX_BYTES ? markdownTokens(text) : null);
   const alignment = (cell: Tokens.TableCell) => cell.align === 'center' ? 'text-center' : cell.align === 'right' ? 'text-right' : 'text-left';
 </script>
@@ -16,10 +15,8 @@
     {#if depth >= 24}
       {token.raw}
     {:else if token.type === 'heading'}
-      <svelte:element this={headings[token.depth + (fullPage ? -1 : 1)] ?? 'h6'}
-        class={['font-semibold tracking-tight text-balance', fullPage
-          ? token.depth === 1 ? 'stage-heading' : 'mt-9 text-xl'
-          : token.depth === 1 ? 'text-base' : token.depth === 2 ? 'text-[15px] leading-6' : 'text-sm leading-6']}>
+      <svelte:element this={token.depth === 1 ? 'h3' : token.depth === 2 ? 'h4' : token.depth === 3 ? 'h5' : 'h6'}
+        class={['font-semibold tracking-tight text-balance', token.depth === 1 ? 'text-base' : token.depth === 2 ? 'text-[15px] leading-6' : 'text-sm leading-6']}>
         {@render render(token.tokens, depth + 1)}
       </svelte:element>
     {:else if token.type === 'paragraph'}

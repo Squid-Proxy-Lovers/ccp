@@ -2,7 +2,6 @@ FROM node:24-bookworm-slim AS panel
 WORKDIR /panel
 COPY crates/server/web/package.json crates/server/web/package-lock.json ./
 RUN npm ci --ignore-scripts
-COPY getting-started /getting-started
 COPY crates/server/web/src ./src
 COPY crates/server/web/public ./public
 COPY crates/server/web/index.html crates/server/web/vite.config.ts crates/server/web/tsconfig.json ./
