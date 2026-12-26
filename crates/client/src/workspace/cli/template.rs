@@ -13,7 +13,11 @@ use serde_json::json;
 use std::path::PathBuf;
 
 mod apply;
+#[path = "../../../../../templates/manifest.rs"]
 mod manifest;
+#[cfg(test)]
+#[path = "template/manifest/tests.rs"]
+mod manifest_tests;
 
 const MAX_INPUT: u64 = 512 * 1024;
 

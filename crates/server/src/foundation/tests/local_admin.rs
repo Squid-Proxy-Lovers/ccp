@@ -514,3 +514,75 @@ fn concurrent_initial_setup_creates_exactly_one_principal_workspace_and_pair_of_
     drop(connection);
     fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn template_failure_leaves_first_boot_unclaimed_and_retriable() {
+    let mut connection = database();
+    connection
+        .execute_batch(
+            "INSERT INTO ccp_setup_reservation SELECT 1,instance_id,0,NULL FROM ccp_instance;
+             CREATE TRIGGER fail_late_seed BEFORE INSERT ON ccp_content_versions
+             WHEN (SELECT COUNT(*) FROM ccp_content_versions) = 2
+             BEGIN SELECT RAISE(ABORT, 'injected seed failure'); END;",
+        )
+        .unwrap();
+    let bootstrap = |db: &mut Connection| {
+        let mut plan = crate::setup_templates::builtin("code-review").unwrap();
+        let note = plan.render(Default::default(), None).unwrap();
+        assert!(note.is_some());
+        AccessStore::new(db)
+            .unwrap()
+            .bootstrap_with_template("owner", "test", Some(plan), NOW)
+    };
+    let failure = bootstrap(&mut connection).err().unwrap();
+    assert!(failure.to_string().contains("injected seed failure"));
+    for table in [
+        "ccp_admin_principals",
+        "ccp_server_admins",
+        "ccp_workspaces",
+        "ccp_admin_keys",
+        "ccp_access_audit",
+        "ccp_content_shelves",
+        "ccp_shelf_lifecycle",
+        "ccp_content_books",
+        "ccp_content_entries",
+        "ccp_content_versions",
+        "ccp_content_operations",
+    ] {
+        assert_eq!(rows(&connection, table), 0, "{table}");
+    }
+    let claimed_at = |db: &Connection| {
+        db.query_row("SELECT claimed_at FROM ccp_setup_reservation", [], |r| {
+            r.get::<_, Option<i64>>(0)
+        })
+        .unwrap()
+    };
+    assert_eq!(claimed_at(&connection), None);
+    connection
+        .execute_batch("DROP TRIGGER fail_late_seed")
+        .unwrap();
+    let first = bootstrap(&mut connection).unwrap();
+    assert_eq!(claimed_at(&connection), Some(NOW));
+    assert_eq!(rows(&connection, "ccp_shelf_lifecycle"), 1);
+    assert_eq!(rows(&connection, "ccp_content_books"), 6);
+    assert_eq!(rows(&connection, "ccp_content_entries"), 7);
+    assert_eq!(rows(&connection, "ccp_content_versions"), 7);
+    assert_eq!(rows(&connection, "ccp_content_operations"), 7);
+    assert_eq!(rows(&connection, "ccp_guidance_versions"), 0);
+    let authored: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM ccp_access_audit WHERE actor_kind='admin'
+             AND actor_id=?1 AND admin_key_id=?2 AND workspace_id=?3
+             AND action IN ('create_shelf','create_book','create_entry')",
+            params![
+                first.owner_key.principal_id.to_string(),
+                first.owner_key.id.to_string(),
+                first.workspace_id.to_string()
+            ],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(authored, 14);
+    assert!(bootstrap(&mut connection).is_err());
+    assert_eq!(rows(&connection, "ccp_content_entries"), 7);
+}

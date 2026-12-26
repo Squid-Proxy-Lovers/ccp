@@ -35,28 +35,58 @@ impl AccessStore<'_> {
         request: &EntryMutation,
         now: i64,
     ) -> anyhow::Result<EntryReceipt> {
+        let write = EntryWrite::new(request)?;
+        self.mutate(|tx| write.apply(tx, actor, workspace, now))
+    }
+}
+
+pub(super) struct EntryWrite<'a> {
+    request: &'a EntryMutation,
+    hash: Vec<u8>,
+}
+
+impl<'a> EntryWrite<'a> {
+    pub(super) fn new(request: &'a EntryMutation) -> anyhow::Result<Self> {
         validate(request)?;
-        let hash = request_hash(request)?;
-        self.mutate(|tx| {
-            let action = match &request.change {
-                EntryChange::Create { .. } => Action::CreateEntry,
-                EntryChange::Append { .. } => Action::AppendEntry,
-                EntryChange::Revise { .. } => Action::ReviseEntry,
-                EntryChange::Archive { .. } => Action::ArchiveEntry,
-                EntryChange::Restore { .. } => Action::RestoreEntry,
-            };
-            content::content_scope(tx, actor, workspace, action, now)?;
-            resolution::require_not_cancelled(tx, actor, workspace, request, &hash, now)?;
-            if let Some(receipt) = replay(tx, actor, workspace, request, &hash)? {
-                return Ok(receipt);
-            }
-            let receipt = write::apply(tx, actor, workspace, request, now)?;
-            retention::entry_changed(tx, workspace, &request.change, now)?;
-            let (kind, id) = actor_parts(actor);
-            tx.execute("INSERT INTO ccp_content_operations(workspace_id,operation_id,actor_kind,actor_id,request_hash,entry_id,revision) VALUES (?1,?2,?3,?4,?5,?6,?7)",params![workspace.to_string(),request.operation_id.to_string(),kind,id.to_string(),hash.as_slice(),receipt.entry_id.to_string(),i64::try_from(receipt.revision)?])?;
-            audit(tx, actor, &format!("{}_entry", change_name(&request.change)), Some(workspace), receipt.entry_id, now)?;
-            Ok(receipt)
+        Ok(Self {
+            request,
+            hash: request_hash(request)?,
         })
+    }
+
+    pub(super) fn apply(
+        self,
+        tx: &Transaction<'_>,
+        actor: Actor,
+        workspace: Uuid,
+        now: i64,
+    ) -> anyhow::Result<EntryReceipt> {
+        let Self { request, hash } = self;
+        let action = match &request.change {
+            EntryChange::Create { .. } => Action::CreateEntry,
+            EntryChange::Append { .. } => Action::AppendEntry,
+            EntryChange::Revise { .. } => Action::ReviseEntry,
+            EntryChange::Archive { .. } => Action::ArchiveEntry,
+            EntryChange::Restore { .. } => Action::RestoreEntry,
+        };
+        content::content_scope(tx, actor, workspace, action, now)?;
+        resolution::require_not_cancelled(tx, actor, workspace, request, &hash, now)?;
+        if let Some(receipt) = replay(tx, actor, workspace, request, &hash)? {
+            return Ok(receipt);
+        }
+        let receipt = write::apply(tx, actor, workspace, request, now)?;
+        retention::entry_changed(tx, workspace, &request.change, now)?;
+        let (kind, id) = actor_parts(actor);
+        tx.execute("INSERT INTO ccp_content_operations(workspace_id,operation_id,actor_kind,actor_id,request_hash,entry_id,revision) VALUES (?1,?2,?3,?4,?5,?6,?7)",params![workspace.to_string(),request.operation_id.to_string(),kind,id.to_string(),hash.as_slice(),receipt.entry_id.to_string(),i64::try_from(receipt.revision)?])?;
+        audit(
+            tx,
+            actor,
+            &format!("{}_entry", change_name(&request.change)),
+            Some(workspace),
+            receipt.entry_id,
+            now,
+        )?;
+        Ok(receipt)
     }
 }
 

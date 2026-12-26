@@ -146,9 +146,10 @@ class DocumentationTests(unittest.TestCase):
         skill_links = {target for target, _ in links(skills, self.pages[skills])}
         guides = {target for target, _ in links(start, self.pages[start])}
         indexed = {target for target, _ in links(index, self.pages[index])}
-        # The standalone template reference is indexed by the development
-        # guide for both entry points and linked directly from the README.
+        # Each entry point and the shared renderer lead to the same guide.
         for entry in (
+            "templates/manifest.rs",
+            "templates/builtins/code-review.json",
             "crates/client/src/workspace/cli/template.rs",
             "mcp/src/ccp_mcp_server/workspace_template.py",
         ):

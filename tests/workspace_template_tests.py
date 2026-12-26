@@ -45,7 +45,7 @@ class WorkspaceTemplateTests(unittest.IsolatedAsyncioTestCase):
 
     def test_manifest_schema_covers_builtins_and_both_documented_layouts(self):
         schema = json.loads((ROOT / "templates/manifest-v1.schema.json").read_text())
-        files = list((ROOT / "crates/client/src/workspace/cli/template").glob("*.json"))
+        files = list((ROOT / "templates/builtins").glob("*.json"))
         self.assertEqual(len(files), 3)
         for path in files:
             manifest = json.loads(path.read_text())

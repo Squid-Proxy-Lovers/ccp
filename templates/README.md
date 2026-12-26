@@ -1,19 +1,24 @@
 # Workspace templates
 
-Use a template to add shelves, books and starter entries to an existing workspace.
-Apply requires a read/write profile. In **Settings → Shelf and book creation**,
-the workspace owner can restrict either action independently. Check that the
-profile can create any missing shelves and books before applying. A dry run
-previews the layout offline and cannot verify access.
+A template gives your workspace a shelf, books and starter entries.
+
+**During setup**, choose a built-in or start empty. Previewing a template on
+your server creates nothing. Creating the workspace saves the selected layout
+and your first owner account together. Keep secrets out of template fields.
+
+**For an existing workspace**, use the CLI or MCP. A dry run previews the
+layout offline. Applying it requires a read/write profile. In **Settings →
+Shelf and book creation**, the owner can restrict either action independently.
+Check that your profile can create any missing shelves and books before applying.
 
 Guidance stays in a **Guidance draft** entry for a workspace owner to review and publish
 separately. Applying a template never updates a guidance board.
 
 | Built-in | When to use it | Variables |
 | --- | --- | --- |
-| `hill-climbing` | Compare repeated experiments against one metric, record failures and maintain a leaderboard | `objective` required. Optional `eval_command`, `noise_floor`, `runs` and `constraints` |
-| `code-review` | Divide a review by dimension and verify findings in a shared report | `scope` defaults to `current changes` |
-| `research-handoff` | Track sources, findings, assumptions and open questions across sessions | `topic` defaults to `investigation` |
+| [`hill-climbing`](builtins/hill-climbing.json) | Compare repeated experiments against one metric, record failures and maintain a leaderboard | `objective` required. Optional `eval_command`, `noise_floor`, `runs` and `constraints` |
+| [`code-review`](builtins/code-review.json) | Divide a review by dimension and verify findings in a shared report | `scope` defaults to `current changes` |
+| [`research-handoff`](builtins/research-handoff.json) | Track sources, findings, assumptions and open questions across sessions | `topic` defaults to `investigation` |
 
 ## CLI
 
