@@ -72,7 +72,13 @@ fn asset(path: &str) -> Result<(&'static str, &'static [u8]), Error> {
     const JS: &str = "text/javascript; charset=utf-8";
     const FONT: &str = "font/woff2";
     let value: (&'static str, &'static [u8]) = match path {
-        "/admin" | "/admin/" | "/admin/setup" | "/join" => (
+        "/admin"
+        | "/admin/"
+        | "/admin/setup"
+        | "/admin/guides/server"
+        | "/admin/guides/join"
+        | "/admin/guides/use"
+        | "/join" => (
             "text/html; charset=utf-8",
             include_bytes!(concat!(env!("OUT_DIR"), "/panel/index.html")),
         ),

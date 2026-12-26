@@ -77,6 +77,9 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
     for (path, mime) in [
         ("/admin", "text/html"),
         ("/admin/", "text/html"),
+        ("/admin/guides/server", "text/html"),
+        ("/admin/guides/join", "text/html"),
+        ("/admin/guides/use", "text/html"),
         ("/admin/app.css", "text/css"),
         ("/admin/app.js", "text/javascript"),
         ("/admin/theme.js", "text/javascript"),
@@ -138,34 +141,56 @@ async fn panel_assets_are_bundled_public_https_only_and_locked_down() {
         assert!(!body.contains(f.setup.owner_key.secret()));
         assert!(!body.contains(&f.setup.workspace_id.to_string()));
     }
-    for path in ["/admin?key=PRIVATE_QUERY", "/admin/?key=PRIVATE_QUERY"] {
+    let (receipt, key) = f.enroll().await;
+    let private = f.private_client(receipt["certificate_pem"].as_str().unwrap(), &key);
+    for path in [
+        "/admin",
+        "/admin/app.js",
+        "/admin/squid-smoke.png",
+        "/admin/guides/server",
+        "/admin/guides/join",
+        "/admin/guides/use",
+    ] {
+        json_reply(private.get(f.mtls(path)).send().await.unwrap(), 404).await;
+    }
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn panel_rejects_queries_unknown_paths_and_non_get_requests() {
+    let f = Fixture::new().await;
+    for path in [
+        "/admin?key=PRIVATE_QUERY",
+        "/admin/?key=PRIVATE_QUERY",
+        "/admin/guides/server?key=PRIVATE_QUERY",
+        "/admin/guides/join?key=PRIVATE_QUERY",
+        "/admin/guides/use?key=PRIVATE_QUERY",
+    ] {
         let response = f.public_client().get(f.url(path)).send().await.unwrap();
         let value = json_reply(response, 400).await;
         assert!(!value.to_string().contains("PRIVATE_QUERY"));
     }
-    json_reply(
-        f.public_client()
-            .get(f.url("/admin/missing.js"))
-            .send()
-            .await
-            .unwrap(),
-        404,
-    )
-    .await;
-    json_reply(
-        f.public_client()
-            .post(f.url("/admin"))
+    for path in [
+        "/admin/missing.js",
+        "/admin/guides/",
+        "/admin/guides/missing",
+        "/admin/guides/server/extra",
+    ] {
+        json_reply(
+            f.public_client().get(f.url(path)).send().await.unwrap(),
+            404,
+        )
+        .await;
+    }
+    for path in ["/admin", "/admin/guides/server"] {
+        let response = f
+            .public_client()
+            .post(f.url(path))
             .json(&json!({}))
             .send()
             .await
-            .unwrap(),
-        405,
-    )
-    .await;
-    let (receipt, key) = f.enroll().await;
-    let private = f.private_client(receipt["certificate_pem"].as_str().unwrap(), &key);
-    for path in ["/admin", "/admin/app.js", "/admin/squid-smoke.png"] {
-        json_reply(private.get(f.mtls(path)).send().await.unwrap(), 404).await;
+            .unwrap();
+        json_reply(response, 405).await;
     }
     f.finish().await;
 }

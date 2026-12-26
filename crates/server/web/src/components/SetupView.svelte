@@ -4,7 +4,7 @@
   import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
   import SetupTemplates, {type Selection} from './SetupTemplates.svelte';
   import PixelArt from './PixelArt.svelte';
-  import GettingStarted from './GettingStarted.svelte';
+  import GuideLink from './GuideLink.svelte';
   import StageFrame from './StageFrame.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
@@ -173,7 +173,6 @@
             {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
           </Button>
         </form>
-        <div class="mt-4"><GettingStarted topic="server" /></div>
       {:else if step === 'keys' && keys}
         <p role="status" class="mt-3 flex items-center gap-2 text-sm font-medium text-success-text">
           <CircleCheck class="size-4 shrink-0" aria-hidden="true" />
@@ -213,11 +212,14 @@
   </main>
 
   <footer class="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-    <span class="flex min-w-0 items-center gap-2 font-mono text-xs [overflow-wrap:anywhere]"><Server class="size-4 shrink-0" aria-hidden="true" />{host}</span>
+    <span class="flex min-w-0 items-center gap-2 font-mono text-xs [overflow-wrap:anywhere]"><Server class="hidden size-4 shrink-0 min-[23rem]:block" aria-hidden="true" />{host}</span>
     {#if step === 'details'}
-      <a href="/admin" class="-my-3 -mr-3 inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-        Sign in <LogIn class="size-4" aria-hidden="true" />
-      </a>
+      <div class="-my-2 flex shrink-0 items-center gap-3 sm:gap-5">
+        <GuideLink topic="server" />
+        <a href="/admin" class="inline-flex min-h-11 items-center gap-1.5 rounded font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          Sign in <LogIn class="size-4" aria-hidden="true" />
+        </a>
+      </div>
     {:else if step === 'keys' || step === 'complete'}
       {@render recovery()}
     {/if}

@@ -28,7 +28,12 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   private until setup finishes. The status check detects completed setup
   and lets users recover from interrupted creation without repeating a write.
   Both keys stay masked until revealed. Opening either destination requires
-  acknowledgement.
+  acknowledgement. In a template preview, keep the guidance explanation
+  behind the info button beside the draft in its book.
+- [GettingStarted.svelte](../crates/server/web/src/components/GettingStarted.svelte)
+  displays the bundled server, join and tool guides on separate pages.
+  Setup and Join open them in a new tab from the footer. The guide links
+  carry no form values, keys or invitation fragments.
 
 - [StageFrame.svelte](../crates/server/web/src/components/StageFrame.svelte)
   puts the artwork on the left and the flat sign-in card on the right. At

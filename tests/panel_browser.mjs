@@ -72,6 +72,39 @@ async function navigate(page, name) {
   await button(nav, name).and(page.locator('[aria-current="page"]')).waitFor();
 }
 
+test('help opens a local guide without interrupting setup or joining', {timeout: 45000}, async t => {
+  const {page, open, errors} = await pendingSetup(t);
+  for (const [form, topic, input, heading] of [
+    [page, 'server', '#setup-workspace', 'Set up a server'],
+    [await open('/join'), 'join', '#join-link', 'Join a workspace'],
+  ]) {
+    const field = form.locator(input);
+    await field.fill('Keep this draft');
+    const href = '/admin/guides/' + topic;
+    const link = form.locator('footer a[href="' + href + '"]');
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.equal(await form.locator('main summary').filter({hasText: /guide|how to join|after enrollment/i}).count(), 0);
+    const box = await field.boundingBox();
+    const opened = form.context().waitForEvent('page');
+    await link.click();
+    const guide = await opened;
+    await guide.getByRole('heading', {level: 1, name: heading}).waitFor();
+    assert.equal(guide.url(), new URL(href, form.url()).href);
+    assert.equal(await guide.evaluate(() => window.opener === null && !document.referrer), true);
+    const nav = guide.getByRole('navigation', {name: 'Getting started'});
+    assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), href);
+    await guide.setViewportSize({width: 320, height: 720});
+    assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await nav.getByRole('link', {name: 'Connect a tool'}).click();
+    await guide.getByRole('heading', {level: 1, name: 'Use your workspace'}).waitFor();
+    assert.ok(await guide.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await guide.close();
+    assert.equal(await field.inputValue(), 'Keep this draft');
+    assert.deepEqual(await field.boundingBox(), box);
+  }
+  assert.deepEqual(errors, []);
+});
+
 test('first workspace previews a template without claiming or publishing', {timeout: 60000}, async t => {
   const {page, dbPath, errors} = await pendingSetup(t);
   const db = new DatabaseSync(dbPath, {readOnly: true});
@@ -113,6 +146,10 @@ test('first workspace previews a template without claiming or publishing', {time
       });
       for (const [token, r, g, b] of colors) {
         assert.ok(r === g && g === b, `${token} must be neutral in the default theme`);
+      }
+      if (stage === 'initial') {
+        const footer = await page.locator('footer').boundingBox();
+        assert.ok(footer && footer.height <= 44, 'setup help and sign-in stay on one line');
       }
       if (stage === 'picker') {
         const choices = await page.locator('main button[aria-pressed]').all();
@@ -170,8 +207,25 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.locator('#template-runs').fill('5');
   await preview.click();
   await page.locator('#use-template').waitFor();
-  await page.locator('main details summary').first().click();
+  const draftHint = page.getByText(/Guidance remains a draft/);
+  const firstBook = page.locator('main details').first();
+  const info = firstBook.getByRole('button', {name: 'About Guidance draft'});
+  assert.ok(await info.isHidden());
+  assert.ok(await draftHint.isHidden());
+  assert.equal(await page.getByText(/Guidance stays in a draft/).count(), 0);
+  await firstBook.locator('summary').click();
   await page.getByText(/Required runs: 5/).waitFor();
+  assert.ok(await firstBook.getByText('Guidance draft', {exact: true}).isVisible());
+  assert.ok(await draftHint.isHidden());
+  await info.press('Enter');
+  assert.equal(await draftHint.count(), 1);
+  assert.ok(await draftHint.isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.keyboard.press('Escape');
+  assert.ok(await draftHint.isHidden());
+  assert.ok(await info.evaluate(el => el === document.activeElement));
+  await firstBook.locator('summary').click();
+  assert.ok(await draftHint.isHidden());
   await button(page, 'Back').click();
   assert.equal(await objective.inputValue(), 'Reduce build time');
   await button(page, 'Back').click();

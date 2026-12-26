@@ -3,7 +3,7 @@
 
   type Field = {key: string; label: string; hint: string; required?: boolean};
   type Starter = {name: string; label: string; icon: PixelIcon; description: string; fields: Field[]};
-  type Book = {name: string; description: string; seed_entries: {name: string; text: string; labels: string[]}[]};
+  type Book = {name: string; description: string; seed_entries: {name: string; description?: string; text: string; labels: string[]}[]};
   type Shelf = {name: string; books: Book[]};
   export type Selection = Pick<Starter, 'label' | 'icon'> & {
     template: {name: string; variables: Record<string, string>}; shelf: string;
@@ -29,8 +29,9 @@
 
 <script lang="ts">
   import {onMount, tick} from 'svelte';
-  import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, Eye} from '@lucide/svelte';
+  import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, Eye, Info} from '@lucide/svelte';
   import Button from '../lib/ui/Button.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
   import Input from '../lib/ui/Input.svelte';
   import {setupRequest, SetupError} from '../lib/setup.js';
   import PixelArt from './PixelArt.svelte';
@@ -134,7 +135,16 @@
           <p class="text-muted-foreground">{book.description}</p>
           {#each book.seed_entries as note (note.name)}
             <section>
-              <h3 class="font-medium">{note.name}</h3>
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="font-medium">{note.name}</h3>
+                {#if note.description}
+                  <Popover label={'About ' + note.name} class="w-56 max-w-[calc(100vw-6rem)] p-3 shadow-sm"
+                    triggerClass="-my-2 grid size-9 place-items-center rounded-md text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
+                    {#snippet trigger()}<Info class="size-4" aria-hidden="true" />{/snippet}
+                    {#snippet children()}<p>{note.description}</p>{/snippet}
+                  </Popover>
+                {/if}
+              </div>
               <p class="mt-1 whitespace-pre-wrap text-muted-foreground">{note.text}</p>
               {#if note.labels?.length}<p class="mt-1 text-xs text-primary-ink">{note.labels.join(', ')}</p>{/if}
             </section>
@@ -143,7 +153,6 @@
       </details>
     {/each}
   </div>
-  <p class="mt-4 text-sm text-muted-foreground">Guidance stays in a draft until you publish it.</p>
   <Button id="use-template" class="mt-6 h-11 w-full" onclick={accept}>Use this template <Check aria-hidden="true" /></Button>
 {:else if selected}
   <p class="mt-2 text-muted-foreground">{selected.description}</p>
