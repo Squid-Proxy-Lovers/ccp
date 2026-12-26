@@ -1,11 +1,13 @@
 <script lang="ts">
   // First-run setup. Only an explicit submission can claim the server.
   import {onMount, tick} from 'svelte';
-  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
+  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, Info, LogIn, Server} from '@lucide/svelte';
   import SetupTemplates, {type Selection} from './SetupTemplates.svelte';
   import PixelArt from './PixelArt.svelte';
-  import GettingStarted from './GettingStarted.svelte';
+  import GuideLink from './GuideLink.svelte';
   import StageFrame from './StageFrame.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
   import SecretField from '../lib/ui/SecretField.svelte';
@@ -19,8 +21,10 @@
   let picking = $state(false);
   let selection = $state<Selection | null>(null);
   let invalidField = $state<'workspace' | 'operator' | null>(null);
+  let created = $state(false);
   let acknowledged = $state(false);
   let copied = $state('');
+  let copiedId = $state('');
   let keys = $state<{instance_admin_key: {secret: string}; workspace_owner_key: {secret: string}} | null>(null);
   const titles = {
     details: 'Your first workspace',
@@ -30,11 +34,15 @@
   };
   const host = location.host;
 
+  function focusTitle() {
+    document.getElementById('setup-title')?.focus();
+  }
+
   function show(next: typeof step) {
     step = next;
     error = '';
     invalidField = null;
-    void tick().then(() => document.getElementById('setup-title')?.focus());
+    if (!created) void tick().then(focusTitle);
   }
 
   async function closePicker(next: Selection | null) {
@@ -81,6 +89,8 @@
         operator: operator.trim(), workspace: workspace.trim(), template: selection?.template,
       });
       keys = setupKeys(result);
+      // Only the verified first claim gets a welcome. A status check never replays it.
+      created = true;
       show('keys');
     } catch (value) { failure(value); }
     finally { busy = false; }
@@ -173,23 +183,33 @@
             {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
           </Button>
         </form>
-        <div class="mt-4"><GettingStarted topic="server" /></div>
       {:else if step === 'keys' && keys}
-        <p role="status" class="mt-3 flex items-center gap-2 text-sm font-medium text-success-text">
-          <CircleCheck class="size-4 shrink-0" aria-hidden="true" />
-          Workspace created{selection ? ' with ' + selection.label : ''}.
-        </p>
-        <p class="mt-2 text-muted-foreground">Shown once. Keep both keys private.</p>
+        <Dialog bind:open={created} size="sm" title="Workspace created" onclose={focusTitle}
+          description="Save both keys, then sign in again with your workspace owner key.">
+          {#snippet illustration()}
+            <PixelArt scene swim class="mx-auto w-52 max-w-full text-primary-ink" />
+          {/snippet}
+          <Button class="mt-1 h-11 w-full" onclick={() => created = false}>
+            View keys <ArrowRight aria-hidden="true" />
+          </Button>
+        </Dialog>
         <div class="mt-8 grid grid-cols-1 gap-6">
-          <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} oncopy={keyCopied}
-            hint="Edit context and manage access to this workspace." />
-          <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} oncopy={keyCopied}
-            hint="Manage the server and create workspaces. Can’t edit workspace content." />
+          <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} bind:copiedId oncopy={keyCopied}
+            hint="Manage content and access for this workspace." />
+          <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} bind:copiedId oncopy={keyCopied}
+            hint="Manage the server and create workspaces." />
           <p role="status" class="sr-only">{copied}</p>
           {@render alert()}
-          <label class="flex cursor-pointer items-center gap-2 py-1 text-sm">
-            <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
-          </label>
+          <div class="flex items-center justify-between gap-2 text-sm">
+            <label class="flex min-h-10 cursor-pointer items-center gap-2">
+              <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
+            </label>
+            <Popover label="How to save your keys" class="w-64 max-w-[calc(100vw-5rem)] p-3 shadow-sm"
+              triggerClass="grid size-10 place-items-center rounded-md text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
+              {#snippet trigger()}<Info class="size-4" aria-hidden="true" />{/snippet}
+              {#snippet children()}<p>Save each key separately in your password manager. Once you leave this page, you can’t view them again.</p>{/snippet}
+            </Popover>
+          </div>
           <div class="grid gap-2">
             <Button class="h-11" disabled={!acknowledged} onclick={() => open('workspace_owner_key')}>
               Open workspace <ArrowRight aria-hidden="true" />
@@ -213,11 +233,14 @@
   </main>
 
   <footer class="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-    <span class="flex min-w-0 items-center gap-2 font-mono text-xs [overflow-wrap:anywhere]"><Server class="size-4 shrink-0" aria-hidden="true" />{host}</span>
+    <span class="flex min-w-0 items-center gap-2 font-mono text-xs [overflow-wrap:anywhere]"><Server class="hidden size-4 shrink-0 min-[23rem]:block" aria-hidden="true" />{host}</span>
     {#if step === 'details'}
-      <a href="/admin" class="-my-3 -mr-3 inline-flex min-h-11 items-center gap-2 rounded-md px-3 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring">
-        Sign in <LogIn class="size-4" aria-hidden="true" />
-      </a>
+      <div class="-my-2 flex shrink-0 items-center gap-3 sm:gap-5">
+        <GuideLink topic="server" />
+        <a href="/admin" class="inline-flex min-h-11 items-center gap-1.5 rounded font-medium text-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+          Sign in <LogIn class="size-4" aria-hidden="true" />
+        </a>
+      </div>
     {:else if step === 'keys' || step === 'complete'}
       {@render recovery()}
     {/if}

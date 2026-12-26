@@ -4,20 +4,22 @@
   // revealed and selected for manual copying.
   import {tick} from 'svelte';
   import {Copy, Check, Eye, EyeOff, Link2} from '@lucide/svelte';
-  let {id, label, value, prefix = '', note = '', hint = '', inlineLink = false, oncopy}: {
-    id: string; label: string; value: string; prefix?: string; note?: string; hint?: string; inlineLink?: boolean; oncopy?: (copied: boolean) => void;
+  let {id, label, value, prefix = '', note = '', hint = '', inlineLink = false, copiedId = $bindable(''), oncopy}: {
+    id: string; label: string; value: string; prefix?: string; note?: string; hint?: string; inlineLink?: boolean; copiedId?: string; oncopy?: (copied: boolean) => void;
   } = $props();
   let shown = $state(false);
-  let copied = $state(false);
+  // Fields in a group can share the last copied ID without sharing key values.
+  const copied = $derived(copiedId === id);
   let field = $state<HTMLInputElement | null>(null);
   const masked = $derived(prefix + '•'.repeat(12));
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      copied = true;
+      copiedId = id;
       oncopy?.(true);
     } catch {
+      copiedId = '';
       shown = true;
       await tick();
       field?.focus();

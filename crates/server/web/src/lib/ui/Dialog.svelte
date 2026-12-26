@@ -2,10 +2,12 @@
   // Native modal <dialog>: focus trap, Escape and inert background come from the platform.
   import type {Snippet} from 'svelte';
   import {X} from '@lucide/svelte';
-  let {open = $bindable(false), title, description, navigation, children, footer, onclose, size = 'md'}: {
-    open?: boolean; title: string; description?: string; navigation?: Snippet; children?: Snippet; footer?: Snippet;
-    onclose?: () => void; size?: 'md' | 'lg';
+  let {open = $bindable(false), title, description, illustration, navigation, children, footer, onclose, size = 'md'}: {
+    open?: boolean; title: string; description?: string; illustration?: Snippet; navigation?: Snippet; children?: Snippet; footer?: Snippet;
+    onclose?: () => void; size?: 'sm' | 'md' | 'lg';
   } = $props();
+  const id = $props.id();
+  const widths = {sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl'};
   let dialog: HTMLDialogElement;
   $effect(() => {
     if (open && !dialog.open) dialog.showModal();
@@ -13,16 +15,19 @@
   });
   function closed() { open = false; onclose?.(); }
 </script>
-<dialog bind:this={dialog} onclose={closed} aria-labelledby="dialog-title"
+<dialog bind:this={dialog} onclose={closed} aria-labelledby={id + '-title'} aria-describedby={description ? id + '-description' : undefined}
   class={['m-auto w-[calc(100%-2rem)] rounded-xl border bg-background p-0 text-foreground backdrop:bg-black/50',
-    navigation ? 'max-w-xl' : size === 'lg' ? 'max-w-2xl' : 'max-w-lg', !navigation && 'shadow-lg']}>
+    navigation ? 'max-w-xl' : widths[size], !navigation && 'shadow-lg']}>
   {#if open}
     <div class={['grid grid-cols-1 gap-4 [overflow-wrap:anywhere]', navigation
       ? 'max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] px-4 py-5 sm:p-6 [@media(max-height:28rem)]:max-h-none'
       : 'p-6']}>
-      <div class="space-y-1.5 pr-8">
-        <h2 id="dialog-title" class="text-lg leading-tight text-balance font-semibold tracking-tight">{title}</h2>
-        {#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
+      <div class={illustration ? 'space-y-2 text-center' : 'space-y-1.5 pr-8'}>
+        {@render illustration?.()}
+        <h2 id={id + '-title'} class={['leading-tight text-balance font-semibold tracking-tight', illustration ? 'text-xl' : 'text-lg']}>{title}</h2>
+        {#if description}
+          <p id={id + '-description'} class={['text-sm text-muted-foreground', illustration && 'leading-relaxed text-balance']}>{description}</p>
+        {/if}
       </div>
       {#if navigation}
         {@render navigation()}

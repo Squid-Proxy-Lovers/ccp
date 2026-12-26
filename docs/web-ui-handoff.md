@@ -27,15 +27,23 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   submission on a pending server creates both roles. Keep new instances
   private until setup finishes. The status check detects completed setup
   and lets users recover from interrupted creation without repeating a write.
-  Both keys stay masked until revealed. Opening either destination requires
-  acknowledgement.
+  A confirmed first claim opens the workspace-created dialog once. Close,
+  Escape and **View keys** return focus to the key receipt. The dialog
+  contains no secrets and never reappears on a status check. Both keys stay
+  masked until revealed. Opening either destination requires acknowledgement.
+  In a template preview, keep the guidance explanation behind the info button
+  beside the draft in its book.
+- [GuideLink.svelte](../crates/server/web/src/components/GuideLink.svelte)
+  links directly to the setup and enrollment guides on GitHub until the
+  documentation site is available. The panel serves no guide pages. Help
+  opens in a new tab without a referrer or any form or invitation data.
 
 - [StageFrame.svelte](../crates/server/web/src/components/StageFrame.svelte)
   puts the artwork on the left and the flat sign-in card on the right. At
   `64rem`, the artwork column slides sideways between zero and half the
   viewport width. Below that breakpoint the card header carries the small squid
   and the name, with the appearance menu aligned to the same row. The initials
-  unfold into Cephalopod Coordination Protocol on load and when crossing the
+  unfold into Cephalopod Coordination Platform on load and when crossing the
   breakpoint. The artwork has a separate entrance animation.
 - [StageShader.svelte](../crates/server/web/src/components/StageShader.svelte)
   uses Paper's Gem Smoke. The split layout uses the preprocessed

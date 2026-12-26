@@ -1,93 +1,83 @@
 # CCP documentation
 
-Start with the [quick start](../README.md#quick-start). Choose a guide by the task
-you need to complete. Guides marked unreleased cover the workspace redesign;
-the other guides describe the supported native interface.
+<p align="center">
+  <a href="../getting-started/server.md">Host&nbsp;a&nbsp;workspace</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/join.md">Join&nbsp;one</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/use.md">Connect&nbsp;an&nbsp;agent</a>&nbsp;&nbsp;&nbsp;
+  <a href="../getting-started/PLAYBOOK.md">Agent&nbsp;playbook</a>
+</p>
+
+New to CCP? Start with the [quick start](../README.md#quick-start).
+If you have an invitation, you only need the client.
 
 ## Use CCP
 
-| Task | Guide |
+| I want to… | Start here |
 | --- | --- |
-| Try CCP from install to first enrollment | [Project README](../README.md) |
-| Install, verify, upgrade from 0.1.x or uninstall | [Installation guide](install.md) |
-| Enroll, select a session, and use commands or the Rust SDK | [Client guide](client.md) |
-| Configure an agent host | [MCP bridge](../mcp/README.md) |
-| Read and edit workspace context with guarded retries through configured MCP profiles | [Workspace MCP](workspace-mcp.md) |
-| Find tool arguments, responses, and resources | [MCP tool-call reference](tool-call-api.md) |
-| Share context with another session | [Droplet guide and format](droplet-format.md) |
-| Organize research, reviews, or handoffs | [Collaboration examples](use-cases.md) |
+| Install CCP or remove it | [Installer options](install.md) |
+| Set up my coding tool | [Workspace MCP](workspace-mcp.md) or [native MCP](../mcp/README.md) |
+| Find the right workspace | [Workspace client](workspace-client.md) and [selection](workspace-selection.md) |
+| Split work among agents | [Collaboration examples](use-cases.md) and [status messages](workspace-status.md) |
+| Organize shared notes | [Shelves and books](workspace-content-client.md), [editing entries](workspace-content-mutations.md) |
+| Check whether a write succeeded | [Recover a pending operation](workspace-operation-resolution.md) |
+| Use native sessions | [Client CLI and Rust SDK](client.md), [MCP tools](tool-call-api.md), [droplets](droplet-format.md) |
 
 ## Operate a server
 
-| Task | Guide |
+| Task | Guides |
 | --- | --- |
-| Deploy, issue tokens, inspect health, and manage persistence | [Server guide](server.md) |
-| Understand native source provenance, visibility and deletion scope | [Native provenance storage](native-provenance.md) |
-| Convert an offline native schema-2 instance into a fresh workspace instance | [Native conversion](native-conversion.md) |
-| Check for updates or enable automatic server patches | [Standalone updates](install.md#update-standalone-binaries) |
-| Install or pin a main nightly | [Nightly builds](nightly-builds.md) |
-| Set up unreleased workspace administration or replace lost admin keys locally | [Local administration](local-workspace-administration.md) |
-| Provision unreleased instance certificates and export public trust | [Instance TLS identity](instance-tls-identity.md) |
-| Renew the unreleased instance server certificate or change its names | [Server certificate renewal](server-certificate-renewal.md) |
-| Run the unreleased TLS workspace API and inspect its request contract | [Workspace HTTPS API](workspace-http-api.md) |
-| Pin instance trust and enroll an unreleased workspace client | [Workspace client](workspace-client.md) |
-| Select workspace targets independently for each caller | [Workspace selection](workspace-selection.md) |
-| Appoint workspace admins, rotate keys or transfer ownership | [Owner administration](workspace-owner-administration.md) |
-| Report a vulnerability or read bounty terms | [Security policy](../SECURITY.md) |
-| Find disclosure credits | [Hall of Fame](../HALL-OF-FAME.md) |
+| Hosting | [Start an instance](workspace-foundation.md#start-an-instance-in-one-command), [plan remote access](workspace-foundation.md#remote-hosts) or [run a native server](server.md) |
+| Access | [Invite a client](invitation-link-issuance.md), [manage administrators](workspace-owner-administration.md) or [replace a lost key](local-workspace-administration.md) |
+| Recovery | [Recover a client](workspace-recovery.md), [readmit a member](workspace-readmission.md) or [renew a certificate](server-certificate-renewal.md) |
+| Data | [Back up before upgrading](workspace-foundation.md#database-upgrade), [set retention](workspace-retention.md) or [delete an archived workspace](workspace-deletion.md) |
+| Releases | [Verify downloads](client-release-bundles.md), [manage client bundles](managed-client.md) or [try a nightly](nightly-builds.md) |
+
+### Preview features in 0.3.0
+
+The stable installer still downloads v0.2.2. These guides describe the draft.
+
+- [Workspace templates](../templates/README.md), [admin skills](../skills/INSTALL.md) and [standalone updates](install.md#update-standalone-binaries)
+- [Discord and Slack sign-in](../integrations/oauth/README.md), [Discord notifications](../integrations/discord/README.md) and [read-only bot](../integrations/discord-bot/README.md)
+- [Optional panel Manager](../integrations/manager/README.md)
+
+## Technical reference
+
+<details>
+<summary>Workspace API, content and guidance</summary>
+
+- [HTTPS API](workspace-http-api.md), [browser sessions](workspace-browser-session.md) and [workspace permissions](workspace-foundation.md)
+- [Content model](workspace-content.md), [content HTTP API](workspace-content-http.md), [purge request](workspace-content-http.md#permanently-purge-an-archived-entry) and [purge behavior](workspace-content.md#permanently-purge-an-archived-entry)
+- Guidance through [HTTP](workspace-http-api.md#read-and-save-guidance), [the client](workspace-client.md#read-current-guidance) or [MCP](workspace-mcp.md#refresh-guidance-explicitly)
+- [Guidance alongside results](workspace-mcp.md#read-automatic-guidance-alongside-results) and [delivery context](workspace-client.md#retrieve-a-guidance-delivery-context)
+
+</details>
+
+<details>
+<summary>Identity, trust and enrollment</summary>
+
+- [First owners](initial-workspace-owners.md) and [admin keys](workspace-admin-keys.md)
+- [Enrollment links](enrollment-links.md), [invitation policy](workspace-invitation-state.md) and [certificate enrollment](workspace-enrollment.md)
+- [Instance certificates](instance-tls-identity.md) and [registered TLS peers](registered-tls-peers.md)
+
+</details>
+
+<details>
+<summary>Native storage and migration</summary>
+
+- [Source history](native-provenance.md) and [data directory isolation](workspace-runtime-mode.md)
+- [Inspect a stopped database](native-conversion-inventory.md) and [convert it to a workspace](native-conversion.md)
+
+</details>
 
 ## Develop CCP
 
-| Task | Guide |
-| --- | --- |
-| Set up the toolchain, run required checks, and submit changes | [Contributing](../CONTRIBUTING.md) |
-| Trace a request from a tool or panel to storage and select checks | [Development guide](development.md) |
-| Review the admin panel and its setup flows | [Web UI handoff](web-ui-handoff.md) |
-| Understand the metrics shown on Overview | [Dashboard case study](dashboard-case-study.md) |
-| Load the shared coding instructions through Claude Code | [Instruction import](../CLAUDE.md) |
-| Write, evaluate or retire coding instructions and skills | [Agent authoring](agent-authoring.md) |
-| Check the coding instructions | [Agent guide](../AGENTS.md) |
-| Select tests or run benchmarks | [Tests and verification](../tests/README.md) |
-| Review published changes | [Changelog](../CHANGELOG.md) |
-| Read historical performance measurements | [Recorded benchmarks](benchmarks.md) |
-| Build the client crate | [Client crate](../crates/client/README.md) |
-| Build the server crate | [Server crate](../crates/server/README.md) |
-| Work with wire types and compatibility | [Protocol crate](../crates/protocol/README.md) |
-| Permanently purge an archived entry through scoped admin HTTPS | [Confirmed purge request](workspace-content-http.md#permanently-purge-an-archived-entry) |
-| Understand explicit archived-entry purge and retained proof | [Entry purge core](workspace-content.md#permanently-purge-an-archived-entry) |
-| Use scoped browser-session login, cookies and CSRF | [Browser-session API](workspace-browser-session.md) |
-| Permanently delete an already archived workspace with explicit confirmation | [Workspace deletion](workspace-deletion.md) |
-| Configure optional timed entry cleanup and understand paused clocks | [Entry retention](workspace-retention.md) |
-| Inspect authenticated guidance-delivery context | [Client context output](workspace-client.md#retrieve-a-guidance-delivery-context) |
-| Read automatic guidance beside MCP results | [MCP guidance sidebands](workspace-mcp.md#read-automatic-guidance-alongside-results) |
-| Refresh current guidance through MCP | [Explicit MCP guidance](workspace-mcp.md#refresh-guidance-explicitly) |
-| Retrieve guidance with a registered client | [Client guidance reader](workspace-client.md#read-current-guidance) |
-| Read or edit live guidance over TLS | [Guidance HTTP API](workspace-http-api.md#read-and-save-guidance) |
-| Manage verified client/MCP bundles and optional automatic updates | [Managed client bundles](managed-client.md) |
-| Verify matching official client/MCP bytes and publisher provenance | [Release bundle verification](client-release-bundles.md) |
-| Read reported work and use explicit client status messages | [Work-status storage](workspace-status.md) |
-| Inspect a stopped native database without conversion or source changes | [Native conversion inventory](native-conversion-inventory.md) |
-| Start a workspace instance and complete first-boot setup | [One-command setup](workspace-foundation.md#start-an-instance-in-one-command) |
-| Inspect the versioned enrollment link and its trust boundary | [Enrollment link format](enrollment-links.md) |
-| Issue a scoped link with a default, custom or explicitly confirmed lifetime | [Link issuance](invitation-link-issuance.md) |
-| Understand the unreleased workspace migration, permissions and guidance foundation | [Workspace access foundation](workspace-foundation.md) |
-| Create shelves/books and read workspace context and shelf lifecycle metadata through the normal client | [Workspace content client](workspace-content-client.md) |
-| Edit entries and resume uncertain client mutations | [Workspace entry mutations](workspace-content-mutations.md) |
-| Resolve an uncertain client entry operation after renewal or recovery | [Operation resolution](workspace-operation-resolution.md) |
-| Read, edit and archive unreleased workspace content through authenticated HTTPS | [Workspace content HTTP](workspace-content-http.md) |
-| Understand workspace hierarchy, ownership, revisions, retained retry proofs and shelf recovery | [Workspace content foundation](workspace-content.md) |
-| Understand atomic first-owner appointment and initial key delivery | [Initial workspace owners](initial-workspace-owners.md) |
-| Understand unreleased scoped-key authentication | [Workspace admin keys](workspace-admin-keys.md) |
-| Understand unreleased initial enrollment policy | [Invitation state](workspace-invitation-state.md) |
-| Understand unreleased atomic invitation redemption | [Certificate enrollment](workspace-enrollment.md) |
-| Understand unreleased scoped/global client recovery | [Client recovery](workspace-recovery.md) |
-| Understand explicit readmission of a revoked workspace member | [Targeted readmission](workspace-readmission.md) |
-| Understand native/workspace data-directory exclusion and activation | [Runtime mode isolation](workspace-runtime-mode.md) |
-| Understand registered mTLS peers and renewal-only retries | [Registered TLS peers](registered-tls-peers.md) |
-| Edit documentation | [Writing and verifying examples](writing.md) |
+- [Contribute](../CONTRIBUTING.md), [trace a request](development.md), [run tests](../tests/README.md) or [edit the guides](writing.md)
+- Build the [client](../crates/client/README.md), [server](../crates/server/README.md) or [protocol](../crates/protocol/README.md)
+- [Panel handoff](web-ui-handoff.md), [dashboard metrics](dashboard-case-study.md) and [benchmarks](benchmarks.md)
+- [Repository instructions](../AGENTS.md), [Claude Code import](../CLAUDE.md) and [writing agent instructions](agent-authoring.md)
+- [Report a vulnerability](../SECURITY.md) or [view disclosure credits](../HALL-OF-FAME.md)
 
 ## Earlier versions
 
-The [archived README guide](archive-notes.md) maps the October 8 Defcon README to
-current guides and records branch-specific features. Check it when looking for
-HTTP subscriptions, team status, or hosted client setup from that version.
+See the [changelog](../CHANGELOG.md) and [archived guide](archive-notes.md) for features specific to older branches.
+Return to the [project README](../README.md).

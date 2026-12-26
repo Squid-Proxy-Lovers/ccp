@@ -251,7 +251,7 @@ For multiple server sessions, enroll separately with each server endpoint. The
 
 Commands below follow `ccp-client`. Replace values in angle brackets when using
 the reference. Run `ccp-client COMMAND --help` for arguments and defaults.
-The [quick start](../README.md#quick-start) is a complete create/append/search example.
+For workspace setup and enrollment, see the [quick start](../README.md#quick-start).
 
 ### Read and discover
 
