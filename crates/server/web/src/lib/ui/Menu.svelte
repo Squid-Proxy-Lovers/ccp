@@ -2,9 +2,9 @@
   // Minimal disclosure menu: button + list, Escape/outside click close, arrow keys move.
   import type {Snippet} from 'svelte';
   import {cn} from './cn';
-  let {trigger, children, label, description, align = 'start', side = 'bottom', class: className = '', open = $bindable(false), triggerClass = ''}: {
+  let {trigger, children, label, description, triggerId, disabled = false, align = 'start', side = 'bottom', class: className = '', open = $bindable(false), triggerClass = ''}: {
     trigger: Snippet; children: Snippet<[() => void]>; label: string; align?: 'start' | 'end'; side?: 'bottom' | 'top';
-    class?: string; open?: boolean; triggerClass?: string; description?: string;
+    class?: string; open?: boolean; triggerClass?: string; description?: string; triggerId?: string; disabled?: boolean;
   } = $props();
   let root: HTMLDivElement;
   let button: HTMLButtonElement;
@@ -52,7 +52,7 @@
 </script>
 <svelte:window onpointerdown={outside} />
 <div bind:this={root} class="relative min-w-0" role="presentation" onkeydown={keydown} onfocusout={focusout}>
-  <button bind:this={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={description ? label + ', ' + description : label}
+  <button bind:this={button} type="button" id={triggerId} {disabled} aria-haspopup="menu" aria-expanded={open} aria-label={description ? label + ', ' + description : label}
     class={cn('cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring', triggerClass)} onclick={() => (open = !open)}>
     {@render trigger()}
   </button>

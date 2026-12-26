@@ -2,7 +2,7 @@
   import type {PixelIcon} from './PixelArt.svelte';
 
   type Field = {key: string; label: string; hint: string; required?: boolean};
-  type Starter = {name: string; label: string; icon: PixelIcon; description: string; fields: Field[]};
+  export type Starter = {name: string; label: string; icon: PixelIcon; description: string; fields: Field[]};
   type Book = {name: string; description: string; seed_entries: {name: string; text: string; labels: string[]}[]};
   type Shelf = {name: string; books: Book[]};
   export type Selection = Pick<Starter, 'label' | 'icon'> & {
@@ -10,7 +10,7 @@
   };
 
   // Only the setup questions live here. The server renders the same plans as the CLI.
-  const starters: Starter[] = [
+  export const starters: Starter[] = [
     {name: 'empty', label: 'Blank workspace', icon: 'squid', description: 'Organize your own shelves and books.', fields: []},
     {name: 'code-review', label: 'Code review', icon: 'search', description: 'Check changes and verify findings.',
       fields: [{key: 'scope', label: 'What are you reviewing?', hint: 'Current changes'}]},
@@ -28,19 +28,23 @@
 </script>
 
 <script lang="ts">
-  import {onMount, tick} from 'svelte';
-  import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, Eye} from '@lucide/svelte';
+  import {onMount, tick, untrack} from 'svelte';
+  import {ArrowLeft, BookOpen, Check, ChevronDown, CircleAlert, Eye} from '@lucide/svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
   import {setupRequest, SetupError} from '../lib/setup.js';
   import PixelArt from './PixelArt.svelte';
 
-  let {current, onchoose, oncomplete}: {
-    current: Selection | null; onchoose: (choice: Selection | null) => void; oncomplete: () => void;
+  let {selected, current, onchoose, onback, oncomplete}: {
+    selected: Starter; current: Selection | null;
+    onchoose: (choice: Selection) => void; onback: () => void; oncomplete: () => void;
   } = $props();
 
-  let selected = $state<Starter>();
-  let values = $state<Record<string, string>>({});
+  // Keep local edits separate from the last preview the user accepted.
+  let values = $state<Record<string, string>>(untrack(() => {
+    const saved = current?.template.name === selected.name ? current.template.variables : {};
+    return Object.fromEntries(selected.fields.map(({key}) => [key, saved[key] ?? '']));
+  }));
   let shelf = $state<Shelf>();
   let busy = $state(false);
   let error = $state('');
@@ -53,18 +57,10 @@
   }
   onMount(() => { void focusTitle(); });
 
-  function choose(item: Starter) {
-    if (!item.fields.length) return onchoose(null);
-    selected = item;
-    const saved = current?.template.name === item.name ? current.template.variables : {};
-    values = Object.fromEntries(item.fields.map(({key}) => [key, saved[key] ?? '']));
-    void focusTitle();
-  }
   function back() {
     if (busy) return;
-    if (shelf) shelf = undefined;
-    else if (selected) selected = undefined;
-    else return onchoose(current);
+    if (!shelf) return onback();
+    shelf = undefined;
     error = '';
     void focusTitle();
   }
@@ -78,7 +74,7 @@
     return {name: item.name, variables};
   }
   async function preview() {
-    if (!selected || busy || shelf) return;
+    if (busy || shelf) return;
     busy = true;
     error = '';
     try {
@@ -91,7 +87,7 @@
     } finally { busy = false; }
   }
   function accept() {
-    if (!selected || !shelf) return;
+    if (!shelf) return;
     onchoose({template: selection(selected), shelf: shelf.name, label: selected.label, icon: selected.icon});
   }
 </script>
@@ -108,14 +104,14 @@
   <ArrowLeft aria-hidden="true" /> Back
 </Button>
 <h1 class="stage-heading outline-none" tabindex="-1" bind:this={title}>
-  {shelf ? 'Template preview' : selected?.label ?? 'Choose a template'}
+  {shelf ? 'Template preview' : selected.label}
 </h1>
-{#if shelf && selected}
+{#if shelf}
   <p role="status" class="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
     <Eye class="size-4 text-primary-ink" aria-hidden="true" /> Dry run. Nothing has been created.
   </p>
   <div class="mt-7 flex items-center gap-3">
-    <PixelArt icon={selected.icon} class="w-8 shrink-0 text-primary-ink" />
+    <PixelArt icon={selected.icon} class={'w-8 shrink-0 starter-' + selected.icon} />
     <div class="min-w-0">
       <h2 class="text-lg font-medium [overflow-wrap:anywhere]">{shelf.name}</h2>
       <p class="text-sm text-muted-foreground">{shelf.books.length} books and {count} starter notes</p>
@@ -145,7 +141,7 @@
   </div>
   <p class="mt-4 text-sm text-muted-foreground">Guidance stays in a draft until you publish it.</p>
   <Button id="use-template" class="mt-6 h-11 w-full" onclick={accept}>Use this template <Check aria-hidden="true" /></Button>
-{:else if selected}
+{:else}
   <p class="mt-2 text-muted-foreground">{selected.description}</p>
   <form class="mt-7 grid grid-cols-1 gap-5" onsubmit={event => { event.preventDefault(); void preview(); }}>
     {#if selected.fields[0]}{@render field(selected.fields[0])}{/if}
@@ -165,21 +161,4 @@
       {#if !busy}<Eye aria-hidden="true" />{/if} {busy ? 'Loading preview…' : 'Preview template'}
     </Button>
   </form>
-{:else}
-  <p class="mt-2 text-muted-foreground">Preview the books and notes before you start.</p>
-  <div class="mt-6 grid gap-1">
-    {#each starters as item (item.name)}
-      {@const active = item.name === (current?.template.name ?? 'empty')}
-      <button type="button" id={'template-' + item.name} aria-pressed={active} onclick={() => choose(item)}
-        class={['-mx-3 flex cursor-pointer items-center gap-4 rounded-xl px-3 py-4 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring', active && 'bg-foreground/[0.055]']}>
-        <PixelArt icon={item.icon} class="w-7 shrink-0 text-primary-ink" />
-        <span class="min-w-0 flex-1">
-          <span class="block font-medium">{item.label}</span>
-          <span class="mt-0.5 block text-sm text-muted-foreground">{item.description}</span>
-        </span>
-        {#if active}<Check class="size-4 text-primary-ink" aria-hidden="true" />
-        {:else}<ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />{/if}
-      </button>
-    {/each}
-  </div>
 {/if}

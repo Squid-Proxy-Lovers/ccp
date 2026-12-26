@@ -147,6 +147,51 @@
 @keyframes rise {
   from { opacity: 0; transform: translateY(12px); filter: blur(6px); }
 }
+/* The signed-out pages pick up the banner's ink and sea glass. Keep the
+   chosen primary color on controls and use darker sprite inks on paper. */
+.stage-grid {
+  --background: #f7faff;
+  --foreground: #07172f;
+  --muted: #fff;
+  --muted-foreground: #495e78;
+  --border: #d6e0ec;
+  --input: #bdccdc;
+  --accent: #e9f2fc;
+  --accent-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+}
+.dark .stage-grid {
+  --background: #020e26;
+  --foreground: #f3f8ff;
+  --card: #091932;
+  --popover: #102641;
+  --muted: #122845;
+  --muted-foreground: #aabed6;
+  --border: #1d3551;
+  --input: #344e6b;
+  --accent: #193653;
+}
+:root:not([data-accent]) .stage-grid {
+  --primary: #082348;
+  --primary-foreground: white;
+  --primary-ink: #006579;
+  --ring: #00758a;
+}
+:root.dark:not([data-accent]) .stage-grid {
+  --primary: white;
+  --primary-foreground: #06162e;
+  --primary-ink: #7de7f5;
+  --ring: #7de7f5;
+}
+.starter-squid { color: #a96006; }
+.starter-search { color: #007c99; }
+.starter-book { color: #7350b5; }
+.starter-peaks { color: #007861; }
+.dark .starter-squid { color: #ffd657; }
+.dark .starter-search { color: #75e5fa; }
+.dark .starter-book { color: #c1a2ff; }
+.dark .starter-peaks { color: #6be3ca; }
+
 /* Signed-out layout: the stage and the card always sit side by side; below the large
    breakpoint the stage's column eases to zero, so it slides shut instead of vanishing. */
 .stage-grid {

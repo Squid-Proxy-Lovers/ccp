@@ -14,7 +14,7 @@
 
   // Resolve a theme token or a literal CSS colour (oklch included) to RGBA through a 1x1 canvas.
   function palette(): {back: Rgba; colors: Rgba[]} {
-    const style = getComputedStyle(document.documentElement);
+    const style = getComputedStyle(host ?? document.documentElement);
     const context = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
     const read = (token: string): Rgba => {
       if (!context) return [0, 0, 0, 1];
@@ -25,11 +25,13 @@
       return [r / 255, g / 255, b / 255, 1];
     };
     const mix = (a: Rgba, b: Rgba, t: number): Rgba => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, 1];
-    // The smoke is the accent itself: white in dark mode and black in light mode for ink,
-    // otherwise the chosen colour. Dark smoke rises from the background toward a softened
-    // accent, peaking below it; light smoke is ink thinning toward the background.
+    // Sample the stage itself so the shader edge matches its surrounding canvas.
+    // Keep white highlights in Ink and honor the user's selected accent.
     const back = read('--background'), accent = read('--primary');
-    const colors = theme.dark ? [mix(back, accent, 0.12), mix(back, accent, 0.45), mix(back, accent, 0.75)] : [mix(back, accent, 0.38), mix(back, accent, 0.03)];
+    const glow = variant === 'squid' && theme.accent === 'ink' && theme.dark ? read('--primary-ink') : accent;
+    const colors = theme.dark
+      ? [mix(back, glow, 0.12), mix(back, glow, 0.45), mix(back, accent, 0.75)]
+      : [mix(back, accent, 0.38), mix(back, accent, 0.03)];
     return {back, colors};
   }
 

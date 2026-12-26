@@ -98,6 +98,12 @@ test('first workspace previews a template without claiming or publishing', {time
       });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `${stage} overflows at ${width}px`);
+      const wordmark = page.getByText('Cephalopod Coordination Platform', {exact: true}).filter({visible: true});
+      assert.ok(await wordmark.count(), 'full product name is present');
+      if (stage === 'picker') {
+        const bounds = await page.getByRole('menu', {name: 'Workspace template'}).boundingBox();
+        assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'picker fits the viewport');
+      }
       pending();
       if (process.env.CCP_SETUP_SHOTS) {
         assert.equal(await page.locator('#setup-owner-key, #setup-instance-key').count(), 0);
@@ -112,7 +118,17 @@ test('first workspace previews a template without claiming or publishing', {time
   await checkLayout('initial');
   await page.locator('#setup-workspace').fill('Atlas');
   await page.locator('#setup-operator').fill('Sam');
-  await page.locator('#setup-template').press('Enter');
+  const trigger = page.locator('#setup-template');
+  await trigger.press('Enter');
+  const menu = page.getByRole('menu', {name: 'Workspace template'});
+  await menu.waitFor();
+  assert.equal(await menu.getByRole('menuitemradio', {checked: true}).getAttribute('id'), 'template-empty');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'template-code-review');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({state: 'hidden'});
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'setup-template');
+  await trigger.press('Enter');
   for (const id of ['empty', 'code-review', 'research-handoff', 'hill-climbing']) {
     await page.locator('#template-' + id).waitFor();
   }
@@ -142,6 +158,7 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.getByText('research: investigation', {exact: true}).waitFor();
   await page.locator('#use-template').click();
   await page.locator('#setup-template').click();
+  assert.equal(await menu.getByRole('menuitemradio', {checked: true}).getAttribute('id'), 'template-research-handoff');
   await page.locator('#template-empty').click();
   await page.locator('#setup-template').getByText('Blank workspace').waitFor();
   await page.locator('#setup-template').click();
