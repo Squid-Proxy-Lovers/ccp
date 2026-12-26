@@ -13,11 +13,11 @@
 </p>
 
 <p align="center">
-  <a href="#get-started">Agent&nbsp;setup</a>&nbsp;&nbsp;&nbsp;
-  <a href="#install">Install</a>&nbsp;&nbsp;&nbsp;
-  <a href="#quick-start">Quick&nbsp;start</a>&nbsp;&nbsp;&nbsp;
-  <a href="#workspace-templates">Templates</a>&nbsp;&nbsp;&nbsp;
-  <a href="docs/README.md">Docs</a>&nbsp;&nbsp;&nbsp;
+  <a href="#get-started">Agent&nbsp;setup</a>&nbsp;&nbsp;&middot;&nbsp;
+  <a href="#install">Install</a>&nbsp;&nbsp;&middot;&nbsp;
+  <a href="#quick-start">Quick&nbsp;start</a>&nbsp;&nbsp;&middot;&nbsp;
+  <a href="#workspace-templates">Templates</a>&nbsp;&nbsp;&middot;&nbsp;
+  <a href="docs/README.md">Docs</a>&nbsp;&nbsp;&middot;&nbsp;
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
