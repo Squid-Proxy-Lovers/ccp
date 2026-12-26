@@ -11,15 +11,13 @@ before first boot. A link pointing to localhost only works on the server machine
 
 Keep other users off the host and block outside access until you finish.
 On newer builds the first person to finish setup gets both admin roles.
-From a permanent folder, follow **Start your own server** under
-[Install](../README.md#install). If installed but stopped, run
+Run the [installer](../README.md#install) and choose **Server**. It installs
+the server and client, then starts CCP. Keep the terminal open.
 
-```bash
-"$HOME/.local/bin/ccp-server" up --data-dir ./ccp-data
-```
-
-Keep the terminal open. Restart from the same folder with the same data
-directory to retain your keys and workspaces.
+Press **Ctrl+C** to stop. To start again, use the restart command printed in
+the terminal. It points to `~/.ccp-server/workspace` and includes any alternate
+ports. If you already have a server in another directory such as `./ccp-data`,
+keep using its original path and settings.
 
 ## Claim the workspace
 

@@ -13,17 +13,14 @@ reach an unclaimed instance can submit the first valid setup request and
 receive both admin keys. Use a trusted host and keep public proxies and
 port forwarding to other users disabled during setup.
 
-On macOS or Linux, run `bash install.sh --local --from-source` from this
-checkout to build, install and start CCP. A release installation with
-`bash install.sh --local` requires an installer with that option and a
-server that supports `up`. The installer checks for support before
-replacing the binaries. The Windows installer is client-only.
+On macOS or Linux, choose **Server** in the [installer](install.md#macos-and-linux)
+or pass `--server` to skip the prompt. This installs both binaries and starts
+the server in the foreground without configuring MCP. To build this checkout,
+run `bash install.sh --server --from-source`. The Windows installer is client-only.
 
-The first full installation in a terminal offers local web setup unless
-you request `--workspace-mcp`. Choosing local setup skips MCP configuration
-and starts the server in the foreground.
-Updates and unattended installs do not start the server unless you pass
-`--local`. The local data directory is `~/.ccp-server/workspace`.
+The installer uses `~/.ccp-server/workspace` for local setup. On an existing
+installation, pressing Enter only updates the binaries. Unattended installs
+start the server only with `--server` or its alias `--local`.
 Stop with **Ctrl+C** and use the printed restart command to reopen it.
 Uninstalling keeps this data.
 

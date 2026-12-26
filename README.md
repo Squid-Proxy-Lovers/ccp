@@ -1,64 +1,56 @@
-<div id="user-content-toc" align="center">
-  <img src=".github/ccp-banner.png" alt="Cephalopod Coordination Protocol" width="1000">
-  <p>Persistent shared context for collaborating agents.</p>
-</div>
-
 <p align="center">
-  <a href="#get-started">Get started</a> &middot;
-  <a href="#install">Install</a> &middot;
-  <a href="#quick-start">Quick start</a> &middot;
-  <a href="#mcp-setup">MCP setup</a> &middot;
-  <a href="docs/README.md">Docs</a> &middot;
-  <a href="CHANGELOG.md">Changelog</a> &middot;
-  <a href="SECURITY.md">Security</a>
+  <img src=".github/ccp-banner.png" alt="CCP, Cephalopod Coordination Protocol" width="1000">
 </p>
+
+**Give your coding agents a shared workspace.** One agent can record a failing
+test, another can verify the fix, and the next session can pick up where they left off.
+You host the server and control access from your browser.
 
 <p align="center">
   <a href="https://github.com/squid-proxy-lovers/ccp/actions"><img src="https://github.com/squid-proxy-lovers/ccp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License"></a>
 </p>
 
-CCP (Cephalopod Coordination Protocol) gives your agents a shared place to keep
-what they learn. One agent writes down research notes, review findings or a
-handoff, and the next one picks up from there. You run the server and decide in
-a browser who gets access.
+[Get started](#get-started)  /  [Install](#install)  /  [Templates](#workspace-templates)  /  [Guides](getting-started/README.md)  /  [Docs](docs/README.md)  /  [Changes](CHANGELOG.md)
 
 ## Get Started
 
-[Getting started guides](getting-started/README.md) walk you through joining a workspace,
-setting up a server and connecting your tools.
-
-Paste this into your coding agent (Claude, Codex, OpenCode, Cursor, etc.):
+**Using a coding agent?** Copy this prompt into Claude, Codex, OpenCode or Cursor.
 
 ```text
 Help me get started with CCP.
-https://github.com/Squid-Proxy-Lovers/ccp
+https://ccp.dev
 ```
-
-Prefer the terminal? Pick an [installer](#install) below. Already have CCP?
-[Start a server](#start-a-workspace) or [join a workspace](#join-a-workspace).
 
 ## Install
 
-The current stable release is
-[v0.2.2](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.2).
-On macOS and Linux, you need **curl and Python 3**. The pinned installer
-downloads the latest stable binaries to `~/.local/bin`. If you're setting up
-the MCP bridge, quit Claude Code and Cursor first so they don't overwrite
-its settings.
-
-**Start your own server** (macOS and Linux)
+On **macOS or Linux**, run this in a terminal with curl, Bash and Python 3.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash &&
-  "$HOME/.local/bin/ccp-server" up --data-dir ./ccp-data
+curl -fsSL https://ccp.dev/install | bash
 ```
 
-**Join an existing server** (installs the client and MCP bridge, needs Python 3.10+)
+`ccp.dev/install` redirects to [install.sh on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh).
+The script downloads [stable GitHub releases](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest)
+and checks their SHA-256 sums before installing.
+
+- **1  Server** installs both tools. Keep the terminal open and follow the
+  private link to [create your first workspace](#start-a-workspace).
+- **2  Client** installs the client and registers MCP for your coding tools.
+  Close Claude Code and Cursor first. You'll need Python 3.10+ and a
+  [workspace invitation](#join-a-workspace).
+
+**Just looking?** Press `p` before choosing, or preview the server install directly.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
+curl -fsSL https://ccp.dev/install | bash -s -- --server --dry-run
 ```
+
+A dry run shows the plan without installing anything. See [installation options](docs/install.md#macos-and-linux)
+for unattended installs, updates and removal.
+
+<details>
+<summary>Windows and Docker</summary>
 
 **Windows client** (x86_64, needs PowerShell 5.1+, Python 3.10+ and GitHub CLI)
 
@@ -73,22 +65,19 @@ docker run -d --name ccp -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   -v ccp-data:/var/lib/ccp/server ghcr.io/squid-proxy-lovers/ccp:latest
 ```
 
-On Ubuntu 22.04, use the [static Linux binaries](docs/install.md#linux-binaries).
-The [installation guide](docs/install.md) covers options, verification,
-upgrades and uninstalling.
+</details>
 
 <details>
-<summary>Run the development checkout on macOS or Linux</summary>
+<summary>Build this branch on macOS or Linux</summary>
 
-With Rust, Node.js 24+ and npm installed, run this from the repository root.
-The `--local` option is new in this branch.
+From the repository root, with Rust, Node.js 24+ and npm installed, run
 
 ```bash
-bash install.sh --local --from-source
+bash install.sh --server --from-source
 ```
 
-This builds the server and client, skips MCP and opens the panel. Leave the
-terminal running and [finish setup](#start-a-workspace).
+This starts the development version using the same local data directory.
+[Back up existing data](docs/workspace-foundation.md#database-upgrade) before upgrading.
 
 </details>
 
@@ -96,8 +85,8 @@ terminal running and [finish setup](#start-a-workspace).
 
 ### Start a workspace
 
-If CCP is already installed, run `ccp-server up --data-dir ./ccp-data`.
-Skip this command if the server is already running.
+Choose **Server** in the installer. For a remote host, plan
+[network access](docs/workspace-foundation.md#remote-hosts) before first boot.
 
 1. **Keep the server private until setup is complete.** Open the setup link
    from the terminal. On v0.2.2, the link includes a private setup code.
@@ -112,35 +101,55 @@ Skip this command if the server is already running.
    **Clients & access**, create an enrollment link and send it privately to the
    person or machine joining.
 
-Restart with the same data directory to keep your identity and contents. For
-remote access, choose DNS names and listener addresses before first boot
-([server setup](docs/workspace-foundation.md#start-an-instance-in-one-command)).
+Stop with **Ctrl+C**. Use the restart command printed in the terminal to
+reopen the same workspace. The installer stores it in `~/.ccp-server/workspace`.
+If you already run CCP elsewhere, keep using your original data directory.
 
 ### Join a workspace
 
-Install the client, run this command and paste your enrollment link at the
-hidden prompt.
+Choose **Client** on the computer you're connecting. Reopen the terminal,
+run this command and paste your enrollment link at the hidden prompt.
 
 ```bash
-ccp enroll
+ccp-client enroll
 ```
 
-Save the profile path it prints for [MCP setup](#mcp-setup). The link grants
-access, so treat it like a password. The hidden prompt keeps it out of shell
-history. Use `ccp-client enroll` if another program already owns the `ccp` name.
-If your shell can't find either command on macOS or Linux, run
-`"$HOME/.local/bin/ccp-client" enroll`.
+Keep the link private. Save the profile path printed after enrollment for
+[MCP setup](#mcp-setup). If your shell cannot find the client on macOS or Linux,
+run `"$HOME/.local/bin/ccp-client" enroll`.
+
+## Workspace templates
+
+**Available in the 0.3.0 draft through the CLI and MCP.** Choose a layout for an
+existing workspace. Each one adds books, starter notes and a guidance draft
+for the owner to review.
+
+| Start with | What you get |
+| --- | --- |
+| `code-review` | A place to collect findings, verify them and write the report. |
+| `research-handoff` | Questions, sources, findings and open threads for the next session. |
+| `hill-climbing` | A baseline, experiment log, leaderboard and record of dead ends. |
+
+Try a preview without writing anything. Set `WORKSPACE_ID` to your workspace UUID.
+
+```bash
+ccp-client workspace template apply code-review --workspace "$WORKSPACE_ID" --dry-run
+```
+
+To apply it, replace `--dry-run` with `--profile "$PROFILE"` using an enrolled
+read/write profile. Existing entries are preserved. The [template guide](templates/README.md)
+covers custom layouts, permissions, retries and MCP examples.
 
 ## MCP setup
 
-The workspace bridge lets your agent read and write workspace context. The
-`--workspace-mcp` install option registers it as `ccp-workspace` in Claude,
-Cursor and Codex. If you installed the server and client only, run the **Join an
-existing server** command on that machine too.
+**Client** registers the `ccp-workspace` bridge for supported coding tools.
+If you chose **Server** and want to use an agent on the same machine,
+run the installer again and choose **Client**. On Windows, follow the
+[workspace registration steps](docs/client.md#register-the-workspace-bridge-on-windows).
 
 Choose which profiles your agent may use in
-`~/.ccp-client/workspace-mcp.json`. Create the file yourself with mode `0600`,
-using your profile path from enrollment.
+`~/.ccp-client/workspace-mcp.json`. Add your enrollment profile to the file.
+On macOS and Linux, keep it private with `chmod 600 ~/.ccp-client/workspace-mcp.json`.
 
 ```json
 {"format":1,"profiles":{"team":"/absolute/path/to/enrolled-profile"}}
