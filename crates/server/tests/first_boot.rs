@@ -6,6 +6,8 @@
 mod tests {
     #[path = "first_boot/links.rs"]
     mod links;
+    #[path = "first_boot/templates.rs"]
+    mod templates;
     use serde_json::{Value, json};
     use server::workspace_http::{UpConfig, WorkspaceServer};
     use std::{path::PathBuf, sync::Arc};
@@ -348,6 +350,7 @@ mod tests {
         let f = Fixture::start(root(), Vec::new()).await;
         for (suffix, status) in [
             ("/api/v1/setup/status", 400),
+            ("/api/v1/setup/preview", 400),
             ("/api/v1/setup/claim", 400),
             ("/api/v1/setup/verify", 404),
             ("/api/v1/setup/unknown", 404),
@@ -421,6 +424,7 @@ mod tests {
         let f = Fixture::start(root(), Vec::new()).await;
         for (path, body) in [
             ("/api/v1/setup/status", json!({})),
+            ("/api/v1/setup/preview", json!({"name":"code-review"})),
             (
                 "/api/v1/setup/claim",
                 json!({"operator":"owner","workspace":"first"}),

@@ -25,6 +25,8 @@ COPY crates/protocol/src /app/crates/protocol/src
 COPY crates/transport/Cargo.toml /app/crates/transport/Cargo.toml
 COPY crates/transport/src /app/crates/transport/src
 COPY crates/update /app/crates/update
+COPY templates/manifest.rs /app/templates/manifest.rs
+COPY templates/builtins /app/templates/builtins
 COPY crates/server/Cargo.toml /app/crates/server/Cargo.toml
 COPY crates/server/src /app/crates/server/src
 COPY crates/server/build.rs /app/crates/server/build.rs

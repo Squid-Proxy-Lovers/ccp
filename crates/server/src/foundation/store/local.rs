@@ -4,12 +4,14 @@
 
 use rusqlite::OptionalExtension;
 
-use super::keys::insert_key;
 use super::*;
+use super::{content::NodeWrite, entries::EntryWrite, keys::insert_key};
 use crate::foundation::admin::has_key_role;
 use crate::foundation::{
-    AdminKeyScope, BootstrappedInstance, IssuedAdminKey, LocalKeyReset, LocalKeyTarget,
+    AdminKeyScope, BootstrappedInstance, EntryChange, EntryContent, EntryMutation, IssuedAdminKey,
+    LocalKeyReset, LocalKeyTarget,
 };
+use crate::setup_templates::Manifest;
 
 impl AccessStore<'_> {
     /// Create the initial administrator and workspace in one transaction.
@@ -19,6 +21,16 @@ impl AccessStore<'_> {
         &mut self,
         operator_name: &str,
         workspace_name: &str,
+        now: i64,
+    ) -> anyhow::Result<BootstrappedInstance> {
+        self.bootstrap_with_template(operator_name, workspace_name, None, now)
+    }
+
+    pub(crate) fn bootstrap_with_template(
+        &mut self,
+        operator_name: &str,
+        workspace_name: &str,
+        template: Option<Manifest>,
         now: i64,
     ) -> anyhow::Result<BootstrappedInstance> {
         let operator_name = validate_name(operator_name)?;
@@ -48,6 +60,9 @@ impl AccessStore<'_> {
             )?;
             audit_operator_scope(tx, "issue_admin_key", None, instance_key.id, now)?;
             audit_operator_scope(tx, "issue_admin_key", Some(workspace), owner_key.id, now)?;
+            if let Some(plan) = template {
+                seed_workspace(tx, Actor::AdminKey(owner_key.id), workspace, plan, now)?;
+            }
             let instance = parse_id(tx.query_row(
                 "SELECT instance_id FROM ccp_instance WHERE singleton = 1",
                 [],
@@ -97,6 +112,45 @@ impl AccessStore<'_> {
             Ok(LocalKeyReset { key, scope, expires_at, revoked_keys: keys.len() })
         })
     }
+}
+
+// A built-in plan is already rendered and bounded. Guidance is an ordinary
+// entry in the first book, never a published instruction. All content belongs
+// to the same transaction as the owner and the one-time key receipt.
+fn seed_workspace(
+    tx: &Transaction<'_>,
+    owner: Actor,
+    workspace: Uuid,
+    plan: Manifest,
+    now: i64,
+) -> anyhow::Result<()> {
+    for shelf in plan.shelves {
+        let parent = NodeWrite::new(&shelf.name, &shelf.description, None)?
+            .create_shelf(tx, owner, workspace, now)?
+            .node;
+        for book in shelf.books {
+            let child = NodeWrite::new(&book.name, &book.description, None)?
+                .create_book(tx, owner, workspace, parent.id, now)?
+                .node;
+            for seed in book.seed_entries {
+                let request = EntryMutation {
+                    operation_id: Uuid::new_v4(),
+                    agent: None,
+                    change: EntryChange::Create {
+                        book_id: child.id,
+                        name: seed.name,
+                        content: EntryContent {
+                            text: seed.text,
+                            description: seed.description,
+                            labels: seed.labels,
+                        },
+                    },
+                };
+                EntryWrite::new(&request)?.apply(tx, owner, workspace, now)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn reset_target(tx: &Connection, target: LocalKeyTarget) -> anyhow::Result<(Uuid, AdminKeyScope)> {

@@ -11,8 +11,12 @@ export class SetupError extends Error {
   constructor(message, status = 0, uncertain = false) { super(message); this.status = status; this.uncertain = uncertain; }
 }
 export async function setupRequest(action, body = {}) {
-  if (!['status', 'claim'].includes(action)) throw new SetupError('Invalid setup action.');
-  const payload = action === 'claim' ? {operator: body.operator, workspace: body.workspace} : {};
+  if (!['status', 'preview', 'claim'].includes(action)) throw new SetupError('Invalid setup action.');
+  const template = action === 'preview' ? body : body.template;
+  // Never forward a rendered plan (or the operator's details) to a preview.
+  const selection = template && {name: template.name, variables: template.variables};
+  const payload = action === 'claim' ? {operator: body.operator, workspace: body.workspace, template: selection}
+    : action === 'preview' ? selection : {};
   let response;
   try {
     response = await fetch('/api/v1/setup/' + action, {
@@ -25,7 +29,9 @@ export async function setupRequest(action, body = {}) {
   catch { throw new SetupError('Couldn’t verify the server response. Try again.', response.status, action === 'claim'); }
   if (!response.ok || value?.api_version !== 1 || !value.data) {
     const messages = {
-      400: action === 'status' ? 'Couldn’t check setup status.' : 'Check your name and workspace name.',
+      400: action === 'status' ? 'Couldn’t check setup status.'
+        : action === 'preview' ? 'Check the template fields. Try shorter values.'
+        : 'Check your name and workspace name.',
       403: 'Setup must be opened on this server’s HTTPS address.',
       409: 'Setup is already complete. Use your saved admin key to sign in.',
       413: 'The setup request is too large.',
@@ -35,6 +41,15 @@ export async function setupRequest(action, body = {}) {
   }
   if (action === 'status' && (value.data.pending !== true || !isStrictUuid(value.data.instance_id))) {
     throw new SetupError('Couldn’t confirm setup status. Check again.');
+  }
+  if (action === 'preview') {
+    const data = value.data;
+    if (data.name !== selection?.name || !Array.isArray(data.shelves) || data.shelves.length !== 1 ||
+      !data.shelves.every(s => typeof s?.name === 'string' && Array.isArray(s.books) && s.books.length &&
+        s.books.every(b => typeof b?.name === 'string' && Array.isArray(b.seed_entries) &&
+          b.seed_entries.every(e => typeof e?.name === 'string' && typeof e.text === 'string')))) {
+      throw new SetupError('Couldn’t verify the template preview. Try again.');
+    }
   }
   return value.data;
 }

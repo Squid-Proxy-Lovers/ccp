@@ -80,7 +80,7 @@ pending. **Anyone who can reach a pending server can claim it.** Restrict
 access to the intended operator until setup completes, including when
 [upgrading an unclaimed instance or publishing Docker ports](workspace-foundation.md#start-an-instance-in-one-command).
 
-Both setup endpoints require a JSON POST over HTTPS with a matching `Origin`,
+All setup endpoints require a JSON POST over HTTPS with a matching `Origin`,
 `Content-Type: application/json` and `X-CCP-CSRF: setup`. Omit the
 `Authorization` header and query string. The bodies accept only the fields shown.
 
@@ -92,8 +92,18 @@ Both setup endpoints require a JSON POST over HTTPS with a matching `Origin`,
   the secrets. Sign in separately with the key for the scope you need.
 - `POST /api/v1/setup/status` with `{}` checks whether setup is still pending.
   HTTP 200 returns `data.pending` set to `true` and `data.instance_id`.
-  This check is optional and reserves nothing. Both endpoints return HTTP 409
-  once setup has completed, including after a restart.
+  This check is optional and reserves nothing.
+- `POST /api/v1/setup/preview` with
+  `{"name":"code-review","variables":{"scope":"current changes"}}` returns the
+  rendered [built-in template](../templates/README.md) in `data`. It makes no
+  changes. The optional `variables` object maps unique names to strings.
+  Unknown fields, custom manifests and missing required variables return HTTP 400.
+
+To create a workspace with the previewed layout, include the same selection as
+`template` in the claim. Omit it for an empty workspace. The server renders
+the built-in again and saves the owner, keys, workspace and content together.
+The guidance draft is an ordinary entry. No instructions are published.
+All three endpoints return HTTP 409 after setup completes, including after a restart.
 
 If a claim response is lost, check status before submitting again. If setup
 completed and you lack the keys, stop the server and
@@ -163,7 +173,7 @@ inner TLS peer.
 | Listener | Method and path | Authority and result |
 | --- | --- | --- |
 | HTTPS or client mTLS | `GET /api/v1/health` | Public instance UUID and API version; the client listener still requires its TLS certificate |
-| HTTPS | `POST /api/v1/setup/status` or `/api/v1/setup/claim` | [First-boot setup](#first-boot-setup) on an unclaimed instance |
+| HTTPS | `POST /api/v1/setup/status`, `/api/v1/setup/preview` or `/api/v1/setup/claim` | [First-boot setup](#first-boot-setup) on an unclaimed instance |
 | HTTPS or client mTLS | `GET /api/v1/software-info` | Public instance UUID, package version, native wire and workspace API contracts; no content/admin authority or database access; client listener still requires its TLS certificate |
 | HTTPS | `GET /api/v1/admin/workspaces` | Current scoped admin Bearer key; accessible workspace metadata only |
 | HTTPS | `POST /api/v1/admin/workspaces/create` or `/first-owner` | Current instance key; atomic workspace/first-owner key provisioning |

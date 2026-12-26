@@ -22,6 +22,8 @@ pub mod local_admin;
 pub mod message;
 pub mod native_conversion;
 pub mod setup_reservation;
+#[path = "../../../templates/manifest.rs"]
+mod setup_templates;
 pub mod state;
 pub mod workspace_http;
 

@@ -95,8 +95,8 @@ Choose **Server** in the installer. For a remote host, plan
 2. Check that the browser certificate's SHA-256 matches **Server leaf SHA-256**
    in the terminal
    ([browser trust](docs/workspace-foundation.md#browser-certificate-trust)).
-3. Name your workspace and save the owner and instance admin keys. They are
-   shown only once.
+3. Name your workspace. In the 0.3.0 draft you can also [choose a template](#workspace-templates).
+   Create the workspace and save both admin keys. They're shown only once.
 4. Sign in at `/admin` with the **workspace owner key**. Under
    **Clients & access**, create an enrollment link and send it privately to the
    person or machine joining.
@@ -120,9 +120,9 @@ run `"$HOME/.local/bin/ccp-client" enroll`.
 
 ## Workspace templates
 
-**Available in the 0.3.0 draft through the CLI and MCP.** Choose a layout for an
-existing workspace. Each one adds books, starter notes and a guidance draft
-for the owner to review.
+**Coming in 0.3.0.** In first-run setup, choose **Browse** under **Workspace template**.
+Pick a template and preview its books and notes. Nothing is saved until you
+choose **Create workspace**. Leave **Blank workspace** selected to start empty.
 
 | Start with | What you get |
 | --- | --- |
@@ -130,7 +130,8 @@ for the owner to review.
 | `research-handoff` | Questions, sources, findings and open threads for the next session. |
 | `hill-climbing` | A baseline, experiment log, leaderboard and record of dead ends. |
 
-Try a preview without writing anything. Set `WORKSPACE_ID` to your workspace UUID.
+Already have a workspace? Preview a template through the CLI or MCP.
+For a CLI dry run, set `WORKSPACE_ID` to your workspace UUID.
 
 ```bash
 ccp-client workspace template apply code-review --workspace "$WORKSPACE_ID" --dry-run

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Optional real-server smoke test. Run with Node 24 and Playwright Chromium:
 // node tests/panel_browser.mjs /path/to/compiled/server
+// Set CCP_SETUP_SHOTS to a directory for screenshots of unclaimed setup only.
 // The server and all records are disposable. Never pass an existing instance.
 import {strict as assert} from 'node:assert';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -13,7 +14,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {chromium} from 'playwright';
 
-async function fixture(t) {
+async function pendingSetup(t) {
   const root = await mkdtemp(join(tmpdir(), 'ccp-panel-'));
   const browser = await chromium.launch();
   const env = {...process.env, CCP_MAX_CONNECTIONS: '73', CCP_MANAGER: 'local'};
@@ -48,7 +49,11 @@ async function fixture(t) {
     await page.goto(new URL(path, address).href);
     return page;
   }
-  const page = await open(address);
+  return {page: await open(address), open, errors, dbPath: join(root, 'ccp.sqlite3')};
+}
+
+async function fixture(t) {
+  const {page, open, errors, dbPath} = await pendingSetup(t);
   await page.locator('#setup-workspace').fill('Atlas');
   await page.locator('#setup-operator').fill('Sam');
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
@@ -57,7 +62,7 @@ async function fixture(t) {
   await page.getByRole('checkbox').check();
   await button(page, 'Open workspace').click();
   await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
-  return {page, open, errors, account: data, dbPath: join(root, 'ccp.sqlite3')};
+  return {page, open, errors, account: data, dbPath};
 }
 
 const button = (area, name) => area.getByRole('button', {name, exact: true});
@@ -66,6 +71,122 @@ async function navigate(page, name) {
   await button(nav, name).click();
   await button(nav, name).and(page.locator('[aria-current="page"]')).waitFor();
 }
+
+test('first workspace previews a template without claiming or publishing', {timeout: 60000}, async t => {
+  const {page, dbPath, errors} = await pendingSetup(t);
+  const db = new DatabaseSync(dbPath, {readOnly: true});
+  t.after(() => db.close());
+  let claims = 0, previews = 0;
+  page.on('request', request => {
+    if (request.url().endsWith('/setup/claim')) claims++;
+    if (request.url().endsWith('/setup/preview')) previews++;
+  });
+  const pending = () => {
+    assert.equal(claims, 0);
+    assert.equal(db.prepare('SELECT claimed_at FROM ccp_setup_reservation').get().claimed_at, null);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ccp_workspaces').get().n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM ccp_admin_keys').get().n, 0);
+  };
+  // End at phone width so the controls are exercised there as well.
+  async function checkLayout(stage) {
+    for (const [width, height] of [[1360, 880], [320, 720], [390, 844]]) {
+      await page.setViewportSize({width, height});
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo(0, 0);
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `${stage} overflows at ${width}px`);
+      pending();
+      if (process.env.CCP_SETUP_SHOTS) {
+        assert.equal(await page.locator('#setup-owner-key, #setup-instance-key').count(), 0);
+        const path = join(process.env.CCP_SETUP_SHOTS, `setup-${stage}-${width}.png`);
+        await mkdir(process.env.CCP_SETUP_SHOTS, {recursive: true});
+        await page.screenshot({path, fullPage: true});
+      }
+    }
+  }
+
+  await page.locator('#setup-template').waitFor();
+  await checkLayout('initial');
+  await page.locator('#setup-workspace').fill('Atlas');
+  await page.locator('#setup-operator').fill('Sam');
+  await page.locator('#setup-template').press('Enter');
+  for (const id of ['empty', 'code-review', 'research-handoff', 'hill-climbing']) {
+    await page.locator('#template-' + id).waitFor();
+  }
+  await checkLayout('picker');
+
+  await page.locator('#template-hill-climbing').click();
+  const objective = page.locator('#template-objective');
+  const preview = page.locator('#preview-template');
+  assert.equal(await objective.inputValue(), '');
+  if (await preview.isEnabled()) await preview.click();
+  assert.ok(await preview.isDisabled() || await objective.evaluate(input =>
+    !input.validity.valid || input.getAttribute('aria-invalid') === 'true'));
+  assert.equal(previews, 0);
+  await objective.fill('Reduce build time');
+  await page.getByText('Experiment settings', {exact: true}).click();
+  await page.locator('#template-runs').fill('5');
+  await preview.click();
+  await page.locator('#use-template').waitFor();
+  await page.locator('main details summary').first().click();
+  await page.getByText(/Required runs: 5/).waitFor();
+  await button(page, 'Back').click();
+  assert.equal(await objective.inputValue(), 'Reduce build time');
+  await button(page, 'Back').click();
+
+  await page.locator('#template-research-handoff').click();
+  await preview.click();
+  await page.getByText('research: investigation', {exact: true}).waitFor();
+  await page.locator('#use-template').click();
+  await page.locator('#setup-template').click();
+  await page.locator('#template-empty').click();
+  await page.locator('#setup-template').getByText('Blank workspace').waitFor();
+  await page.locator('#setup-template').click();
+  assert.equal(previews, 2);
+  pending();
+
+  await page.setViewportSize({width: 1360, height: 880});
+  await page.locator('#template-code-review').click();
+  await page.locator('#template-scope').fill('Inbox sync');
+  const response = page.waitForResponse(r => r.url().endsWith('/setup/preview'));
+  await preview.click();
+  const dryRun = await response;
+  assert.equal(dryRun.status(), 200);
+  assert.equal(dryRun.request().method(), 'POST');
+  assert.deepEqual(dryRun.request().postDataJSON(), {name: 'code-review', variables: {scope: 'Inbox sync'}});
+  const {data} = await dryRun.json();
+  assert.equal(data.shelves.length, 1);
+  const [shelf] = data.shelves;
+  assert.equal(shelf.name, 'code-review: Inbox sync');
+  assert.ok(shelf.books.some(book => book.seed_entries.some(seed => seed.name === 'Guidance draft')));
+  await page.locator('#use-template').waitFor();
+  await page.getByText(/Inbox sync/).first().waitFor();
+  assert.equal(previews, 3);
+  await checkLayout('preview');
+  await page.locator('#use-template').click();
+  assert.equal(await page.locator('#setup-workspace').inputValue(), 'Atlas');
+  assert.equal(await page.locator('#setup-operator').inputValue(), 'Sam');
+  pending();
+
+  const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
+  await button(page, 'Create workspace').click();
+  assert.equal((await claimed).status(), 200);
+  await page.getByText(/Workspace created/i).first().waitFor();
+  assert.equal(claims, 1);
+  assert.ok(await button(page, 'Open workspace').isDisabled());
+  assert.equal(db.prepare('SELECT name FROM ccp_content_shelves').get().name, shelf.name);
+  const actual = db.prepare('SELECT b.name AS book, e.name AS entry FROM ccp_content_entries e JOIN ccp_content_books b ON b.id=e.book_id').all();
+  assert.deepEqual(actual.map(row => [row.book, row.entry]).sort(),
+    shelf.books.flatMap(book => book.seed_entries.map(seed => [book.name, seed.name])).sort());
+  assert.equal(db.prepare('SELECT count(*) AS n FROM ccp_guidance_versions').get().n, 0);
+  await page.getByRole('checkbox').check();
+  await button(page, 'Open workspace').click();
+  await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
+  assert.deepEqual(errors, []);
+});
 
 test('workspace, instance and migrated owner flows in the embedded panel', {timeout: 100000}, async t => {
   const {page, open, account, dbPath, errors} = await fixture(t);
