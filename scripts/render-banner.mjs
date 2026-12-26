@@ -51,22 +51,22 @@ async function render({outline, eye, name, font, rare}) {
       const u = (x - W / 2) / (1 + y / 490) + W / 2;
       const crest = .5 + .24 * sin(u / 7) + .16 * cos(u / 3) + .1 * sin(u / 1.7);
       const windows = bell((u - 148) / 73) + bell((u - 466) / 74);
-      const rays = windows * (.2 + 1.15 * crest * crest) * exp(-y / 60);
+      const rays = windows * (.12 + crest * crest) * exp(-y / 44);
       const haze = bell((y - 118) / 45) * (1 - bell((x - 300) / 134));
-      const depth = .55 * exp(-y / 67) + .29 * haze + rays;
+      const depth = .45 * exp(-y / 51) + .26 * haze + rays;
       const grain = (random() - .5) * 1.6;
       const i = 4 * (y * W + x);
-      water.data[i] = 5 + depth * 5 + grain;
-      water.data[i + 1] = 14 + depth * 56 + grain;
-      water.data[i + 2] = 29 + depth * 65 + grain;
+      water.data[i] = 9 + depth * 18 + grain;
+      water.data[i + 1] = 15 + depth * 38 + grain;
+      water.data[i + 2] = 20 + depth * 38 + grain;
       water.data[i + 3] = 255;
     }
   }
   pen.putImageData(water, 0, 0);
   for (let i = 0; i < 340; i++) {
     const x = int(W), y = random() ** 2 * 14 + 1.5 * sin(x / 15);
-    pen.globalAlpha = (.1 + .55 * random()) * (1 - y / 18);
-    block(x, y, ['#05243b', '#177287', '#388fa3', '#70ddd9'][int(4)], 2 + int(17), 1 + int(2));
+    pen.globalAlpha = (.08 + .42 * random()) * (1 - y / 18);
+    block(x, y, ['#102125', '#305759', '#437271', '#78ae9f'][int(4)], 2 + int(17), 1 + int(2));
   }
   pen.globalAlpha = 1;
 
@@ -74,8 +74,8 @@ async function render({outline, eye, name, font, rare}) {
   for (const x of [63, 116, 141, 155, 183, 212, 367, 412, 440, 465, 512, 552]) {
     for (let i = 0; i < 13; i++) {
       const dx = int(30) - 15;
-      pen.globalAlpha = (.22 + random() * .6) * (1 - abs(dx) / 18);
-      block(x + dx, 3 + cos(x / 17) * 2 + sin(dx / 5) + int(3), '#69cad7', 2 + int(6));
+      pen.globalAlpha = (.14 + random() * .46) * (1 - abs(dx) / 18);
+      block(x + dx, 3 + cos(x / 17) * 2 + sin(dx / 5) + int(3), '#8bbab2', 2 + int(6));
     }
   }
   pen.globalAlpha = 1;
@@ -99,9 +99,9 @@ async function render({outline, eye, name, font, rare}) {
     return heights;
   }
   ridge([[0,73],[44,86],[76,121],[125,130],[178,158],[235,168],[300,192],
-    [339,177],[385,175],[424,153],[481,138],[539,102],[600,66]], '#091931','#0a2037','#0b2740',8);
+    [339,177],[385,175],[424,153],[481,138],[539,102],[600,66]], '#0e1a1f','#112126','#15272c',8);
   ridge([[0,83],[32,103],[57,106],[69,128],[111,143],[174,172],[227,178],[276,203],
-    [336,204],[378,188],[414,184],[464,157],[521,138],[558,90],[600,81]], '#051326','#0b2339','#10364a',5);
+    [336,204],[378,188],[414,184],[464,157],[521,138],[558,90],[600,81]], '#0a1219','#122327','#1a3437',5);
 
   function kelp(x, y, height, color, light) {
     const phase = random() * 6;
@@ -118,13 +118,13 @@ async function render({outline, eye, name, font, rare}) {
     }
   }
   for (const [x, y, h] of [[9,116,81],[30,116,52],[45,125,27],[561,111,49],[582,112,77],[594,97,57]]) {
-    kelp(x, y, h, '#0a3544', '#13606a');
-    kelp(x - 6, y, h * .76, '#0b243a', '#104155');
+    kelp(x, y, h, '#123233', '#25574e');
+    kelp(x - 6, y, h * .76, '#102527', '#183b39');
   }
 
   ridge([[0,103],[36,109],[42,129],[84,133],[92,161],[126,162],[148,174],
     [155,190],[207,201],[401,203],[450,182],[486,177],[500,151],[545,143],
-    [553,123],[578,117],[600,101]], '#050e20','#0e2b41','#17506a',4);
+    [553,123],[578,117],[600,101]], '#080e14','#12282c','#244744',4);
 
   function coral(x, y, length, angle, depth, colors) {
     const width = depth > 1 ? 2 : 1;
@@ -139,18 +139,18 @@ async function render({outline, eye, name, font, rare}) {
       coral(x, y, length * .77, angle + .42 + random() * .58, depth - 1, colors);
     } else block(x, y, colors[0], 2);
   }
-  const violet = ['#aa8eca','#746099','#503f77','#322f5e'];
-  const lagoon = ['#5bd4c5','#20878c','#165367','#10334e'];
+  const violet = ['#a590b8','#6d607f','#4b425d','#302f43'];
+  const lagoon = ['#61c6b0','#287d75','#174e4d','#132f35'];
   for (const [x, y, h, tint] of [[24,112,12,violet],[64,137,7,lagoon],[85,137,5,violet],
     [148,176,5,lagoon],[502,154,6,lagoon],[561,125,10,violet],[591,112,8,lagoon]]) {
     coral(x, y, h, -.2, 3, tint);
     coral(x + 1, y, h * .7, .45, 3, tint);
   }
   ridge([[0,128],[32,137],[45,161],[78,167],[113,188],[161,202],[427,205],
-    [466,193],[506,178],[556,160],[590,140],[600,132]], '#040b1a','#0b1e35','#11334a',6);
+    [466,193],[506,178],[556,160],[590,140],[600,132]], '#060b10','#0f1b22','#1a3235',6);
   for (const x of [5,12,18,34,49,72,78,546,553,570,578,596]) {
     const y = 144 + Math.min(x, W - x) * .47;
-    kelp(x, y, 13 + int(31), '#10435a', '#1a6371');
+    kelp(x, y, 13 + int(31), '#1c413e', '#245c52');
   }
   for (const x of [20,61,89,478,540,584]) {
     const y = 165 + Math.min(x, W - x) * .26;
@@ -161,16 +161,16 @@ async function render({outline, eye, name, font, rare}) {
   // One last outcrop anchors the sea fans. Colonies of luminous tube sponges
   // grow on its lip, so changing the profile also moves their roots.
   const bed = ridge([[0,157],[26,162],[55,177],[86,184],[119,186],[137,204],
-    [432,204],[482,186],[543,173],[562,161],[600,152]], '#030b17','#091c2b','#0f3241',5);
+    [432,204],[482,186],[543,173],[562,161],[600,152]], '#060a0d','#0d191d','#192f2f',5);
   for (const x of [6,39,72,104,493,520,566,590]) {
     for (let i = 0; i < 6; i++) {
       const px = x + int(13) - 6;
       const length = int(9) + 3;
       for (let j = 0; j < length; j++) {
         const dx = round((i - 2.5) * .15 * j);
-        block(px + dx, bed[px] - j, j > length * .55 ? '#106179' : '#0b3e54', 2);
+        block(px + dx, bed[px] - j, j > length * .55 ? '#29635f' : '#173636', 2);
       }
-      block(px + round((i - 2.5) * .15 * length), bed[px] - length, '#57d5dc', 2, 2);
+      block(px + round((i - 2.5) * .15 * length), bed[px] - length, '#74cdbc', 2, 2);
     }
   }
 
@@ -179,20 +179,20 @@ async function render({outline, eye, name, font, rare}) {
     const x = int(W), y = int(H);
     if (abs(x - 300) < 127 && y > 42 && y < 155) continue;
     pen.globalAlpha = .18 + random() * .53;
-    block(x, y, y > 155 ? '#35c5c7' : '#58b2c7', random() < .12 ? 2 : 1);
+    block(x, y, y > 155 ? '#58b5a0' : '#78a59f', random() < .12 ? 2 : 1);
   }
   pen.globalAlpha = 1;
   for (const [x,y,size] of [[79,48,2],[133,73,1],[189,89,1],[223,33,2],[357,22,1],
     [476,51,2],[527,92,1],[428,133,1],[217,155,1],[102,126,1],[454,154,2]]) {
-    const ink = x === 476 ? '#ffe8a3' : '#87cedb';
+    const ink = x === 476 ? '#ffe8a3' : '#a5cec6';
     block(x - size, y, ink, size * 2 + 1);
     block(x, y - size, ink, 1, size * 2 + 1);
   }
   for (const [x, y] of [[66,82],[121,49],[135,127],[443,103],[464,94],[533,63],[529,149]]) {
-    block(x, y - 1, '#74b4c4', 2);
-    block(x - 1, y, '#589ab2', 1, 2);
-    block(x + 2, y, '#376483', 1, 2);
-    block(x, y + 2, '#376483', 2);
+    block(x, y - 1, '#87b4ad', 2);
+    block(x - 1, y, '#608f89', 1, 2);
+    block(x + 2, y, '#3b615f', 1, 2);
+    block(x, y + 2, '#3b615f', 2);
   }
 
   // Align every sprite to the output pixels, including half-size companions.
@@ -305,7 +305,7 @@ async function render({outline, eye, name, font, rare}) {
   ctx.restore();
   ctx.font = '510 14px "Instrument Sans"';
   ctx.letterSpacing = '-.35px';
-  ctx.fillStyle = '#cfe4ed';
+  ctx.fillStyle = '#dae4e5';
   ctx.textAlign = 'center';
   ctx.fillText(name, W / 2, 141);
   return canvas.toDataURL('image/png').split(',')[1];
