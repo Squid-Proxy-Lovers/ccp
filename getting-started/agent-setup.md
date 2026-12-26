@@ -77,15 +77,10 @@ actual temporary path to run after closing the tool.
 bash "$ccp_tmp/install.sh" --client --workspace-mcp
 ```
 
-On **Windows x64**, only the client is supported. Use PowerShell 5.1+,
-Python 3.10+ and a recent GitHub CLI. Review the pinned script and explain
-the client, user PATH and MCP changes first. The Windows installer has no
-dry run. Use the workspace option when installing.
-
-```powershell
-$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/9ac970959e5544b90f54b7bbcdf41bf910e6844c/install.ps1
-& ([scriptblock]::Create($installer)) -WorkspaceMcp
-```
+On **Windows x64**, use the [Windows client guide](../docs/client.md#register-the-workspace-bridge-on-windows)
+with `-WorkspaceMcp`. Check for PowerShell 5.1+, Python 3.10+ and a recent
+GitHub CLI. Review the signed release's installer and explain client, user
+PATH and MCP changes first. Windows has no installer dry run.
 
 Reuse a working profile. Otherwise have the user run `ccp-client enroll`
 in their own terminal and paste the invitation at the hidden prompt.

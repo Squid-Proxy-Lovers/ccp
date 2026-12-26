@@ -4,6 +4,9 @@ Use the section that fits the user's request. If CCP is already connected,
 start with **Choose a workspace**. Keep keys, setup URLs, invitations and
 private profile contents out of chat and logs.
 
+When reading this file through `https://ccp.dev/setup`, resolve guide links
+relative to the final URL after redirects.
+
 ## Set up or reconnect
 
 | What the user needs | Guide | Check |
@@ -55,26 +58,26 @@ create the layout with shelves, books and entries.
 Finish with what changed, how you verified it and any remaining step.
 [All CCP guides][index]
 
-[setup]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/getting-started/agent-setup.md
-[host]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/getting-started/server.md
-[join]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/getting-started/join.md
-[connect]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/getting-started/use.md
-[inspect]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-client.md#inspect-and-discover
-[bridge]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#configure-the-local-bridge
-[remote]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-foundation.md#remote-hosts
-[select]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#keep-an-explicit-selection-handle
-[guidance]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#refresh-guidance-explicitly
-[swarm]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/use-cases.md#coordinate-a-swarm
-[status]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#read-and-update-status-messages
-[hill]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/use-cases.md#hill-climb-on-a-benchmark
-[read]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#read-content-in-one-workspace
-[organize]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#create-shelves-and-books
-[review]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/use-cases.md#parallel-code-review
-[handoff]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/use-cases.md#persistent-research-and-handoffs
-[edit]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-mcp.md#edit-entries-and-recover-outcomes
-[invite]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-browser-session.md#inspect-and-manage-invitations
-[admins]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-owner-administration.md
-[publish]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/workspace-browser-session.md#read-and-edit-guidance
-[templates]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/templates/README.md
-[skills]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/skills/INSTALL.md
-[index]: https://github.com/Squid-Proxy-Lovers/ccp/blob/bf0b0c7189b7a296e98f0d127298d16c43a78e6b/docs/README.md
+[setup]: agent-setup.md
+[host]: server.md
+[join]: join.md
+[connect]: use.md
+[inspect]: ../docs/workspace-client.md#inspect-and-discover
+[bridge]: ../docs/workspace-mcp.md#configure-the-local-bridge
+[remote]: ../docs/workspace-foundation.md#remote-hosts
+[select]: ../docs/workspace-mcp.md#keep-an-explicit-selection-handle
+[guidance]: ../docs/workspace-mcp.md#refresh-guidance-explicitly
+[swarm]: ../docs/use-cases.md#coordinate-a-swarm
+[status]: ../docs/workspace-mcp.md#read-and-update-status-messages
+[hill]: ../docs/use-cases.md#hill-climb-on-a-benchmark
+[read]: ../docs/workspace-mcp.md#read-content-in-one-workspace
+[organize]: ../docs/workspace-mcp.md#create-shelves-and-books
+[review]: ../docs/use-cases.md#parallel-code-review
+[handoff]: ../docs/use-cases.md#persistent-research-and-handoffs
+[edit]: ../docs/workspace-mcp.md#edit-entries-and-recover-outcomes
+[invite]: ../docs/workspace-browser-session.md#inspect-and-manage-invitations
+[admins]: ../docs/workspace-owner-administration.md
+[publish]: ../docs/workspace-browser-session.md#read-and-edit-guidance
+[templates]: ../templates/README.md
+[skills]: ../skills/INSTALL.md
+[index]: ../docs/README.md

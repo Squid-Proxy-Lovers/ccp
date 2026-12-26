@@ -59,11 +59,12 @@ curl -fsSL https://ccp.dev/install | bash -s -- --client --workspace-mcp
 curl -fsSL https://ccp.dev/install | bash -s -- --client
 ```
 
-The short URL may move to a newer installer. To pin this revision, download
-the script into an empty directory and inspect it before running it.
+To review the [installer source](../install.sh) before running it, download
+the script in an empty directory. Use that same file for the preview and
+installation.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/8bf6b23f7e0c502a898d22218d7728d0f29f21e7/install.sh -o install.sh
+curl -fsSL --proto '=https' --proto-redir '=https' https://ccp.dev/install -o install.sh
 ```
 
 The installer downloads the latest stable binaries into `~/.local/bin` and

@@ -51,7 +51,7 @@ Choose **Server** to host a workspace or **Client** to join one.
 Press `p` first to preview the changes. Client setup needs Python 3.10+
 and registers MCP for your coding tools. Close Claude Code and Cursor first.
 
-The [installer on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/8bf6b23f7e0c502a898d22218d7728d0f29f21e7/install.sh)
+The [installer on GitHub](install.sh)
 checks SHA-256 sums for the [latest stable release](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest).
 See [installer options](docs/install.md) for dry runs, upgrades and removal.
 
@@ -61,7 +61,7 @@ See [installer options](docs/install.md) for dry runs, upgrades and removal.
 **Windows client** (x86_64, needs PowerShell 5.1+, Python 3.10+ and GitHub CLI)
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/9ac970959e5544b90f54b7bbcdf41bf910e6844c/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
 ```
 
 **Docker server** (the setup link appears in `docker logs ccp`)

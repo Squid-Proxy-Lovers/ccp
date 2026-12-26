@@ -9,7 +9,7 @@ import sys
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 from ccp_mcp_server.release_contract import source_version
 from ccp_mcp_server.server import mcp
@@ -188,19 +188,26 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("--client --workspace-mcp --dry-run", setup)
 
     def test_agent_playbook_links_work_outside_a_checkout(self):
-        playbook = self.pages[ROOT / "getting-started/PLAYBOOK.md"]
+        path = ROOT / "getting-started/PLAYBOOK.md"
         targets = set()
-        for address in destinations(playbook):
+        for address in destinations(self.pages[path]):
             with self.subTest(address=address):
                 url = urlsplit(address)
-                self.assertEqual((url.scheme, url.netloc), ("https", "github.com"))
-                self.assertRegex(url.path, r"^/Squid-Proxy-Lovers/ccp/blob/[0-9a-f]{40}/.+[.]md$")
-                path = url.path.split("/", 5)[5]
-                page = ROOT / path
+                self.assertFalse(url.scheme or url.netloc or url.query or url.path.startswith("/"))
+                page = (path.parent / unquote(url.path)).resolve()
                 self.assertIn(page, self.pages)
-                targets.add(path)
+                target = page.relative_to(ROOT).as_posix()
+                targets.add(target)
                 if url.fragment:
                     self.assertIn(url.fragment, anchors(self.pages[page]))
+
+                # The short URL redirects to raw Markdown. Every guide must stay
+                # in the same checkout, even when the branch name contains slashes.
+                for branch in ("main", "feature/example"):
+                    base = f"https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/refs/heads/{branch}/"
+                    resolved = urljoin(base + path.relative_to(ROOT).as_posix(), address)
+                    expected = base + target + (f"#{url.fragment}" if url.fragment else "")
+                    self.assertEqual(resolved, expected)
         self.assertTrue(
             {"getting-started/agent-setup.md", "docs/workspace-mcp.md", "docs/use-cases.md"}
             <= targets
