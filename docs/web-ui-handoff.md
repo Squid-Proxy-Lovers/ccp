@@ -27,9 +27,12 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   submission on a pending server creates both roles. Keep new instances
   private until setup finishes. The status check detects completed setup
   and lets users recover from interrupted creation without repeating a write.
-  Both keys stay masked until revealed. Opening either destination requires
-  acknowledgement. In a template preview, keep the guidance explanation
-  behind the info button beside the draft in its book.
+  A confirmed first claim opens the workspace-created dialog once. Close,
+  Escape and **View keys** return focus to the key receipt. The dialog
+  contains no secrets and never reappears on a status check. Both keys stay
+  masked until revealed. Opening either destination requires acknowledgement.
+  In a template preview, keep the guidance explanation behind the info button
+  beside the draft in its book.
 - [GuideLink.svelte](../crates/server/web/src/components/GuideLink.svelte)
   links directly to the setup and enrollment guides on GitHub until the
   documentation site is available. The panel serves no guide pages. Help

@@ -52,6 +52,21 @@ async function pendingSetup(t) {
   return {page: await open(address), open, errors, dbPath: join(root, 'ccp.sqlite3')};
 }
 
+async function dismissWelcome(page, escape = false) {
+  const welcome = page.getByRole('dialog', {name: 'Workspace created', exact: true});
+  await welcome.waitFor();
+  assert.equal(await welcome.count(), 1);
+  assert.ok(await welcome.getByText(/sign in again with your workspace owner key/i).isVisible());
+  assert.ok(await welcome.evaluate(el => !el.textContent.includes('ccp_admin_') && !el.querySelector('input')));
+  assert.ok(await page.getByRole('button', {name: 'View keys'}).evaluate(el => el === document.activeElement));
+  if (escape) await page.keyboard.press('Escape');
+  else await button(welcome, 'View keys').click();
+  await welcome.waitFor({state: 'hidden'});
+  await page.waitForFunction(() => document.activeElement?.id === 'setup-title');
+  assert.ok(await page.getByRole('heading', {name: 'Save both keys'}).isVisible());
+  assert.equal(await page.getByRole('checkbox').isChecked(), false);
+}
+
 async function fixture(t) {
   const {page, open, errors, dbPath} = await pendingSetup(t);
   await page.locator('#setup-workspace').fill('Atlas');
@@ -59,7 +74,13 @@ async function fixture(t) {
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
   await button(page, 'Create workspace').click();
   const {data} = await (await claimed).json();
+  await dismissWelcome(page);
+  const revisit = await open('/admin/setup');
+  await revisit.getByRole('heading', {name: 'CCP is already set up'}).waitFor();
+  assert.equal(await revisit.getByRole('dialog').count(), 0);
+  await revisit.close();
   await page.getByRole('checkbox').check();
+  assert.equal(await page.getByRole('dialog', {name: 'Workspace created'}).count(), 0);
   await button(page, 'Open workspace').click();
   await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
   return {page, open, errors, account: data, dbPath};
@@ -110,6 +131,25 @@ test('help opens GitHub privately without interrupting setup or joining', {timeo
     assert.equal(await field.inputValue(), 'Keep this draft');
     assert.deepEqual(await field.boundingBox(), box);
   }
+  assert.deepEqual(errors, []);
+});
+
+test('an unconfirmed workspace never announces success or retries a claim', {timeout: 30000}, async t => {
+  const {page, errors} = await pendingSetup(t);
+  let attempts = 0;
+  await page.route('**/api/v1/setup/claim', route => {
+    attempts++;
+    return route.fulfill({json: {api_version: 1, data: {}}});
+  });
+  await page.locator('#setup-workspace').fill('Unconfirmed');
+  await page.locator('#setup-operator').fill('Sam');
+  await button(page, 'Create workspace').click();
+  await page.getByRole('heading', {name: 'Check setup status'}).waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await button(page, 'Check status').click();
+  await page.locator('#setup-workspace').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(attempts, 1);
   assert.deepEqual(errors, []);
 });
 
@@ -276,8 +316,7 @@ test('first workspace previews a template without claiming or publishing', {time
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
   await button(page, 'Create workspace').click();
   assert.equal((await claimed).status(), 200);
-  await page.getByRole('heading', {name: 'Save both keys'}).waitFor();
-  assert.equal(await page.locator('[role=status].sr-only').filter({hasText: /Workspace created/i}).count(), 1);
+  await dismissWelcome(page, true);
   assert.equal(await page.getByText('Shown once. Keep both keys private.').count(), 0);
   const keyInfo = button(page, 'How to save your keys');
   const tip = page.getByText(/Save each key separately/);
@@ -308,6 +347,7 @@ test('first workspace previews a template without claiming or publishing', {time
     shelf.books.flatMap(book => book.seed_entries.map(seed => [book.name, seed.name])).sort());
   assert.equal(db.prepare('SELECT count(*) AS n FROM ccp_guidance_versions').get().n, 0);
   await page.getByRole('checkbox').check();
+  assert.equal(await page.getByRole('dialog', {name: 'Workspace created'}).count(), 0);
   await button(page, 'Open workspace').click();
   await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
   assert.deepEqual(errors, []);

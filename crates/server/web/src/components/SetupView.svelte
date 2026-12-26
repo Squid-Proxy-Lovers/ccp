@@ -7,6 +7,7 @@
   import GuideLink from './GuideLink.svelte';
   import StageFrame from './StageFrame.svelte';
   import Popover from '../lib/ui/Popover.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
   import SecretField from '../lib/ui/SecretField.svelte';
@@ -20,6 +21,7 @@
   let picking = $state(false);
   let selection = $state<Selection | null>(null);
   let invalidField = $state<'workspace' | 'operator' | null>(null);
+  let created = $state(false);
   let acknowledged = $state(false);
   let copied = $state('');
   let copiedId = $state('');
@@ -32,11 +34,15 @@
   };
   const host = location.host;
 
+  function focusTitle() {
+    document.getElementById('setup-title')?.focus();
+  }
+
   function show(next: typeof step) {
     step = next;
     error = '';
     invalidField = null;
-    void tick().then(() => document.getElementById('setup-title')?.focus());
+    if (!created) void tick().then(focusTitle);
   }
 
   async function closePicker(next: Selection | null) {
@@ -83,6 +89,8 @@
         operator: operator.trim(), workspace: workspace.trim(), template: selection?.template,
       });
       keys = setupKeys(result);
+      // Only the verified first claim gets a welcome. A status check never replays it.
+      created = true;
       show('keys');
     } catch (value) { failure(value); }
     finally { busy = false; }
@@ -176,7 +184,15 @@
           </Button>
         </form>
       {:else if step === 'keys' && keys}
-        <p role="status" class="sr-only">Workspace created{selection ? ' with ' + selection.label : ''}.</p>
+        <Dialog bind:open={created} size="sm" title="Workspace created" onclose={focusTitle}
+          description="Save both keys, then sign in again with your workspace owner key.">
+          {#snippet illustration()}
+            <PixelArt scene swim class="mx-auto w-52 max-w-full text-primary-ink" />
+          {/snippet}
+          <Button class="mt-1 h-11 w-full" onclick={() => created = false}>
+            View keys <ArrowRight aria-hidden="true" />
+          </Button>
+        </Dialog>
         <div class="mt-8 grid grid-cols-1 gap-6">
           <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} bind:copiedId oncopy={keyCopied}
             hint="Manage content and access for this workspace." />
