@@ -28,9 +28,7 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   private until setup finishes. The status check detects completed setup
   and lets users recover from interrupted creation without repeating a write.
   Both keys stay masked until revealed. Opening either destination requires
-  acknowledgement. The template menu stays on the form. Escape returns focus
-  to the trigger. Preview reads the server's rendered layout and creates
-  nothing. Only **Create workspace** commits the chosen layout.
+  acknowledgement.
 
 - [StageFrame.svelte](../crates/server/web/src/components/StageFrame.svelte)
   puts the artwork on the left and the flat sign-in card on the right. At
@@ -38,17 +36,15 @@ disposable instance and admin key to test sign-in or copy a reusable link.
   viewport width. Below that breakpoint the card header carries the small squid
   and the name, with the appearance menu aligned to the same row. The initials
   unfold into Cephalopod Coordination Platform on load and when crossing the
-  breakpoint. The artwork has a separate entrance animation. The signed-out
-  pages draw their navy and ice palette from the README banner. Use consistent
-  colors for each template icon across the picker, form and preview.
+  breakpoint. The artwork has a separate entrance animation.
 - [StageShader.svelte](../crates/server/web/src/components/StageShader.svelte)
   uses Paper's Gem Smoke. The split layout uses the preprocessed
   `public/squid-smoke.png` texture. Session recovery uses the same shader
   without an image, masked along the bottom and capped at 500,000 pixels.
   The requested direction is a slow, wavy plume across the left
-  stage, with the squid's eyes still. The default dark stage uses cyan smoke
-  with white highlights. The light stage uses deep ink. Other accents use the
-  selected theme's color. Keep the smoke subdued. The shader pauses in the collapsed
+  stage, with the squid's eyes still. The default accent is neutral white in
+  dark mode and smoky near-black in light mode. Other accents use the selected
+  theme's color. Keep the smoke subdued. The shader pauses in the collapsed
   column, responds to reduced motion changes and falls back to the plain
   squid when the texture or WebGL fails. The server embeds the PNG and
   Paper's license and notice. On shader upgrades, check the build transform

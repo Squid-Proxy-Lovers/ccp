@@ -125,7 +125,7 @@ run `"$HOME/.local/bin/ccp-client" enroll`.
 
 ## Workspace templates
 
-**Coming in 0.3.0.** In first-run setup, open **Workspace template**.
+**Coming in 0.3.0.** In first-run setup, choose **Browse** under **Workspace template**.
 Pick a template and preview its books and notes. Nothing is saved until you
 choose **Create workspace**. Leave **Blank workspace** selected to start empty.
 

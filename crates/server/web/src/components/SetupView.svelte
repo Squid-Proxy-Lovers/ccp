@@ -1,13 +1,12 @@
 <script lang="ts">
   // First-run setup. Only an explicit submission can claim the server.
   import {onMount, tick} from 'svelte';
-  import {ArrowRight, Check, ChevronDown, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
-  import SetupTemplates, {starters, type Selection, type Starter} from './SetupTemplates.svelte';
+  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
+  import SetupTemplates, {type Selection} from './SetupTemplates.svelte';
   import PixelArt from './PixelArt.svelte';
   import GettingStarted from './GettingStarted.svelte';
   import StageFrame from './StageFrame.svelte';
   import Button from '../lib/ui/Button.svelte';
-  import Menu from '../lib/ui/Menu.svelte';
   import Input from '../lib/ui/Input.svelte';
   import SecretField from '../lib/ui/SecretField.svelte';
   import {setupRequest, setupKeys, setupNameError, SetupError} from '../lib/setup.js';
@@ -17,8 +16,7 @@
   let busy = $state(false);
   let operator = $state('');
   let workspace = $state('');
-  let starter = $state<Starter>();
-  let menuOpen = $state(false);
+  let picking = $state(false);
   let selection = $state<Selection | null>(null);
   let invalidField = $state<'workspace' | 'operator' | null>(null);
   let acknowledged = $state(false);
@@ -39,16 +37,9 @@
     void tick().then(() => document.getElementById('setup-title')?.focus());
   }
 
-  function choose(item: Starter) {
-    invalidField = null;
-    error = '';
-    if (item.fields.length) starter = item;
-    else selection = null;
-  }
-
-  async function closePicker(next: Selection) {
+  async function closePicker(next: Selection | null) {
     selection = next;
-    starter = undefined;
+    picking = false;
     await tick();
     document.getElementById('setup-template')?.focus();
   }
@@ -141,9 +132,8 @@
 
 <StageFrame {busy}>
   <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
-    {#if step === 'details' && starter}
-      <SetupTemplates selected={starter} current={selection} onchoose={closePicker}
-        onback={() => { starter = undefined; menuOpen = true; }} oncomplete={() => show('complete')} />
+    {#if step === 'details' && picking}
+      <SetupTemplates current={selection} onchoose={closePicker} oncomplete={() => show('complete')} />
     {:else}
       <h1 id="setup-title" tabindex="-1" class="stage-heading outline-none">
         {titles[step]}
@@ -165,34 +155,18 @@
             {#if invalidField === 'operator'}{@render alert()}{/if}
           </div>
           <div class="grid gap-2">
-            <label class="text-sm font-medium" for="setup-template">Workspace template</label>
-            <Menu triggerId="setup-template" label="Workspace template" side="top" bind:open={menuOpen}
-              description={selection?.label ?? 'Blank workspace'} disabled={busy} class="w-full rounded-xl p-1.5"
-              triggerClass="flex min-h-11 w-full min-w-0 items-center gap-3 rounded-md border border-input px-3 py-2 text-left shadow-xs hover:bg-accent disabled:opacity-60 dark:bg-input/30">
-              {#snippet trigger()}
-                <PixelArt icon={selection?.icon ?? 'squid'} class={'w-5 shrink-0 starter-' + (selection?.icon ?? 'squid')} />
-                <span class="min-w-0 flex-1">
-                  {selection?.label ?? 'Blank workspace'}
-                  {#if selection}<span class="block truncate text-sm text-muted-foreground">{selection.shelf}</span>{/if}
-                </span>
-                <ChevronDown class={['size-4 shrink-0 text-muted-foreground', menuOpen && 'rotate-180']} aria-hidden="true" />
-              {/snippet}
-              {#snippet children(close)}
-                {#each starters as item (item.name)}
-                  {@const active = item.name === (selection?.template.name ?? 'empty')}
-                  <button id={'template-' + item.name} type="button" role="menuitemradio" tabindex="-1" aria-checked={active}
-                    class="flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2.5 text-left outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                    onclick={() => { close(); choose(item); }}>
-                    <PixelArt icon={item.icon} class={'w-6 shrink-0 starter-' + item.icon} />
-                    <span class="min-w-0 flex-1">
-                      <span class="block font-medium">{item.label}</span>
-                      <span class="mt-0.5 block text-sm leading-snug text-muted-foreground">{item.description}</span>
-                    </span>
-                    {#if active}<Check class="size-4 shrink-0 text-primary-ink" aria-hidden="true" />{/if}
-                  </button>
-                {/each}
-              {/snippet}
-            </Menu>
+            <span class="text-sm font-medium" id="template-label">Workspace template</span>
+            <button id="setup-template" type="button" aria-labelledby="template-label template-choice" disabled={busy}
+              class="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-left shadow-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 dark:bg-input/30"
+              onclick={() => { picking = true; invalidField = null; error = ''; }}>
+              <PixelArt icon={selection?.icon ?? 'squid'} class="w-5 shrink-0 text-primary-ink" />
+              <span class="min-w-0 flex-1" id="template-choice">
+                {selection?.label ?? 'Blank workspace'}
+                {#if selection}<span class="block truncate text-sm text-muted-foreground">{selection.shelf}</span>{/if}
+              </span>
+              <span class="text-sm text-muted-foreground">{selection ? 'Change' : 'Browse'}</span>
+              <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
           </div>
           {#if !invalidField}{@render alert()}{/if}
           <Button type="submit" class="mt-2 h-11 w-full" {busy}>

@@ -100,9 +100,27 @@ test('first workspace previews a template without claiming or publishing', {time
         `${stage} overflows at ${width}px`);
       const wordmark = page.getByText('Cephalopod Coordination Platform', {exact: true}).filter({visible: true});
       assert.ok(await wordmark.count(), 'full product name is present');
+      // With no custom accent, the signed-out canvas, controls and mark stay neutral.
+      const colors = await page.locator('.stage-grid').evaluate(element => {
+        const style = getComputedStyle(element);
+        const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+        return ['--background', '--foreground', '--card', '--muted', '--primary', '--ring'].map(token => {
+          ctx.fillStyle = style.getPropertyValue(token).trim();
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+          return [token, r, g, b];
+        });
+      });
+      for (const [token, r, g, b] of colors) {
+        assert.ok(r === g && g === b, `${token} must be neutral in the default theme`);
+      }
       if (stage === 'picker') {
-        const bounds = await page.getByRole('menu', {name: 'Workspace template'}).boundingBox();
-        assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'picker fits the viewport');
+        const choices = await page.locator('main button[aria-pressed]').all();
+        assert.equal(choices.length, 4);
+        for (const choice of choices) {
+          const bounds = await choice.boundingBox();
+          assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'picker fits the viewport');
+        }
       }
       pending();
       if (process.env.CCP_SETUP_SHOTS) {
@@ -120,13 +138,18 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.locator('#setup-operator').fill('Sam');
   const trigger = page.locator('#setup-template');
   await trigger.press('Enter');
-  const menu = page.getByRole('menu', {name: 'Workspace template'});
-  await menu.waitFor();
-  assert.equal(await menu.getByRole('menuitemradio', {checked: true}).getAttribute('id'), 'template-empty');
-  await page.keyboard.press('ArrowDown');
+  const picker = page.getByRole('heading', {name: 'Choose a template'});
+  await picker.waitFor();
+  const active = page.locator('main button[aria-pressed="true"]');
+  assert.equal(await active.getAttribute('id'), 'template-empty');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'template-empty');
+  await page.keyboard.press('Tab');
   assert.equal(await page.locator(':focus').getAttribute('id'), 'template-code-review');
-  await page.keyboard.press('Escape');
-  await menu.waitFor({state: 'hidden'});
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await picker.waitFor({state: 'hidden'});
   assert.equal(await page.locator(':focus').getAttribute('id'), 'setup-template');
   await trigger.press('Enter');
   for (const id of ['empty', 'code-review', 'research-handoff', 'hill-climbing']) {
@@ -158,7 +181,7 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.getByText('research: investigation', {exact: true}).waitFor();
   await page.locator('#use-template').click();
   await page.locator('#setup-template').click();
-  assert.equal(await menu.getByRole('menuitemradio', {checked: true}).getAttribute('id'), 'template-research-handoff');
+  assert.equal(await active.getAttribute('id'), 'template-research-handoff');
   await page.locator('#template-empty').click();
   await page.locator('#setup-template').getByText('Blank workspace').waitFor();
   await page.locator('#setup-template').click();

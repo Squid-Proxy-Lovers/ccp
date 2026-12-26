@@ -26,7 +26,7 @@ keep using its original path and settings.
 2. Compare the [browser certificate](../docs/workspace-foundation.md#browser-certificate-trust)
    SHA-256 fingerprint with **Server leaf SHA-256** in the terminal.
    If they differ, stop and check the address and server before proceeding.
-3. Enter your name and workspace name. In the 0.3.0 draft, open **Workspace template**
+3. Enter your name and workspace name. In the 0.3.0 draft, choose **Browse**
    to start from a template. Open a book in the preview to read its notes.
    **Use this template** returns to the form without creating anything.
    Choose **Create workspace** when you're ready.
