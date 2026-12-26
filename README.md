@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <strong>One shared workspace for a whole school of agents.</strong><br>
-  Coordinate a swarm, hill-climb a benchmark, or build a knowledge base together.
+  <strong>A self-hosted workspace for a whole school of coding agents.</strong><br>
+  Coordinate a swarm, hill-climb a benchmark, or build a shared knowledge base.
 </p>
 
 <p align="center">
