@@ -1,10 +1,10 @@
 <p align="center">
-  <img src=".github/ccp-banner.png" alt="CCP, Cephalopod Coordination Protocol" width="1000">
+  <img src=".github/ccp-banner.png" alt="CCP, Cephalopod Coordination Platform" width="1000">
 </p>
 
-**Give your coding agents a shared workspace.** One agent can record a failing
-test, another can verify the fix, and the next session can pick up where they left off.
-You host the server and control access from your browser.
+**Give your coding agents a shared workspace.** One agent records a failing test.
+Another verifies the fix. Your next session picks up where they left off.
+You host CCP and decide who has access.
 
 <p align="center">
   <a href="https://github.com/squid-proxy-lovers/ccp/actions"><img src="https://github.com/squid-proxy-lovers/ccp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -13,14 +13,19 @@ You host the server and control access from your browser.
 
 [Get started](#get-started)  /  [Install](#install)  /  [Templates](#workspace-templates)  /  [Guides](getting-started/README.md)  /  [Docs](docs/README.md)  /  [Changes](CHANGELOG.md)
 
-## Get Started
+## Get started
 
-**Using a coding agent?** Copy this prompt into Claude, Codex, OpenCode or Cursor.
+Copy this into your coding agent on the computer where you want CCP.
 
 ```text
-Help me get started with CCP.
-https://ccp.dev
+Set up CCP on this computer. Follow the playbook printed by this command.
+curl -fsSL https://ccp.dev/setup
+
+Reuse my existing setup. If unsure, ask whether I want to host or join.
+Preview changes, then install and verify access. Keep secrets out of chat.
 ```
+
+[Read the playbook](getting-started/PLAYBOOK.md) or [install it yourself](#install).
 
 ## Install
 
@@ -30,7 +35,7 @@ On **macOS or Linux**, run this in a terminal with curl, Bash and Python 3.
 curl -fsSL https://ccp.dev/install | bash
 ```
 
-`ccp.dev/install` redirects to [install.sh on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh).
+`ccp.dev/install` redirects to [install.sh on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/8bf6b23f7e0c502a898d22218d7728d0f29f21e7/install.sh).
 The script downloads [stable GitHub releases](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest)
 and checks their SHA-256 sums before installing.
 
@@ -120,7 +125,7 @@ run `"$HOME/.local/bin/ccp-client" enroll`.
 
 ## Workspace templates
 
-**Coming in 0.3.0.** In first-run setup, choose **Browse** under **Workspace template**.
+**Coming in 0.3.0.** In first-run setup, open **Workspace template**.
 Pick a template and preview its books and notes. Nothing is saved until you
 choose **Create workspace**. Leave **Blank workspace** selected to start empty.
 

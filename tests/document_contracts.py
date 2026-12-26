@@ -174,6 +174,17 @@ class DocumentationTests(unittest.TestCase):
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.
                         self.assertEqual(sum(tag == "h1" for tag, _ in headings(tokens)), 1)
 
+    def test_copyable_setup_prompt_fetches_instructions_without_executing_them(self):
+        readme = self.pages[ROOT / "README.md"]
+        playbook = ROOT / "getting-started/PLAYBOOK.md"
+        self.assertIn(playbook, {target for target, _ in links(ROOT / "README.md", readme)})
+        prompt = next(token for token in readme if token.type == "fence")
+        self.assertEqual(prompt.info.strip(), "text")
+        self.assertIn("curl -fsSL https://ccp.dev/setup", prompt.content.splitlines())
+        self.assertNotIn("| bash", prompt.content)
+        self.assertIn("--server --dry-run", playbook.read_text())
+        self.assertIn("--client --workspace-mcp --dry-run", playbook.read_text())
+
     def test_fenced_examples(self):
         for path, tokens in self.pages.items():
             lines = path.read_text().splitlines()

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ccp-mcp-server"
 version = "0.2.2"
-description = "FastMCP bridge for the Cephalopod Coordination Protocol"
+description = "FastMCP bridge for the Cephalopod Coordination Platform"
 requires-python = ">=3.10"
 dependencies = [
     "anyio>=4,<5",

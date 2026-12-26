@@ -63,7 +63,7 @@ The short URL may move to a newer installer. To pin this revision, download
 the script into an empty directory and inspect it before running it.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh -o install.sh
+curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/8bf6b23f7e0c502a898d22218d7728d0f29f21e7/install.sh -o install.sh
 ```
 
 The installer downloads the latest stable binaries into `~/.local/bin` and
