@@ -15,6 +15,8 @@ INSTALL_DIR="${HOME:-}/.local/bin"
 SESSION_NAME="my-session"
 MODE="both"
 ROLE_FLAG=""
+DRY_RUN=false
+NON_INTERACTIVE=false
 START_LOCAL=false
 OPEN_PANEL=false
 LOCAL_PORT=8443
@@ -52,12 +54,31 @@ err()   { printf '%s  x%s %s\n' "$RED" "$RESET" "$1"; }
 step()  { printf '\n%s%s  %s%s\n' "$BOLD" "$CYAN" "$1" "$RESET"; }
 
 banner() {
-    if [ -t 1 ]; then
-        printf '\n%s  ▄██▄   %sCCP%s\n' "$CYAN" "$BOLD" "$RESET"
-        printf '%s  █▀▀█%s   Cephalopod Coordination Protocol\n' "$CYAN" "$RESET"
-        printf '%s ▀ ▀▀ ▀%s\n\n' "$CYAN" "$RESET"
+    # A compact version of the panel's pixel squid. Keep logs plain.
+    local utf8=false
+    case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
+        *UTF-8*|*utf-8*|*UTF8*|*utf8*) utf8=true ;;
+    esac
+    if [ -t 1 ] && [ "$utf8" = true ] && [ "${TERM:-}" != dumb ]; then
+        printf '\n%s     ▄██▄%s\n' "$CYAN" "$RESET"
+        printf '%s   ▄██████▄%s     %sCCP installer%s\n' "$CYAN" "$RESET" "$BOLD" "$RESET"
+        printf '%s  ▄████████▄%s    Cephalopod Coordination Protocol\n' "$CYAN" "$RESET"
+        printf '%s  ▀█ ████ █▀%s\n' "$CYAN" "$RESET"
+        printf '%s   ▄██████▄%s\n' "$CYAN" "$RESET"
+        printf '%s  ▀▀ ▄▀▀▄ ▀▀%s\n\n' "$CYAN" "$RESET"
     else
         printf 'CCP installer\n'
+    fi
+    info "GitHub     https://github.com/Squid-Proxy-Lovers/ccp"
+}
+
+installed() {
+    local label="${RELEASE_VERSION:-source build}"
+    if [ -n "$MCP_CONFIG_WARNINGS" ]; then
+        printf '\n%s%s  CCP installed with warnings%s  %s\n' "$BOLD" "$YELLOW" "$RESET" "$label"
+        info "$MCP_CONFIG_WARNINGS"
+    else
+        printf '\n%s%s  Installation complete%s  CCP %s\n' "$BOLD" "$GREEN" "$RESET" "$label"
     fi
 }
 
@@ -87,6 +108,8 @@ while [[ $# -gt 0 ]]; do
             if [ $# -lt 2 ] || [[ "$2" == --* ]]; then err "--session requires a value."; exit 1; fi
             SESSION_NAME="$2"; INSTALL_ONLY_OPTIONS+=" --session"; shift 2
             ;;
+        --dry-run)     DRY_RUN=true; shift ;;
+        --non-interactive) NON_INTERACTIVE=true; shift ;;
         --from-source) FROM_SOURCE=true; INSTALL_ONLY_OPTIONS+=" --from-source"; shift ;;
         --workspace-mcp) WORKSPACE_MCP=true; INSTALL_ONLY_OPTIONS+=" --workspace-mcp"; shift ;;
         --uninstall)   UNINSTALL=true; shift ;;
@@ -101,6 +124,10 @@ while [[ $# -gt 0 ]]; do
         -h|--help)
             cat <<EOF
 Usage: bash install.sh [--server | --client | --docker] [OPTIONS]
+Source: https://github.com/Squid-Proxy-Lovers/ccp
+
+  Preview a server install     bash install.sh --server --dry-run
+  Join with a coding agent     bash install.sh --client --workspace-mcp
 
   (default)        Choose Server or Client in a terminal. Without a terminal,
                    install both binaries without starting a server or configuring MCP.
@@ -114,6 +141,9 @@ Usage: bash install.sh [--server | --client | --docker] [OPTIONS]
   --uninstall      Remove what this installer installed (see below)
 
 Options:
+  --dry-run              Preview the selected action offline without changing anything.
+  --non-interactive      Skip the menu and browser. Without a mode, install both
+                         binaries only. Explicit --server runs in the foreground.
   --install-dir <path>   Binary install directory (default: ~/.local/bin)
                          With --uninstall: the directory to remove from
   --session <name>       Docker session name (default: my-session)
@@ -326,7 +356,7 @@ else:
 PY
 )" || return 1
     fi
-    if [ -t 1 ] && [[ "$help" =~ [[:space:]]--open([[:space:]]|$) ]]; then
+    if [ "$NON_INTERACTIVE" = false ] && [ -t 1 ] && [[ "$help" =~ [[:space:]]--open([[:space:]]|$) ]]; then
         OPEN_PANEL=true
     fi
 }
@@ -357,6 +387,7 @@ PY
     local platform base asset
     platform="$(detect_platform)" || return 1
     base="https://github.com/${REPO}/releases/download/${RELEASE_VERSION}"
+    info "Downloading $RELEASE_VERSION from GitHub Releases for $platform"
     local assets=("ccp-client-$platform")
     if [ "$INSTALL_MCP" = true ]; then assets+=("ccp-mcp.tar.gz"); fi
     if [ "$MODE" = both ]; then assets+=("ccp-server-$platform"); fi
@@ -383,6 +414,7 @@ PY
         stable_release_error "Stable verification failed. No binaries installed."
         return 1
     fi
+    ok "SHA-256 checksums match the release manifest"
     check_local_support "$RELEASE_STAGE/ccp-server-$platform"
 }
 
@@ -1640,6 +1672,11 @@ choose_install() {
     step "What would you like to set up?"
     printf '  %s1  Server%s    Host a workspace here. Includes the client.\n' "$BOLD" "$RESET"
     printf '  %s2  Client%s    Join a workspace. Sets up MCP for coding agents.\n\n' "$BOLD" "$RESET"
+    if [ "$DRY_RUN" = false ]; then
+        info "p  Preview only    q  Cancel"
+    else
+        info "Preview only. No changes will be made."
+    fi
     while true; do
         if [ "$default" = update ]; then
             printf '  Choose 1 or 2, or press Enter to update both binaries only: '
@@ -1661,6 +1698,7 @@ choose_install() {
                 IFS= read -r answer || return 1
                 case "$answer" in [Yy]|[Yy][Ee][Ss]) INSTALL_MCP=true ;; esac
                 return 0 ;;
+            [Pp]) DRY_RUN=true; info "Preview only. Choose what to preview." ;;
             [Qq]|[Qq][Uu][Ii][Tt]) info "Cancelled."; exit 0 ;;
             *) warn "Enter 1 for Server, 2 for Client, or q to cancel." ;;
         esac
@@ -1686,18 +1724,20 @@ start_local_setup() {
     local server
     server="$(physical_path "$INSTALL_DIR/ccp-server")" || return 1
     local args=("$server" up --data-dir "$LOCAL_DATA")
-    step "Starting the local web panel"
     if [ "$LOCAL_PORT" != 8443 ]; then
         args+=(--https-listen "127.0.0.1:$LOCAL_PORT" --mtls-listen "127.0.0.1:$((LOCAL_PORT + 1))")
         warn "Default ports are busy. Using local ports $LOCAL_PORT and $((LOCAL_PORT + 1))."
     fi
     if [ "$OPEN_PANEL" = true ]; then args+=(--open); fi
-    info "Keep this terminal open. Follow the printed link to open CCP."
-    info "Keep the setup link private and save both keys when shown."
-    info "Press Ctrl+C to stop. To start again, run"
+    installed
+    info "Keep this terminal open. Press Ctrl+C to stop."
+    info "Restart with"
     printf '   '
     printf ' %q' "${args[@]}"
     printf '\n\n'
+    printf '%s%s  Next   Open the private link below in your browser.%s\n' "$CYAN" "$BOLD" "$RESET"
+    info "Check the certificate fingerprint. Save both keys during setup."
+    printf '\n'
     # exec preserves Ctrl+C and the server's exit status, but skips the EXIT trap.
     cleanup_release
     trap - EXIT
@@ -1705,9 +1745,83 @@ start_local_setup() {
     exec "${args[@]}"
 }
 
+# A preview must use the same image as a real run without contacting Docker.
+docker_image() {
+    if [ "$FROM_SOURCE" = true ]; then
+        printf '%s\n' cephalopod-coordination-protocol-server:local
+    elif [ "$CHANNEL" = nightly ]; then
+        printf 'ghcr.io/%s:%s\n' "$REPO" "${RELEASE_VERSION:-nightly}"
+    else
+        printf 'ghcr.io/%s:latest\n' "$REPO"
+    fi
+}
+
+preview_install() {
+    local platform components=ccp-client
+    step "Dry run"
+    if [ "$UNINSTALL" = true ]; then
+        info "Check $INSTALL_DIR for CCP binaries, alias and nightly metadata."
+        info "Remove eligible binaries, managed MCP files and matching host entries."
+        info "Keep profiles, server data, Docker volumes and Codex configuration."
+        return
+    fi
+    if [ "$FROM_SOURCE" = true ]; then
+        if [ -f "$REPO_ROOT/Cargo.toml" ] && { [ "$MODE" != docker ] || [ -f "$REPO_ROOT/Dockerfile" ]; }; then
+            info "Source     Local checkout at $REPO_ROOT"
+        else
+            info "Source     Clone https://github.com/${REPO}.git"
+        fi
+    fi
+    if [ "$MODE" = docker ]; then
+        info "Image      $(docker_image)"
+        info "Start      ccp-server container with volume ccp-server-data"
+        return
+    fi
+    if [ "$FROM_SOURCE" = false ]; then
+        platform="$(detect_platform)" || { err "$platform"; return 1; }
+        info "Release    GitHub Releases, ${RELEASE_VERSION:-latest $CHANNEL} ($platform)"
+        info "Verify     SHA-256 checksums before installing"
+    fi
+    if [ "$MODE" = both ]; then components="ccp-server and ccp-client"; fi
+    info "Install    $components"
+    info "Directory  $INSTALL_DIR"
+    if [ "$WORKSPACE_MCP" = true ]; then
+        info "MCP        Register native and workspace bridges for detected hosts"
+    elif [ "$INSTALL_MCP" = true ]; then
+        info "MCP        Register the native bridge for detected hosts"
+    else
+        info "MCP        Leave host settings unchanged"
+    fi
+    if [ "$START_LOCAL" = true ]; then
+        info "Start      Local server in this terminal"
+        info "Data       $LOCAL_DATA"
+    else
+        info "Start      No server"
+    fi
+}
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 banner
+
+# Select the action before allowing any writes, downloads or startup.
+INSTALL_MCP=false
+if [ "$UNINSTALL" = false ] && [ "$NON_INTERACTIVE" = false ] &&
+    [ -z "$ROLE_FLAG" ] && [ "$WORKSPACE_MCP" = false ] &&
+    [[ "$INSTALL_ONLY_OPTIONS" != *" --session"* ]] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
+    choose_install </dev/tty || exit 1
+fi
+if [ "$START_LOCAL" = true ]; then
+    validate_local_setup || exit 1
+fi
+if [ "$MODE" = client ] || [ "$WORKSPACE_MCP" = true ]; then
+    INSTALL_MCP=true
+fi
+if [ "$DRY_RUN" = true ]; then
+    preview_install || exit 1
+    printf '\n%s%s  No downloads or changes made.%s\n' "$BOLD" "$CYAN" "$RESET"
+    exit 0
+fi
 
 if [ "$UNINSTALL" = true ]; then
     uninstall_ccp
@@ -1728,10 +1842,7 @@ if [ "$MODE" = "docker" ]; then
         exit 1
     fi
 
-    image="ghcr.io/${REPO}:latest"
-    if [ "$CHANNEL" = "nightly" ]; then
-        image="ghcr.io/${REPO}:${RELEASE_VERSION:-nightly}"
-    fi
+    image="$(docker_image)"
     if [ "$FROM_SOURCE" = false ]; then
         step "Pulling CCP server image..."
         if ! docker pull "$image"; then
@@ -1758,7 +1869,6 @@ if [ "$MODE" = "docker" ]; then
                 exit 1
             fi
         fi
-        image="cephalopod-coordination-protocol-server:local"
         step "Building CCP server image..."
         if ! docker build -t "$image" "$build_dir"; then
             if [ "$temporary_build" = true ]; then rm -rf "$build_dir"; fi
@@ -1797,20 +1907,6 @@ if [ "$MODE" = "docker" ]; then
 fi
 
 # ── Binary install ───────────────────────────────────────────────────────────
-
-INSTALL_MCP=false
-if [ -z "$ROLE_FLAG" ] && [ "$WORKSPACE_MCP" = false ] &&
-    [[ "$INSTALL_ONLY_OPTIONS" != *" --session"* ]] && [ -t 1 ] && (: </dev/tty) 2>/dev/null; then
-    choose_install </dev/tty || exit 1
-fi
-if [ "$START_LOCAL" = true ]; then
-    validate_local_setup || exit 1
-fi
-
-# Select the bridge before fetching and verifying release assets.
-if [ "$MODE" = client ] || [ "$WORKSPACE_MCP" = true ]; then
-    INSTALL_MCP=true
-fi
 
 if [ "$MODE" = client ]; then
     step "Installing the CCP client"
@@ -1871,18 +1967,21 @@ fi
 
 ensure_path
 
-echo ""
+installed
 if [ "$MODE" = both ]; then
     info "Start your local workspace with"
     printf '    %q up --data-dir %q\n' "$INSTALL_DIR/ccp-server" "$LOCAL_DATA"
     info "For an existing server, reuse its original data directory."
 fi
+step "Next steps"
 info "Enroll in a workspace with an enrollment link:"
 printf '    %q enroll\n' "$INSTALL_DIR/ccp-client"
 info "Paste your private enrollment link at the hidden prompt."
-echo ""
-if [ -n "$MCP_CONFIG_WARNINGS" ]; then
-    echo -e "${BOLD}${GREEN}Done, with warnings: $MCP_CONFIG_WARNINGS; see above.${RESET}"
-else
-    echo -e "${BOLD}${GREEN}Done.${RESET}"
+# Retain the machine-readable final line for scripts.
+if [ ! -t 1 ]; then
+    if [ -n "$MCP_CONFIG_WARNINGS" ]; then
+        printf 'Done, with warnings: %s; see above.\n' "$MCP_CONFIG_WARNINGS"
+    else
+        printf 'Done.\n'
+    fi
 fi

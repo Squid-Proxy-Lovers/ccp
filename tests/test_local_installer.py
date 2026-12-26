@@ -191,6 +191,8 @@ class LocalInstallerTests(unittest.TestCase):
         code, text = self.install("--server", piped=True, tty_input=b"")
         self.assertEqual(code, 0, text)
         self.assertNotIn("What would you like to set up?", text)
+        self.assertIn("https://github.com/Squid-Proxy-Lovers/ccp", text)
+        self.assertLess(text.index("Installation complete"), text.index("Open: https://"))
         self.assertTrue((self.install_dir / "ccp-client").is_file())
         self.assertEqual(
             self.log.read_text().splitlines()[:3],
@@ -221,6 +223,103 @@ class LocalInstallerTests(unittest.TestCase):
             self.assertFalse((self.install_dir / "ccp-server").exists())
             self.assertFalse(self.log.exists())
             self.assertFalse(self.data.exists())
+
+    def guard_preview(self) -> None:
+        # Catch even a transient download, tool probe, file edit or package install.
+        forbidden = self.root / "forbidden"
+        forbidden.mkdir()
+        self.env["PATH"] = f"{forbidden}:{self.env['PATH']}"
+        commands = (
+            "curl wget docker git python3 cargo npm node pip mktemp mkdir chmod cp rm mv ln touch"
+        )
+        for name in commands.split():
+            tool = forbidden / name
+            tool.write_text('#!/bin/sh\necho "$0" >> "$HOME/unexpected"\nexit 91\n')
+            tool.chmod(0o755)
+        self.env["CCP_CLIENT_HOME"] = "/private/client-state"
+
+    def preview(self, *args: str, answer: bytes | None = None, success: bool = True) -> str:
+        def snapshot() -> dict[Path, tuple[int, int]]:
+            return {
+                path: (path.lstat().st_mode, path.lstat().st_mtime_ns)
+                for path in self.home.rglob("*")
+            }
+
+        before = snapshot()
+        code, text = self.install("--dry-run", *args, tty_input=answer, piped=True)
+        self.assertEqual(code == 0, success, text)
+        self.assertEqual(before, snapshot())
+        self.assertNotIn("/private/client-state", text)
+        self.assertNotIn("Installation complete", text)
+        self.assertNotIn("Open: https://", text)
+        if success:
+            self.assertIn("Dry run", text)
+            self.assertIn("No downloads or changes made.", text)
+        return text
+
+    def test_preview_can_be_chosen_at_the_role_prompt(self) -> None:
+        self.guard_preview()
+        code, text = self.install(tty_input=b"p\n2\n", piped=True)
+        self.assertEqual(code, 0, text)
+        self.assertIn("native and workspace bridges", text)
+        self.assertIn("No downloads or changes made.", text)
+        self.assertNotIn("Installation complete", text)
+        self.assertFalse(self.install_dir.exists())
+        self.assertFalse((self.home / "unexpected").exists())
+
+    def test_piped_preview_uses_real_menu_without_downloading_or_writing(self) -> None:
+        self.guard_preview()
+        server = self.preview(answer=b"1\n")
+        self.assertIn("What would you like to set up?", server)
+        self.assertIn("https://github.com/Squid-Proxy-Lovers/ccp", server)
+        self.assertIn("latest stable", server)
+        self.assertIn("ccp-server and ccp-client", server)
+        self.assertIn(str(self.install_dir), server)
+        self.assertIn(str(self.data), server)
+        self.assertIn("Local server in this terminal", server)
+        client = self.preview(answer=b"client\n")
+        self.assertIn("ccp-client", client)
+        self.assertNotIn("ccp-server", client)
+        self.assertIn("native and workspace bridges", client)
+        self.assertIn("No server", client)
+
+    def test_unattended_preview_and_explicit_modes(self) -> None:
+        self.guard_preview()
+        for preview in (self.preview(), self.preview("--non-interactive", answer=b"")):
+            self.assertIn("ccp-server and ccp-client", preview)
+            self.assertIn("Leave host settings unchanged", preview)
+            self.assertIn("No server", preview)
+            self.assertNotIn("What would you like to set up?", preview)
+        tag = "nightly-2026-10-01-aaaaaaaaaaaa"
+        client = self.preview("--client", "--channel", "nightly", "--version", tag, answer=b"")
+        self.assertIn(tag, client)
+        self.assertIn("native bridge", client)
+        self.assertNotIn("workspace bridges", client)
+        self.assertIn("ghcr.io/squid-proxy-lovers/ccp:latest", self.preview("--docker"))
+        self.assertIn("Clone https://github.com/", self.preview("--server", "--from-source"))
+        target = self.home / "other directory"
+        self.assertIn(str(target), self.preview("--server", "--install-dir", str(target)))
+        self.assertIn("cannot be combined", self.preview("--client", "--server", success=False))
+
+    def test_preview_uninstall_preserves_existing_files(self) -> None:
+        self.guard_preview()
+        self.install_dir.mkdir(parents=True)
+        client = self.install_dir / "ccp-client"
+        client.write_text("existing installation")
+        text = self.preview("--uninstall", answer=b"")
+        self.assertIn("Keep profiles", text)
+        self.assertEqual(client.read_text(), "existing installation")
+
+    def test_non_interactive_ignores_terminal_and_skips_browser(self) -> None:
+        code, text = self.install("--non-interactive", piped=True, tty_input=b"")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("What would you like to set up?", text)
+        self.assertTrue((self.install_dir / "ccp-server").is_file())
+        self.assertTrue((self.install_dir / "ccp-client").is_file())
+        self.assertFalse(self.log.exists())
+        code, text = self.install("--server", "--non-interactive", piped=True, tty_input=b"")
+        self.assertEqual(code, 0, text)
+        self.assertNotIn("--open", self.log.read_text())
 
     def test_conflicting_modes_fail_without_installing(self) -> None:
         for flag in ("--client", "--docker", "--workspace-mcp", "--uninstall"):
@@ -307,6 +406,7 @@ class LocalInstallerTests(unittest.TestCase):
         code, text = self.install("--local")
         self.assertNotEqual(code, 0)
         self.assertIn("No binaries installed", text)
+        self.assertNotIn("Installation complete", text)
         self.assertEqual(server.read_text(), "working binary")
         self.assertFalse((self.install_dir / "ccp-client").exists())
         self.assertFalse(self.log.exists())
@@ -316,6 +416,8 @@ class LocalInstallerTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("--local", text)
         self.assertIn("--server", text)
+        self.assertIn("--dry-run", text)
+        self.assertIn("--non-interactive", text)
         for flags in (["--client"], ["--docker"], ["--session", "name"], ["--uninstall"]):
             with self.subTest(flags=flags):
                 self.assertNotEqual(self.install("--local", *flags)[0], 0)
