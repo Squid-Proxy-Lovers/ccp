@@ -174,16 +174,37 @@ class DocumentationTests(unittest.TestCase):
                     if path.parent != ROOT:  # Root includes a banner and title-free instructions.
                         self.assertEqual(sum(tag == "h1" for tag, _ in headings(tokens)), 1)
 
-    def test_copyable_setup_prompt_fetches_instructions_without_executing_them(self):
+    def test_copyable_setup_prompt_links_to_the_playbook_without_shell_commands(self):
         readme = self.pages[ROOT / "README.md"]
         playbook = ROOT / "getting-started/PLAYBOOK.md"
         self.assertIn(playbook, {target for target, _ in links(ROOT / "README.md", readme)})
         prompt = next(token for token in readme if token.type == "fence")
         self.assertEqual(prompt.info.strip(), "text")
-        self.assertIn("curl -fsSL https://ccp.dev/setup", prompt.content.splitlines())
-        self.assertNotIn("| bash", prompt.content)
-        self.assertIn("--server --dry-run", playbook.read_text())
-        self.assertIn("--client --workspace-mcp --dry-run", playbook.read_text())
+        self.assertIn("https://ccp.dev/setup", prompt.content.split())
+        self.assertNotRegex(prompt.content, r"(?i)\b(curl|wget|bash|sh|powershell|irm|iex)\b")
+        self.assertNotIn("|", prompt.content)
+        setup = (ROOT / "getting-started/agent-setup.md").read_text()
+        self.assertIn("--server --dry-run", setup)
+        self.assertIn("--client --workspace-mcp --dry-run", setup)
+
+    def test_agent_playbook_links_work_outside_a_checkout(self):
+        playbook = self.pages[ROOT / "getting-started/PLAYBOOK.md"]
+        targets = set()
+        for address in destinations(playbook):
+            with self.subTest(address=address):
+                url = urlsplit(address)
+                self.assertEqual((url.scheme, url.netloc), ("https", "github.com"))
+                self.assertRegex(url.path, r"^/Squid-Proxy-Lovers/ccp/blob/[0-9a-f]{40}/.+[.]md$")
+                path = url.path.split("/", 5)[5]
+                page = ROOT / path
+                self.assertIn(page, self.pages)
+                targets.add(path)
+                if url.fragment:
+                    self.assertIn(url.fragment, anchors(self.pages[page]))
+        self.assertTrue(
+            {"getting-started/agent-setup.md", "docs/workspace-mcp.md", "docs/use-cases.md"}
+            <= targets
+        )
 
     def test_fenced_examples(self):
         for path, tokens in self.pages.items():
