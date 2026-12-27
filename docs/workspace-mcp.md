@@ -146,7 +146,7 @@ its environment table by hand.
 
 ### Let the Windows installer register it
 
-Pass `-WorkspaceMcp` to the v0.2.2 Windows installer or run
+Pass `-WorkspaceMcp` to the v0.2.3 Windows installer or run
 `.\install.ps1 -WorkspaceMcp` from a checkout to register
 `ccp-workspace` alongside `ccp` in detected Claude, Cursor and Codex
 configurations. The entry uses the installed generation's

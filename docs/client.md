@@ -27,11 +27,11 @@ minimum version. Microsoft Store aliases under `%LOCALAPPDATA%\Microsoft\Windows
 are ignored; install Python 3.10 or newer if no real interpreter is available.
 
 Check the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
-for v0.2.2 before using its installer URL. From a checkout you can also run
+for v0.2.3 before using its installer URL. From a checkout you can also run
 `.\install.ps1` to install the current stable assets.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
 ```
 
 The versioned URL pins the bootstrap bytes to a release tag, signed and immutable
@@ -39,7 +39,7 @@ by project policy. Fetching and running that script trusts GitHub transport and
 the repository content at that tag; the bootstrap itself is not
 attestation-verified before it runs. The script then authenticates every installed
 release component as described below.
-Review a replacement release before changing this URL. The v0.2.2 installer
+Review a replacement release before changing this URL. The v0.2.3 installer
 registers the native `ccp` entry by default and supports `-WorkspaceMcp`
 and `-Uninstall`.
 
@@ -48,7 +48,7 @@ To select the latest published nightly, or pin a dated nightly, invoke the same
 script with parameters:
 
 ```powershell
-$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1
+$installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1
 & ([scriptblock]::Create($installer)) -Channel nightly
 # Pinning also requires -Channel nightly:
 # & ([scriptblock]::Create($installer)) -Channel nightly -Version nightly-YYYY-MM-DD-<12-character-SHA>
@@ -125,7 +125,7 @@ Windows console through `rpassword`.
 
 ### Register the workspace bridge on Windows
 
-Use the v0.2.2 script assigned to `$installer` above to add `ccp-workspace`
+Use the v0.2.3 script assigned to `$installer` above to add `ccp-workspace`
 alongside `ccp` for detected Claude, Cursor and Codex hosts. From a checkout,
 you can also run `.\install.ps1 -WorkspaceMcp`.
 
@@ -159,7 +159,7 @@ workspace ownership record.
 
 ### Uninstall on Windows
 
-Use the same v0.2.2 installer or run `.\install.ps1 -Uninstall` from the
+Use the same v0.2.3 installer or run `.\install.ps1 -Uninstall` from the
 checkout. If you chose a custom directory, pass the same `-InstallDir`.
 
 ```powershell
@@ -235,15 +235,26 @@ request (CSR), and saves the issued certificate, session metadata, and server CA
 The private key stays on your machine. Tokens can be redeemed repeatedly until
 expiry; each redemption creates a distinct client identity.
 
-Use the session name or ID from `sessions` in later commands. The client selects
-the newest saved enrollment compatible with the operation's required access.
-To forget local credentials for a session:
+Use a session name or ID from `sessions` in later commands. If it matches more
+than one server, every command taking a session requires `--endpoint`, including
+`delete-session`. Copy the exact mTLS `endpoint` value from `ccp-client sessions`
+to select a server.
 
 ```bash
-ccp-client delete-session my-session
+ccp-client list my-session --endpoint https://team.example:1338
 ```
 
-This removes matching local enrollments. The server's session and data remain.
+The client checks for a single server before considering access. Within that
+server it selects the newest compatible enrollment. An unmatched endpoint fails
+without falling back to another server.
+
+To forget all matching local credentials on the selected endpoint, use
+`ccp-client delete-session my-session --endpoint https://team.example:1338`.
+Other servers' credentials and all server data remain intact.
+If a server moves to a new URL, its old and new endpoints count separately.
+After verifying the new enrollment, you can forget the old one by passing its
+exact URL to `delete-session --endpoint`.
+
 For multiple server sessions, enroll separately with each server endpoint. The
 [archived HTTP branch](archive-notes.md) used a different subscription workflow.
 
@@ -345,7 +356,8 @@ another client home. Each `<session-name>--<access>--<client-cn>` directory cont
 | `client.key` | Locally generated private key |
 | `identity.pem` | Client certificate and private key for TLS |
 
-Protect private-key files and backups. Entries and append history live on the server.
+The client refuses to overwrite an existing enrollment directory. Protect
+private-key files and backups. Entries and append history live on the server.
 
 ### Session resolution
 
@@ -368,7 +380,10 @@ The [server guide](server.md#certificate-lifecycle) covers issuer configuration.
 ## Rust SDK
 
 The [client crate](../crates/client/README.md) also builds as a library. It uses the
-same saved enrollments and `CCP_CLIENT_HOME` as the CLI. Run this after enrolling:
+same saved enrollments and `CCP_CLIENT_HOME` as the CLI. To choose a server, pass
+the selector and the exact endpoint from `client.sessions()?` to `session_at`,
+`writable_session_at` or `delete_session_at`. The following example assumes a
+unique server for `my-session`.
 
 ```rust
 use client::{AddBookRequest, AddEntryRequest, AddShelfRequest, CcpClient};

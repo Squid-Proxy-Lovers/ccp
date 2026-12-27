@@ -90,23 +90,51 @@ impl CcpClient {
     }
 
     pub fn delete_session(&self, session_selector: &str) -> anyhow::Result<usize> {
-        storage::delete_session_enrollments(session_selector)
+        storage::delete_session_enrollments(session_selector, None)
+    }
+
+    /// Forget local enrollments only at the exact mTLS endpoint listed by [`Self::sessions`].
+    pub fn delete_session_at(
+        &self,
+        session_selector: &str,
+        endpoint: &str,
+    ) -> anyhow::Result<usize> {
+        storage::delete_session_enrollments(session_selector, Some(endpoint))
     }
 
     pub fn session(&self, session_selector: &str) -> anyhow::Result<SessionClient> {
-        self.select_session(session_selector, false)
+        self.select_session(session_selector, None, false)
+    }
+
+    /// Select a session at the exact mTLS endpoint listed by [`Self::sessions`].
+    pub fn session_at(
+        &self,
+        session_selector: &str,
+        endpoint: &str,
+    ) -> anyhow::Result<SessionClient> {
+        self.select_session(session_selector, Some(endpoint), false)
     }
 
     pub fn writable_session(&self, session_selector: &str) -> anyhow::Result<SessionClient> {
-        self.select_session(session_selector, true)
+        self.select_session(session_selector, None, true)
+    }
+
+    /// Select a writable session at the exact mTLS endpoint listed by [`Self::sessions`].
+    pub fn writable_session_at(
+        &self,
+        session_selector: &str,
+        endpoint: &str,
+    ) -> anyhow::Result<SessionClient> {
+        self.select_session(session_selector, Some(endpoint), true)
     }
 
     fn select_session(
         &self,
         session_selector: &str,
+        endpoint: Option<&str>,
         require_write: bool,
     ) -> anyhow::Result<SessionClient> {
-        let enrollment = storage::select_enrollment(session_selector, require_write)?;
+        let enrollment = storage::select_enrollment(session_selector, endpoint, require_write)?;
         Ok(SessionClient { enrollment })
     }
 }
