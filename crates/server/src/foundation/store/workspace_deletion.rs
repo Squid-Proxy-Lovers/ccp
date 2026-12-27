@@ -51,7 +51,11 @@ impl AccessStore<'_> {
         self.mutate(|tx| {
             if let Some(old) = job(tx, request.workspace_id)? {
                 readable(tx, actor, &old, now)?;
-                if old.public.operation_id != request.operation_id || old.actor != actor
+                let issuer = match actor {
+                    Actor::LinkedKey(id, _) => Actor::AdminKey(id),
+                    _ => actor,
+                };
+                if old.public.operation_id != request.operation_id || old.actor != issuer
                     || old.expected_revision != request.expected_revision {
                     return Err(ContentError::Conflict.into());
                 }
@@ -61,7 +65,7 @@ impl AccessStore<'_> {
             let revision: i64 = tx.query_row("SELECT revision FROM ccp_workspace_lifecycle WHERE workspace_id=?1", [request.workspace_id.to_string()], |r| r.get(0))?;
             if u64::try_from(revision)? != request.expected_revision { return Err(ContentError::Conflict.into()); }
             let principal = principal(tx, actor)?;
-            let (kind, actor_id) = match actor { Actor::Admin(id) => ("admin",id), Actor::AdminKey(id) => ("key",id), Actor::Credential(_) => return Err(ContentError::Forbidden.into()) };
+            let (kind, actor_id) = match actor { Actor::Admin(id) => ("admin",id), Actor::AdminKey(id) | Actor::LinkedKey(id,_) => ("key",id), Actor::Credential(_) => return Err(ContentError::Forbidden.into()) };
             require_changed(tx.execute("INSERT INTO ccp_workspace_deletions(workspace_id,operation_id,actor_kind,actor_id,principal_id,expected_revision,started_at) VALUES(?1,?2,?3,?4,?5,?6,?7)",
                 params![request.workspace_id.to_string(),request.operation_id.to_string(),kind,actor_id.to_string(),principal.to_string(),revision,now]).map_err(content_conflict)?)?;
             require_changed(tx.execute("UPDATE ccp_workspaces SET state='purged',name='',owner_admin_id=NULL WHERE id=?1 AND state='archived'", [request.workspace_id.to_string()])?)?;
@@ -164,7 +168,7 @@ fn job(db: &Connection, workspace: Uuid) -> anyhow::Result<Option<Job>> {
 fn principal(db: &Connection, actor: Actor) -> anyhow::Result<Uuid> {
     match actor {
         Actor::Admin(id) => Ok(id),
-        Actor::AdminKey(id) => parse_id(db.query_row(
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => parse_id(db.query_row(
             "SELECT admin_id FROM ccp_admin_keys WHERE id=?1",
             [id.to_string()],
             |r| r.get(0),
@@ -189,7 +193,7 @@ fn readable(db: &Connection, actor: Actor, value: &Job, now: i64) -> anyhow::Res
             )?,
             // The terminal fence already removes the key's workspace role.
             // Never bypass normal key authentication to expose a receipt.
-            Actor::AdminKey(_) => false,
+            Actor::AdminKey(_) | Actor::LinkedKey(_, _) => false,
             Actor::Admin(_) | Actor::Credential(_) => false,
         };
         if owned {

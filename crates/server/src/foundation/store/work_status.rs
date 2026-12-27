@@ -133,6 +133,6 @@ fn parts(actor: Actor) -> (&'static str, Uuid) {
     match actor {
         Actor::Credential(id) => ("credential", id),
         Actor::Admin(id) => ("admin", id),
-        Actor::AdminKey(id) => ("key", id),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => ("key", id),
     }
 }

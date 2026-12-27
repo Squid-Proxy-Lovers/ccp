@@ -83,14 +83,14 @@ fn fingerprint(scope: GuidanceScope, request: &GuidanceSave) -> anyhow::Result<V
 fn parts(actor: Actor) -> anyhow::Result<(&'static str, Uuid)> {
     match actor {
         Actor::Admin(id) => Ok(("admin", id)),
-        Actor::AdminKey(id) => Ok(("key", id)),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => Ok(("key", id)),
         Actor::Credential(_) => Err(ContentError::Forbidden.into()),
     }
 }
 fn publisher(db: &Connection, actor: Actor, now: i64) -> anyhow::Result<GuidancePublisher> {
     let principal_id = match actor {
         Actor::Admin(id) => id,
-        Actor::AdminKey(id) => parse_id(db.query_row(
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => parse_id(db.query_row(
             "SELECT admin_id FROM ccp_admin_keys WHERE id=?1",
             [id.to_string()],
             |r| r.get(0),

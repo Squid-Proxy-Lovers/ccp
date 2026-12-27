@@ -59,6 +59,7 @@ pub(super) fn start(
         token,
         Flow {
             registration: reg.id,
+            revision: reg.revision,
             provider,
             origin: reg.origin,
             intent,
@@ -134,7 +135,10 @@ fn receive(state: &State, store: &AccessStore<'_>, input: &Input) -> Result<Inte
     };
     let code = code(input, flow.provider, csrf)?;
     let config = current(store, &flow)?;
-    let subject = providers::verify(state, &config, &code, proof)?;
+    let (subject, roles) = providers::verify(state, &config, &code, proof)?;
+    if flow.intent != Intent::Test && !config.policy.accepts(&roles, false) {
+        return Err(Error::Forbidden);
+    }
     let link = if flow.intent == Intent::Login {
         Some(
             store
@@ -146,7 +150,11 @@ fn receive(state: &State, store: &AccessStore<'_>, input: &Input) -> Result<Inte
     } else {
         None
     };
-    flow.phase = Phase::Verified { subject, link };
+    flow.phase = Phase::Verified {
+        subject,
+        link,
+        roles,
+    };
     let intent = flow.intent;
     flows.put(token.into(), flow)?;
     Ok(intent)
@@ -170,7 +178,12 @@ pub(super) fn finish(
     if binding(state, input)? != flow.browser {
         return Err(Error::Forbidden);
     }
-    let Phase::Verified { subject, link } = flow.phase else {
+    let Phase::Verified {
+        subject,
+        link,
+        roles,
+    } = flow.phase
+    else {
         return Err(Error::Forbidden);
     };
     if flow.intent == Intent::Login {
@@ -181,11 +194,28 @@ pub(super) fn finish(
             .filter(|grant| Some(grant.id) == link)
             .ok_or(Error::Forbidden)?;
         let identity = handlers::identity(store, grant.key, now)?;
-        return handlers::issue(state, input, identity, Some(grant.id), now);
+        let instance = identity.scope == AdminKeyScope::Instance;
+        if !reg.policy.accepts(&roles, instance) {
+            return Err(Error::Forbidden);
+        }
+        let access = reg.policy.scope(grant.id, reg.revision, &roles, instance);
+        return handlers::issue(state, input, identity, Some(access), now);
     }
-    direct(state, store, input, now, flow.intent == Intent::Test)?;
+    let key = direct(state, store, input, now, flow.intent == Intent::Test)?;
     if flow.intent == Intent::Test {
+        if reg.revision.is_some() {
+            return response::success(json!({"intent":"test","provider":reg.provider,
+                "workspace_access":reg.policy.accepts(&roles,false),
+                "instance_access":reg.policy.accepts(&roles,true)}));
+        }
         return response::success(json!({"intent":"test","provider":reg.provider}));
+    }
+    let identity = handlers::identity(store, key, now)?;
+    if !reg
+        .policy
+        .accepts(&roles, identity.scope == AdminKeyScope::Instance)
+    {
+        return Err(Error::Forbidden);
     }
     let ticket = Uuid::new_v4();
     let reply = response::success(

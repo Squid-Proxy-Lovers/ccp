@@ -63,6 +63,14 @@ impl Permissions {
             .map_err(Into::into)
     }
 
+    pub(crate) fn retain(&mut self, keep: impl Fn(Action) -> bool) {
+        self.0.retain(|name| {
+            ACTIONS
+                .iter()
+                .any(|(action, known)| name == known && keep(*action))
+        });
+    }
+
     pub(crate) fn includes(&self, name: &str) -> bool {
         self.0
             .binary_search_by(|item| item.as_str().cmp(name))

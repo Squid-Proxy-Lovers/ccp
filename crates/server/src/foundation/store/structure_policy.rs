@@ -48,7 +48,7 @@ impl AccessStore<'_> {
             require_owner(tx, actor, workspace, now)?;
             let (kind, id) = match actor {
                 Actor::Admin(id) => ("admin", id),
-                Actor::AdminKey(id) => ("key", id),
+                Actor::AdminKey(id) | Actor::LinkedKey(id, _) => ("key", id),
                 Actor::Credential(_) => return Err(ContentError::Forbidden.into()),
             };
             let next = Policy {

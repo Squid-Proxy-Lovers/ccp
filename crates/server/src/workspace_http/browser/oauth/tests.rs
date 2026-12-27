@@ -9,6 +9,7 @@ use harness::{Browser, Fixture, data};
 use serde_json::Value;
 mod doubles;
 mod harness;
+mod roles;
 
 #[tokio::test]
 async fn discord_disabled_setup_test_explicit_link_login_logout_and_removal() {
@@ -331,6 +332,8 @@ fn minimal_discord_scope_and_expired_flow() {
         origin: "https://ccp.example".into(),
         client_id: "123".into(),
         tenant: String::new(),
+        revision: None,
+        policy: Default::default(),
         enabled: true,
     };
     let url = url::Url::parse(&providers::authorize(&reg, "state", "proof").unwrap()).unwrap();
@@ -346,6 +349,7 @@ fn minimal_discord_scope_and_expired_flow() {
     let flows = Flows::default();
     let flow = Flow {
         registration: reg.id,
+        revision: None,
         provider: reg.provider,
         origin: reg.origin.clone(),
         intent: Intent::Login,
@@ -365,7 +369,8 @@ fn a_full_set_of_provider_sessions_leaves_room_for_direct_recovery() {
     let sessions = Sessions::new().unwrap();
     let now = crate::instance_tls::now().unwrap();
     let key = Uuid::new_v4();
-    let link = Some(Uuid::new_v4());
+    let link =
+        Some(crate::foundation::oauth::Policy::default().scope(Uuid::new_v4(), None, &[], false));
     let origin = "https://panel.example";
     let mut issued = 0;
     while sessions

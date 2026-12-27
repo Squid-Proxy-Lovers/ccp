@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+mod roles;
 use crate::foundation::admin::live_admin_key;
+pub use roles::LinkedAccess;
+pub(crate) use roles::Policy;
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 
@@ -31,6 +34,8 @@ pub(crate) struct Registration {
     // A Slack team or a Discord guild. Only Discord allows an empty restriction.
     pub tenant: String,
     pub enabled: bool,
+    pub revision: Option<Uuid>,
+    pub policy: Policy,
 }
 
 pub(crate) struct Link {
@@ -45,20 +50,32 @@ impl AccessStore<'_> {
         provider: Provider,
     ) -> anyhow::Result<Option<Registration>> {
         let row=self.connection.query_row(
-            "SELECT id, origin, client_id, tenant, enabled FROM ccp_oauth_providers WHERE provider=?1",
+            "SELECT p.id, p.origin, p.client_id, p.tenant, p.enabled,r.revision,r.policy
+             FROM ccp_oauth_providers p LEFT JOIN ccp_discord_role_policies r ON p.id=r.registration WHERE provider=?1",
             [provider.name()],
-            |row| Ok((row.get::<_,String>(0)?,row.get(1)?,row.get(2)?,row.get(3)?,row.get(4)?))
+            |row| Ok((row.get::<_,String>(0)?,row.get(1)?,row.get(2)?,row.get::<_,String>(3)?,row.get(4)?,row.get::<_,Option<String>>(5)?,row.get::<_,Option<String>>(6)?))
         ).optional()?;
-        row.map(|(id, origin, client_id, tenant, enabled)| {
-            Ok(Registration {
-                id: parse_id(id)?,
-                provider,
-                origin,
-                client_id,
-                tenant,
-                enabled,
-            })
-        })
+        row.map(
+            |(id, origin, client_id, tenant, enabled, revision, policy)| {
+                let policy = if let Some(json) = policy {
+                    let policy: Policy = serde_json::from_str(&json)?;
+                    anyhow::ensure!(provider == Provider::Discord && policy.valid(&tenant));
+                    policy
+                } else {
+                    Policy::default()
+                };
+                Ok(Registration {
+                    id: parse_id(id)?,
+                    revision: revision.map(parse_id).transpose()?,
+                    policy,
+                    provider,
+                    origin,
+                    client_id,
+                    tenant,
+                    enabled,
+                })
+            },
+        )
         .transpose()
     }
 
@@ -204,12 +221,5 @@ impl AccessStore<'_> {
                 })
             })
             .transpose()
-    }
-
-    pub(crate) fn oauth_active(&self, key: Uuid, id: Uuid) -> anyhow::Result<bool> {
-        Ok(self.connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM ccp_oauth_links l JOIN ccp_oauth_providers p ON p.id=l.registration
-             WHERE l.id=?1 AND l.key_id=?2 AND p.enabled=1)",
-            params![id.to_string(),key.to_string()], |row| row.get(0))?)
     }
 }

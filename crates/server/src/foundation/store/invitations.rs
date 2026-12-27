@@ -255,7 +255,7 @@ fn insert_invitation(
 ) -> anyhow::Result<IssuedInvitation> {
     let (kind, issuer) = match actor {
         Actor::Admin(id) => ("admin", id),
-        Actor::AdminKey(id) => ("admin_key", id),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => ("admin_key", id),
         Actor::Credential(_) => bail!("client credentials cannot issue invitations"),
     };
     let issued = IssuedInvitation::generate()?;

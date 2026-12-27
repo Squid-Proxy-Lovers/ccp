@@ -62,7 +62,7 @@ impl AccessStore<'_> {
             }
             let (kind, issuer) = match actor {
                 Actor::Admin(id) => ("admin", id),
-                Actor::AdminKey(id) => ("admin_key", id),
+                Actor::AdminKey(id) | Actor::LinkedKey(id,_) => ("admin_key", id),
                 Actor::Credential(_) => bail!("client credentials cannot issue recovery invitations"),
             };
             let issued = IssuedRecoveryInvitation::generate()?;

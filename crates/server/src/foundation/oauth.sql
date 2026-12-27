@@ -22,3 +22,10 @@ AFTER UPDATE OF revoked_at ON ccp_admin_keys WHEN NEW.revoked_at IS NOT NULL
 BEGIN
     DELETE FROM ccp_oauth_links WHERE key_id = NEW.id;
 END;
+
+-- Each save, including a reset, invalidates earlier Discord sessions and flows.
+CREATE TABLE IF NOT EXISTS ccp_discord_role_policies (
+    registration TEXT PRIMARY KEY NOT NULL REFERENCES ccp_oauth_providers(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL,
+    policy TEXT NOT NULL CHECK (json_valid(policy))
+);

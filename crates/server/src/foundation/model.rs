@@ -9,6 +9,8 @@ use uuid::Uuid;
 pub enum Actor {
     Admin(Uuid),
     AdminKey(Uuid),
+    /// An OAuth session with a live link and an optional workspace restriction.
+    LinkedKey(Uuid, super::oauth::LinkedAccess),
     Credential(Uuid),
 }
 

@@ -41,7 +41,7 @@
     <Input id={provider + '-secret'} name="secret" required type="password" autocomplete="off" maxlength={1024} disabled={busy} />
   </Field>
   <Field id={provider + '-tenant'} label={discord ? 'Discord server ID (optional)' : 'Slack workspace ID'}
-    hint={discord ? 'Leave blank to allow linked accounts from any server.' : 'Only members of this Slack workspace can sign in.'}>
+    hint={discord ? 'Enter a server ID to require membership and set role rules. Leave blank for any linked account.' : 'Only members of this Slack workspace can sign in.'}>
     <Input id={provider + '-tenant'} name="tenant" required={!discord} maxlength={64} spellcheck={false}
       aria-describedby={provider + '-tenant-hint'} pattern={discord ? '[1-9][0-9]*' : 'T[A-Z0-9]+'} disabled={busy} />
   </Field>

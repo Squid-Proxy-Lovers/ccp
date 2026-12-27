@@ -428,7 +428,7 @@ fn validate_actor(connection: &Connection, actor: Actor, now: i64) -> anyhow::Re
             authenticated_client(connection, id, now)?;
         }
         Actor::Admin(id) => require_enabled_principal(connection, id)?,
-        Actor::AdminKey(id) => {
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => {
             if super::admin::live_admin_key(connection, id, now)?.is_none() {
                 bail!("admin key is not valid");
             }
@@ -538,7 +538,7 @@ fn audit_actor(
     Ok(match actor {
         Actor::Admin(id) => ("admin", id, None),
         Actor::Credential(id) => ("credential", id, None),
-        Actor::AdminKey(key) => {
+        Actor::AdminKey(key) | Actor::LinkedKey(key, _) => {
             let principal = parse_id(connection.query_row(
                 "SELECT admin_id FROM ccp_admin_keys WHERE id = ?1",
                 [key.to_string()],

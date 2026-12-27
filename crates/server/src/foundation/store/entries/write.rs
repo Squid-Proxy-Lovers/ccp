@@ -151,7 +151,7 @@ fn insert_version(
     let (client, admin) = match actor {
         Actor::Credential(id) => (Some(authenticated_client(tx, id, now)?), None),
         Actor::Admin(id) => (None, Some(id)),
-        Actor::AdminKey(id) => {
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => {
             let principal: String = tx.query_row(
                 "SELECT admin_id FROM ccp_admin_keys WHERE id=?1",
                 [id.to_string()],

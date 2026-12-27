@@ -56,7 +56,9 @@ pub(super) fn summary(value: domain::EntrySummary) -> api::EntrySummary {
 pub(super) fn revision(value: domain::EntryRevision) -> api::EntryRevision {
     let actor = match value.actor {
         Actor::Admin(id) => api::ContentActor::Admin(id.to_string()),
-        Actor::AdminKey(id) => api::ContentActor::AdminKey(id.to_string()),
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => {
+            api::ContentActor::AdminKey(id.to_string())
+        }
         Actor::Credential(id) => api::ContentActor::Credential(id.to_string()),
     };
     api::EntryRevision {

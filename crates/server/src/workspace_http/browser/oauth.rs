@@ -53,13 +53,24 @@ enum Intent {
 }
 
 enum Phase {
-    Started { state: String, proof: String },
-    Verified { subject: String, link: Option<Uuid> },
-    Reviewed { subject: String, ticket: Uuid },
+    Started {
+        state: String,
+        proof: String,
+    },
+    Verified {
+        subject: String,
+        link: Option<Uuid>,
+        roles: Vec<String>,
+    },
+    Reviewed {
+        subject: String,
+        ticket: Uuid,
+    },
 }
 
 struct Flow {
     registration: Uuid,
+    revision: Option<Uuid>,
     provider: Provider,
     origin: String,
     intent: Intent,
@@ -130,6 +141,7 @@ fn registration(store: &AccessStore<'_>, provider: Provider) -> Result<Registrat
 fn current(store: &AccessStore<'_>, flow: &Flow) -> Result<Registration, Error> {
     let reg = registration(store, flow.provider)?;
     if reg.id != flow.registration
+        || reg.revision != flow.revision
         || reg.origin != flow.origin
         || (!reg.enabled && flow.intent != Intent::Test)
     {
@@ -188,7 +200,7 @@ pub(super) fn route(
         "start" => exchange::start(state, store, input, now),
         "finish" => exchange::finish(state, store, input, now),
         "link" => exchange::link(state, store, input, now),
-        "unlink" | "configure" | "enable" | "remove" => {
+        "roles" | "unlink" | "configure" | "enable" | "remove" => {
             config::change(state, store, input, now, action)
         }
         _ => Err(Error::NotFound),

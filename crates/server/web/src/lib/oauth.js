@@ -39,14 +39,20 @@ export async function reviewProvider(app) {
     if (!Object.hasOwn(providers, result.provider)) throw new Error();
     const name = providers[result.provider];
     if (result.intent === 'test') {
-      app.notice(name + ' connection verified. No account was linked.', 'success');
+      if (result.provider === 'discord' && typeof result.instance_access === 'boolean') {
+        const access = result.instance_access ? 'Your roles pass both sign-in checks.'
+          : result.workspace_access ? 'Your roles pass workspace sign-in only.' : 'Your roles block sign-in.';
+        app.notice('Discord connected. ' + access + ' No account was linked.', result.instance_access ? 'success' : 'warning');
+      } else {
+        app.notice(name + ' connection verified. No account was linked.', 'success');
+      }
       return;
     }
     if (result.intent !== 'link' || !result.subject || !result.ticket) throw new Error();
     const key = app.session.identity;
     const confirmed = await app.confirmAction({
       title: 'Link ' + name + ' to this key?',
-      body: 'This account will be able to sign in with all current permissions of this key. Only link your own account.',
+      body: 'This account can sign in with up to this key’s permissions. Only link your own account.',
       details: [
         {label: name + ' user ID', value: result.subject, identifier: true},
         ...(result.tenant ? [{label: result.provider === 'slack' ? 'Workspace ID' : 'Server ID', value: result.tenant, identifier: true}] : []),

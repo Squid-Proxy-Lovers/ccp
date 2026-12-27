@@ -127,7 +127,7 @@ pub(super) fn verify(
     config: &Registration,
     code: &str,
     proof: &str,
-) -> Result<String, Error> {
+) -> Result<(String, Vec<String>), Error> {
     let _permit = state
         .browser_sessions
         .flows
@@ -165,7 +165,7 @@ async fn exchange(
     secret: &str,
     code: &str,
     proof: &str,
-) -> Result<String, Error> {
+) -> Result<(String, Vec<String>), Error> {
     let redirect = callback(config);
     let mut form = vec![
         ("grant_type", "authorization_code"),
@@ -192,7 +192,9 @@ async fn exchange(
     }
     match config.provider {
         Provider::Discord => discord(http, config, &token.access_token).await,
-        Provider::Slack => slack::verify(http, config, proof, &token).await,
+        Provider::Slack => slack::verify(http, config, proof, &token)
+            .await
+            .map(|subject| (subject, vec![])),
     }
 }
 
@@ -208,7 +210,11 @@ struct Member {
     roles: Vec<String>,
 }
 
-async fn discord(http: &Http, config: &Registration, token: &str) -> Result<String, Error> {
+async fn discord(
+    http: &Http,
+    config: &Registration,
+    token: &str,
+) -> Result<(String, Vec<String>), Error> {
     let user: User = http
         .fetch(
             http.client
@@ -227,11 +233,15 @@ async fn discord(http: &Http, config: &Registration, token: &str) -> Result<Stri
         let Member {
             pending,
             user: member,
-            roles: _roles,
+            roles,
         } = http.fetch(http.client.get(url).bearer_auth(token)).await?;
-        if pending || member.is_some_and(|member| member.id != user.id) {
+        if pending
+            || !roles.iter().all(|id| snowflake(id))
+            || member.is_some_and(|member| member.id != user.id)
+        {
             return Err(Error::Forbidden);
         }
+        return Ok((user.id, roles));
     }
-    Ok(user.id)
+    Ok((user.id, vec![]))
 }

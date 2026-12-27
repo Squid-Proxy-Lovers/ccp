@@ -93,7 +93,7 @@ fn candidates(
             "b.credential_id=?1 AND g.revoked_at IS NULL AND NOT EXISTS(SELECT 1 FROM ccp_binding_revocations v WHERE v.credential_id=b.credential_id AND v.grant_id=b.grant_id)",
             id,
         )),
-        Actor::AdminKey(id) => {
+        Actor::AdminKey(id) | Actor::LinkedKey(id, _) => {
             let scope: Option<String> = connection.query_row(
                 "SELECT workspace_id FROM ccp_admin_keys WHERE id=?1",
                 [id.to_string()],

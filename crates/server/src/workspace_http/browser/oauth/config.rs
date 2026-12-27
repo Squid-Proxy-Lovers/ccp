@@ -46,6 +46,8 @@ pub(super) fn account(
             "configuration":instance.then(||json!({
                 "id":reg.id.to_string(),"client_id":reg.client_id,"callback":callback(&reg),
                 "here":reg.origin==input.target_origin,
+                "roles":(session.link.is_none() && provider == Provider::Discord)
+                    .then(|| json!({"revision":reg.revision.map(|id|id.to_string()),"policy":reg.policy})),
             }))
         }));
     }
@@ -106,6 +108,8 @@ pub(super) fn change(
                 client_id: data.client_id,
                 tenant: data.tenant,
                 enabled: false,
+                revision: None,
+                policy: Default::default(),
             };
             secrets::save(dir, config.id, &data.client_secret)?;
             let saved = store.oauth_configure(key, &config, now);
@@ -117,6 +121,34 @@ pub(super) fn change(
                     Error::Conflict
                 });
             }
+        }
+        "roles" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Update {
+                id: String,
+                revision: Option<String>,
+                tenant: String,
+                policy: crate::foundation::oauth::Policy,
+            }
+            let data: Update = dispatch::decode(&input.body)?;
+            let reg = registration(store, Provider::Discord)?;
+            let revision = data.revision.as_deref().map(dispatch::id).transpose()?;
+            if reg.id != dispatch::id(&data.id)?
+                || reg.origin != input.target_origin
+                || reg.revision != revision
+            {
+                return Err(Error::Conflict);
+            }
+            if !providers::snowflake(&data.tenant)
+                || (!reg.tenant.is_empty() && reg.tenant != data.tenant)
+                || !data.policy.valid(&data.tenant)
+            {
+                return Err(Error::BadRequest);
+            }
+            store
+                .oauth_save_roles(key, &reg, &data.tenant, &data.policy, now)
+                .map_err(|e| response::operation(e, Error::Conflict))?;
         }
         "unlink" => {
             let data: Target = dispatch::decode(&input.body)?;

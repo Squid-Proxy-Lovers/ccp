@@ -18,7 +18,7 @@ const PER_KEY: usize = 32;
 const PER_WORKSPACE: usize = 128;
 const INSTANCE_RESERVE: usize = 64;
 struct Record {
-    link: Option<Uuid>,
+    link: Option<crate::foundation::oauth::LinkedAccess>,
     key_id: Uuid,
     // A quota partition only; current scope always comes from the live key.
     workspace: Option<Uuid>,
@@ -34,10 +34,18 @@ pub(in crate::workspace_http) struct Sessions {
     records: Mutex<HashMap<[u8; 32], Record>>,
 }
 pub(super) struct Resolved {
-    pub link: Option<Uuid>,
+    pub link: Option<crate::foundation::oauth::LinkedAccess>,
     pub key_id: Uuid,
     pub expires_at: i64,
     pub csrf: String,
+}
+impl Resolved {
+    pub(super) fn actor(&self) -> Actor {
+        match self.link {
+            Some(access) => Actor::LinkedKey(self.key_id, access),
+            None => Actor::AdminKey(self.key_id),
+        }
+    }
 }
 pub(super) struct Issued {
     pub token: String,
@@ -71,9 +79,11 @@ impl Sessions {
         origin: &str,
         previous: Option<&str>,
         now: i64,
-        link: Option<Uuid>,
+        link: Option<crate::foundation::oauth::LinkedAccess>,
     ) -> Result<Issued, Error> {
-        let age = if link.is_some() { OAUTH_AGE } else { MAX_AGE };
+        let age = link.map_or(MAX_AGE, |access| {
+            OAUTH_AGE.min(u64::from(access.minutes) * 60)
+        });
         let token = hex(&random()?);
         let digest = hash(&token);
         let expires_at = now
