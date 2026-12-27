@@ -177,6 +177,14 @@ impl Updates {
         self.status.lock().map_err(|_poisoned| Error::Unavailable)
     }
 
+    pub(super) fn available_version(&self) -> Option<String> {
+        let status = self.status.try_lock().ok()?;
+        if status.available && status.state == Phase::Idle && status.error.is_none() {
+            return status.latest.clone();
+        }
+        None
+    }
+
     fn set_mode(
         &self,
         status: &mut Status,

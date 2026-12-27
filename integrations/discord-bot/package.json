@@ -1,0 +1,8 @@
+{
+  "name": "ccp-discord-bot",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.15.0" },
+  "scripts": { "test": "node --test" },
+  "dependencies": { "discord-interactions": "4.4.0" }
+}

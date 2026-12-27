@@ -153,6 +153,26 @@ pub(super) fn admin_capability(
     }
 }
 
+pub(super) fn unrestricted_owner_key(
+    db: &Connection,
+    key: Uuid,
+    workspace: Uuid,
+    now: i64,
+) -> anyhow::Result<bool> {
+    let Some((principal, Some(scope))) = live_admin_key(db, key, now)? else {
+        return Ok(false);
+    };
+    if scope != workspace {
+        return Ok(false);
+    }
+    let Some((state, Some(owner))) = workspace_state(db, workspace)? else {
+        return Ok(false);
+    };
+    Ok(state == "active"
+        && owner == principal.to_string()
+        && Limits::load(db, workspace, principal, Some(key))?.unrestricted())
+}
+
 fn workspace_state(
     connection: &Connection,
     workspace: Uuid,

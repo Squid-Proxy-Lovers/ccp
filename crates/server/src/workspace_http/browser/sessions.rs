@@ -11,11 +11,14 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 
 pub(super) const MAX_AGE: u64 = 8 * 60 * 60;
+// Re-establish provider membership frequently without retaining access tokens.
+const OAUTH_AGE: u64 = 15 * 60;
 const TOTAL: usize = 1024;
 const PER_KEY: usize = 32;
 const PER_WORKSPACE: usize = 128;
 const INSTANCE_RESERVE: usize = 64;
 struct Record {
+    link: Option<Uuid>,
     key_id: Uuid,
     // A quota partition only; current scope always comes from the live key.
     workspace: Option<Uuid>,
@@ -25,22 +28,26 @@ struct Record {
 }
 
 pub(in crate::workspace_http) struct Sessions {
+    pub(super) flows: oauth::Flows,
     secret: [u8; 32],
     records: Mutex<HashMap<[u8; 32], Record>>,
 }
 pub(super) struct Resolved {
+    pub link: Option<Uuid>,
     pub key_id: Uuid,
     pub expires_at: i64,
     pub csrf: String,
 }
 pub(super) struct Issued {
     pub token: String,
+    pub age: u64,
     pub session: Resolved,
 }
 
 impl Sessions {
     pub(in crate::workspace_http) fn new() -> Result<Self, Error> {
         Ok(Self {
+            flows: oauth::Flows::default(),
             secret: random()?,
             records: Mutex::new(HashMap::new()),
         })
@@ -53,15 +60,27 @@ impl Sessions {
         previous: Option<&str>,
         now: i64,
     ) -> Result<Issued, Error> {
+        self.issue_bound(key_id, workspace, origin, previous, now, None)
+    }
+    pub(super) fn issue_bound(
+        &self,
+        key_id: Uuid,
+        workspace: Option<Uuid>,
+        origin: &str,
+        previous: Option<&str>,
+        now: i64,
+        link: Option<Uuid>,
+    ) -> Result<Issued, Error> {
+        let age = if link.is_some() { OAUTH_AGE } else { MAX_AGE };
         let token = hex(&random()?);
         let digest = hash(&token);
         let expires_at = now
-            .checked_add(i64::try_from(MAX_AGE).map_err(|_invalid| Error::Unavailable)?)
+            .checked_add(i64::try_from(age).map_err(|_invalid| Error::Unavailable)?)
             .filter(|_| now >= 0)
             .ok_or(Error::Unavailable)?;
         let at = Instant::now();
         let deadline = at
-            .checked_add(Duration::from_secs(MAX_AGE))
+            .checked_add(Duration::from_secs(age))
             .ok_or(Error::Unavailable)?;
         let mut records = self
             .records
@@ -82,6 +101,8 @@ impl Sessions {
             .count();
         if size >= TOTAL
             || count >= PER_KEY
+            // Leave room for direct key recovery even after many provider logins.
+            || (link.is_some() && count >= PER_KEY - 1)
             || records.contains_key(&digest)
             || (workspace.is_some()
                 && (size >= TOTAL - INSTANCE_RESERVE || scoped >= PER_WORKSPACE))
@@ -95,6 +116,7 @@ impl Sessions {
         records.insert(
             digest,
             Record {
+                link,
                 key_id,
                 workspace,
                 origin: origin.to_owned(),
@@ -103,8 +125,10 @@ impl Sessions {
             },
         );
         Ok(Issued {
+            age,
             token,
             session: Resolved {
+                link,
                 key_id,
                 expires_at,
                 csrf,
@@ -135,6 +159,7 @@ impl Sessions {
             .filter(|r| r.origin == origin)
             .ok_or(Error::Unauthorized)?;
         Ok(Resolved {
+            link: record.link,
             key_id: record.key_id,
             expires_at: record.expires_at,
             csrf: self.csrf(token)?,

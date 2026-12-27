@@ -11,6 +11,8 @@ mod tests {
     mod content;
     #[path = "workspace_preflight/mod.rs"]
     mod preflight;
+    #[path = "workspace_read_summary/mod.rs"]
+    mod read_summary;
     #[path = "workspace_tunnel/mod.rs"]
     mod tunnel;
     use anyhow::Context;

@@ -8,12 +8,53 @@ use crate::foundation::{
     AccessCounts, ContentTotals, DailyActivity, OVERVIEW_MAX_DAYS, WorkspaceOverview,
     WriterActivity,
 };
+use rusqlite::OptionalExtension;
 
 const DAY: i64 = 86_400;
 const EXPIRY_HORIZON: i64 = 7 * DAY;
 const TOP_WRITERS: i64 = 8;
 
 impl AccessStore<'_> {
+    /// A read-only integration must supply the exact principal, workspace and
+    /// current owner it was approved for. ReadContext alone permits archived
+    /// workspaces, instance keys and inherited permissions, so check the
+    /// narrower policy in the same snapshot as the counts.
+    pub(crate) fn workspace_read_summary(
+        &mut self,
+        actor: Actor,
+        workspace: Uuid,
+        principal: Uuid,
+        owner: Uuid,
+        now: i64,
+    ) -> anyhow::Result<(ContentTotals, i64)> {
+        let Actor::AdminKey(key) = actor else {
+            bail!("expected a scoped key");
+        };
+        let tx = self.connection.transaction()?;
+        require_reader(&tx, actor, workspace, now)?;
+        let expiry = tx
+            .query_row(
+                "SELECT k.expires_at FROM ccp_admin_keys k
+             JOIN ccp_workspace_key_permissions p ON p.key_id=k.id
+             JOIN ccp_workspaces w ON w.id=k.workspace_id
+             WHERE k.id=?1 AND w.id=?2 AND k.admin_id=?3 AND w.owner_admin_id=?4
+             AND w.state='active' AND p.permissions='[]' AND k.expires_at>?5",
+                params![
+                    key.to_string(),
+                    workspace.to_string(),
+                    principal.to_string(),
+                    owner.to_string(),
+                    now
+                ],
+                |r| r.get(0),
+            )
+            .optional()?
+            .context("expected an active workspace and expiring read-only key")?;
+        let result = totals(&tx, workspace)?;
+        tx.commit()?;
+        Ok((result, expiry))
+    }
+
     /// Aggregate metrics under the same administrative read authority as
     /// workspace inspection, from one read snapshot. Every query is scoped to
     /// the workspace and returns a bounded number of grouped rows.

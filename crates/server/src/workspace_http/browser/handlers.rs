@@ -34,17 +34,38 @@ pub(super) fn login(
         return Err(Error::Unauthorized);
     };
     let metadata = identity(store, key, now)?;
+    issue(state, input, metadata, None, now)
+}
+
+pub(super) fn issue(
+    state: &State,
+    input: &Input,
+    metadata: AdminKeyIdentity,
+    link: Option<Uuid>,
+    now: i64,
+) -> Result<Reply, Error> {
+    let key = metadata.key_id;
     let workspace = match metadata.scope {
         AdminKeyScope::Instance => None,
         AdminKeyScope::Workspace(id) => Some(id),
     };
     let previous = cookie::read(input.cookie.as_deref(), &cookie::name(state))?;
-    let issued =
+    let issued = if link.is_some() {
+        state.browser_sessions.issue_bound(
+            key,
+            workspace,
+            &input.target_origin,
+            previous,
+            now,
+            link,
+        )?
+    } else {
         state
             .browser_sessions
-            .issue(key, workspace, &input.target_origin, previous, now)?;
+            .issue(key, workspace, &input.target_origin, previous, now)?
+    };
     let mut reply = response::success(view(state, issued.session, metadata))?;
-    cookie::set(&mut reply, state, &issued.token, sessions::MAX_AGE)?;
+    cookie::set(&mut reply, state, &issued.token, issued.age)?;
     Ok(reply)
 }
 pub(super) fn status(
@@ -53,13 +74,13 @@ pub(super) fn status(
     input: &Input,
     now: i64,
 ) -> Result<Reply, Error> {
-    let session = resolve(state, input)?;
+    let session = resolve(state, store, input)?;
     let metadata = identity(store, session.key_id, now)?;
     response::success(view(state, session, metadata))
 }
 pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
     let _: api::Logout = dispatch::decode(&input.body)?;
-    resolve(state, input)?;
+    resolve_cookie(state, input)?;
     let token =
         cookie::read(input.cookie.as_deref(), &cookie::name(state))?.ok_or(Error::Unauthorized)?;
     state.browser_sessions.remove(token)?;

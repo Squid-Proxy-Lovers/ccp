@@ -5,6 +5,7 @@
   import Input from '../lib/ui/Input.svelte';
   import Field from '../lib/ui/Field.svelte';
   import StageFrame from './StageFrame.svelte';
+  import ProviderLogin from './ProviderLogin.svelte';
   import {app} from '../lib/app.svelte';
   import {viewLifetime} from '../lib/viewLifecycle.js';
 
@@ -129,6 +130,7 @@
       </p>
       {@render form()}
 
+      <ProviderLogin />
       <div class="relative mt-3 flex items-center justify-center text-sm text-muted-foreground">
         <button type="button" onclick={copyLink} disabled={busy} aria-describedby="link-warning"
           class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">

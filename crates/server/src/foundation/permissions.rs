@@ -109,6 +109,10 @@ impl Limits {
         self.key.is_some()
     }
 
+    pub(super) fn unrestricted(&self) -> bool {
+        self.account.is_none() && self.key.is_none()
+    }
+
     fn includes(&self, name: &str) -> bool {
         self.account.as_ref().is_none_or(|set| set.includes(name))
             && self.key.as_ref().is_none_or(|set| set.includes(name))
@@ -116,7 +120,7 @@ impl Limits {
 
     pub(super) fn allows(&self, action: Action) -> bool {
         // Unlisted capabilities (including owner powers) cannot be delegated.
-        (self.account.is_none() && self.key.is_none())
+        self.unrestricted()
             || ACTIONS
                 .iter()
                 .any(|&(candidate, name)| candidate == action && self.includes(name))
