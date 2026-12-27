@@ -10,6 +10,7 @@ mod guidance;
 mod initial_window;
 mod invitation_list;
 mod lifecycle;
+mod manager;
 mod overview;
 mod panel;
 mod permissions;

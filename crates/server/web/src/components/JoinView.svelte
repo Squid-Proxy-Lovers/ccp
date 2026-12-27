@@ -19,7 +19,7 @@
   let pasted = $state('');
   let field = $state<HTMLInputElement | null>(null);
   const name = $derived(link ? displayLinkName(link.workspace_name) : '');
-  const action = 'inline-flex min-h-10 items-center gap-1.5 rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
+  const action = 'inline-flex min-h-10 items-center gap-2 rounded outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
   const summary = 'group flex min-h-10 w-fit cursor-pointer list-none items-center gap-2 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden';
 
   async function show(next: Invitation | null, message = '') {
@@ -51,7 +51,7 @@
     {#if link}
       {#key link}
         <div class="flex items-start justify-between gap-4">
-          <h1 id="join-title" tabindex="-1" class="min-w-0 text-4xl leading-[1.08] font-medium tracking-[-0.04em] outline-none [overflow-wrap:anywhere] sm:text-5xl">
+          <h1 id="join-title" tabindex="-1" class="min-w-0 stage-heading outline-none [overflow-wrap:anywhere]">
             Join <bdi>{name}</bdi>
           </h1>
           <WorkspaceAvatar id={link.workspace_id} class="mt-0.5 size-9 sm:size-12" />
@@ -71,9 +71,9 @@
         </div>
       {/key}
     {:else}
-      <h1 id="join-title" tabindex="-1" class="text-4xl leading-[1.08] font-medium tracking-[-0.04em] text-balance outline-none sm:text-5xl">Join a workspace</h1>
-      <p id="join-hint" class="mt-3 text-pretty text-muted-foreground">Paste the full enrollment link from your workspace admin.</p>
-      <form class="mt-8 grid grid-cols-1 gap-5" onsubmit={preview}>
+      <h1 id="join-title" tabindex="-1" class="stage-heading outline-none">Join a workspace</h1>
+      <p id="join-hint" class="mt-2 text-pretty text-muted-foreground">Paste the full enrollment link from your workspace admin.</p>
+      <form class="mt-8 grid grid-cols-1 gap-6" onsubmit={preview}>
         <div class="grid gap-2">
           <label for="join-link" class="sr-only">Enrollment link</label>
           <div class="relative">
@@ -90,13 +90,17 @@
         </div>
         <Button type="submit" class="h-11 w-full">Get join command <ArrowRight aria-hidden="true" /></Button>
       </form>
-      <details class="mt-3">
-        <summary class={summary}>Use the terminal directly <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" /></summary>
-        <Command command="ccp enroll" />
-        <p class="mt-2 text-sm text-muted-foreground">Paste the full link at the hidden prompt.</p>
-      </details>
     {/if}
-    <GettingStarted topic="join" />
+    <div class="mt-4">
+      {#if !link}
+        <details>
+          <summary class={summary}>Use the terminal directly <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" /></summary>
+          <Command command="ccp enroll" />
+          <p class="mt-2 text-sm text-muted-foreground">Paste the full link at the hidden prompt.</p>
+        </details>
+      {/if}
+      <GettingStarted topic="join" />
+    </div>
   </main>
 
   <footer class="flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted-foreground">

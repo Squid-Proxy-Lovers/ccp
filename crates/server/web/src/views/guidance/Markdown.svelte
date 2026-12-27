@@ -16,7 +16,7 @@
       {token.raw}
     {:else if token.type === 'heading'}
       <svelte:element this={token.depth === 1 ? 'h3' : token.depth === 2 ? 'h4' : token.depth === 3 ? 'h5' : 'h6'}
-        class={['font-semibold tracking-tight text-balance', token.depth === 1 ? 'text-xl' : token.depth === 2 ? 'text-lg' : 'text-base']}>
+        class={['font-semibold tracking-tight text-balance', token.depth === 1 ? 'text-base' : token.depth === 2 ? 'text-[15px] leading-6' : 'text-sm leading-6']}>
         {@render render(token.tokens, depth + 1)}
       </svelte:element>
     {:else if token.type === 'paragraph'}
@@ -35,7 +35,7 @@
       <del>{@render render(token.tokens, depth + 1)}</del>
     {:else if token.type === 'list'}
       <svelte:element this={token.ordered ? 'ol' : 'ul'} start={token.start || undefined}
-        class={['space-y-1.5 ps-6 marker:text-muted-foreground', token.ordered ? 'list-decimal' : 'list-disc']}>
+        class={['space-y-2 ps-6 marker:text-muted-foreground', token.ordered ? 'list-decimal' : 'list-disc']}>
         {#each token.items as item, index (index)}
           <li class={item.task ? '-ms-6 list-none' : ''}>{@render render(item.tokens, depth + 1)}</li>
         {/each}
@@ -84,7 +84,7 @@
   {/each}
 {/snippet}
 
-<div dir="auto" class="max-w-prose space-y-3 text-[15px] leading-7 [overflow-wrap:anywhere] [&_li>ul]:mt-1.5 [&_li>ol]:mt-1.5 [&_:is(h3,h4,h5,h6):not(:first-child)]:mt-6">
+<div dir="auto" class="max-w-prose space-y-4 text-[15px] leading-6 [overflow-wrap:anywhere] [&_li>ul]:mt-2 [&_li>ol]:mt-2 [&_:is(h3,h4,h5,h6):not(:first-child)]:mt-8">
   {#if parsed}
     {@render render(parsed)}
   {:else}

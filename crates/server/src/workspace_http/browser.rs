@@ -13,6 +13,7 @@ use hyper::Method;
 
 mod cookie;
 mod handlers;
+mod manager;
 mod oauth;
 mod sessions;
 pub(super) use oauth::callback_path;
@@ -24,7 +25,10 @@ const STATUS: &str = "/api/v1/admin/session";
 const LOGOUT: &str = "/api/v1/admin/session/logout";
 
 pub(super) fn handles(path: &str) -> bool {
-    matches!(path, LOGIN | STATUS | LOGOUT | UPDATES) || path.starts_with("/api/v1/admin/oauth/")
+    matches!(
+        path,
+        LOGIN | STATUS | LOGOUT | UPDATES | manager::PATH | manager::CHAT_PATH
+    ) || path.starts_with("/api/v1/admin/oauth/")
 }
 
 pub(super) fn dispatch(
@@ -40,6 +44,8 @@ pub(super) fn dispatch(
         return oauth::route(state, store, input, now);
     }
     match (&input.method, input.path.as_str()) {
+        (&Method::POST, manager::PATH) => manager::handle(state, store, input, now),
+        (&Method::POST, manager::CHAT_PATH) => manager::chat(state, store, input, now),
         (&Method::GET | &Method::POST, UPDATES) => {
             let session = resolve(state, store, input)?;
             let metadata = handlers::identity(store, session.key_id, now)?;

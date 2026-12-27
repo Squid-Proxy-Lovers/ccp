@@ -58,7 +58,7 @@
   }
 </script>
 
-<form class="mt-3 grid gap-3" onsubmit={submit}>
+<form class="mt-4 grid gap-4" onsubmit={submit}>
   {#if !allowed}
     <p class="text-xs text-muted-foreground">This {kind} draft is read-only. You can copy or discard it.</p>
   {/if}

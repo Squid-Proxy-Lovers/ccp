@@ -6,7 +6,7 @@
   } = $props();
 </script>
 <div class={['grid gap-2', className]}>
-  <label for={id} class="text-sm leading-none font-medium select-none">{label}</label>
+  <label for={id} class="text-sm leading-snug font-medium select-none">{label}</label>
   {@render children()}
   {#if error}<p id={`${id}-error`} class="text-[13px] text-destructive">{error}</p>
   {:else if hint}<p id={`${id}-hint`} class="text-[13px] text-muted-foreground">{hint}</p>{/if}

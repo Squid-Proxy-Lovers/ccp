@@ -291,15 +291,15 @@
 {/snippet}
 
 <section class="@container/board min-w-0 [overflow-wrap:anywhere]" aria-labelledby={`${id}-title`}>
-  <div class={['grid grid-cols-1 items-start gap-x-6 gap-y-3',
+  <div class={['grid grid-cols-1 items-start gap-x-8 gap-y-4',
     standalone && '@min-[44rem]/board:grid-cols-2',
     (intent || needsRefresh) && '[--pane-height:clamp(14rem,40dvh,24rem)]']}>
     <div class="flex min-h-9 flex-wrap items-center justify-between gap-2">
-      <h2 id={`${id}-title`} class="flex items-center gap-2.5 text-base font-semibold tracking-tight @max-[20rem]/board:text-sm">
+      <h2 id={`${id}-title`} class="flex items-center gap-3 section-heading @max-[21rem]/board:gap-2 @max-[21rem]/board:text-base">
         {#if board.scope.kind === 'workspace'}
-          <WorkspaceAvatar id={board.scope.workspace_id} class="size-7" />
+          <WorkspaceAvatar id={board.scope.workspace_id} class="size-8 @max-[21rem]/board:size-6" />
         {:else}
-          <svg viewBox="0 0 16 16" class="size-7 shrink-0 rounded-[24%] text-sky-700 dark:text-sky-300" fill="currentColor" aria-hidden="true">
+          <svg viewBox="0 0 16 16" class="size-8 shrink-0 rounded-[24%] text-sky-700 dark:text-sky-300 @max-[21rem]/board:size-6" fill="currentColor" aria-hidden="true">
             <rect width="16" height="16" opacity=".12" />
             <g shape-rendering="crispEdges">
               <path d="M6 2h4v1h2v1h1v2h1v4h-1v2h-1v1h-2v1H6v-1H4v-1H3v-2H2V6h1V4h1V3h2z" opacity=".42" />
@@ -307,11 +307,11 @@
             </g>
           </svg>
         {/if}
-        <span>{global ? 'Global' : 'Workspace'} <span class="@max-[24rem]/board:sr-only">instructions</span></span>
+        <span>{global ? 'Global' : 'Workspace'} <span class="@max-[27rem]/board:sr-only">instructions</span></span>
       </h2>
       <div class="flex items-center gap-1">
         {#if editable}
-          <div class={['@max-[26rem]/board:[&_[role=tab]]:px-2', standalone && '@min-[44rem]/board:hidden']}>
+          <div class={['flex @max-[27rem]/board:[&_[role=tab]]:px-2', standalone && '@min-[44rem]/board:hidden']}>
             <Tabs label={`${title} view`} bind:value={mode}
               items={[{value: 'source', label: 'Write'}, {value: 'preview', label: 'Preview'}]} />
           </div>
@@ -322,8 +322,8 @@
       </div>
     </div>
     {#if standalone}
-      <h2 class="hidden min-h-9 items-center gap-2 text-base font-semibold tracking-tight @min-[44rem]/board:flex">
-        <Eye aria-hidden="true" class="size-4" /> Markdown preview
+      <h2 class="hidden min-h-9 items-center gap-3 section-heading @min-[44rem]/board:flex">
+        <Eye aria-hidden="true" class="size-5" /> Markdown preview
       </h2>
     {/if}
 
@@ -333,9 +333,9 @@
         <textarea {id} bind:this={editor} form={`${id}-form`} value={text} rows={12} readonly={frozen} oninput={event => updateDraft(event.currentTarget.value)} onscroll={followEditor} dir="auto"
           aria-labelledby={`${id}-title`} aria-invalid={over || undefined} aria-describedby={`${id}-size`}
           placeholder={global ? 'What should agents do in every workspace?' : 'What should agents know about this workspace?'}
-          class="block h-(--pane-height) w-full resize-none scroll-mt-28 rounded-2xl border border-input bg-muted/30 p-4 font-mono text-base leading-7 outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive sm:p-5 sm:text-sm sm:leading-6"></textarea>
+          class="block h-(--pane-height) w-full resize-none scroll-mt-28 rounded-2xl border border-input bg-muted/30 p-[calc(1rem-1px)] font-mono text-base leading-7 outline-none placeholder:font-sans placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-destructive sm:p-[calc(1.5rem-1px)] sm:text-sm sm:leading-6"></textarea>
         {#if !text && !edited && !board.revision}
-          <Button size="sm" class="absolute bottom-4 left-4" variant="secondary" disabled={frozen} onclick={useExample}>
+          <Button size="sm" class="absolute bottom-4 left-4 sm:bottom-6 sm:left-6" variant="secondary" disabled={frozen} onclick={useExample}>
             <Lightbulb aria-hidden="true" /> Use example
           </Button>
         {/if}
@@ -345,7 +345,7 @@
     <!-- This pane scrolls independently, so keyboard users need to focus it even when the text contains no links. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div id={`${id}-preview`} bind:this={preview} role={editable && !standalone ? 'tabpanel' : 'region'} aria-label={`${title} preview`} tabindex="0"
-      class={['h-(--pane-height) min-w-0 overflow-auto rounded-2xl bg-muted/65 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-5 dark:bg-muted/50',
+      class={['h-(--pane-height) min-w-0 overflow-auto rounded-2xl bg-muted/65 p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-6 dark:bg-muted/50',
         editable && mode !== 'preview' && 'hidden', standalone && '@min-[44rem]/board:block']}>
       {#if text.trim()}
         <Markdown {text} />

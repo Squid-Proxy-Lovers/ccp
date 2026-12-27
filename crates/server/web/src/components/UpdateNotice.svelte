@@ -72,7 +72,7 @@
 
 {#if visible && !quiet && release && release !== dismissed && app.view !== 'updates'}
   <aside aria-label="Server update available"
-    class="fixed right-4 bottom-4 z-40 flex w-[min(22rem,calc(100vw-2rem))] items-center gap-4 rounded-2xl border bg-popover p-4 text-popover-foreground shadow-xl motion-safe:animate-[rise_0.35s_ease-out] sm:right-6 sm:bottom-6">
+    class="panel-notices fixed right-4 bottom-4 z-40 flex w-[min(22rem,calc(100vw-2rem))] items-center gap-4 rounded-2xl border bg-popover p-4 text-popover-foreground shadow-xl motion-safe:animate-[rise_0.35s_ease-out] sm:right-6 sm:bottom-6">
     <div class="relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary/[0.08] text-primary">
       <PixelArt swim class="w-8 overflow-visible" />
       <svg aria-hidden="true" class="absolute inset-0 size-full" viewBox="0 0 32 32" fill="currentColor" shape-rendering="crispEdges">

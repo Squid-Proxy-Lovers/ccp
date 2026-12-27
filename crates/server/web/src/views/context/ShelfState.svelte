@@ -59,8 +59,8 @@
 </script>
 
 <article class="space-y-4" aria-labelledby="context-detail-title">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight outline-none">Shelf status</h2>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight outline-none">Shelf status</h2>
     {#if observed}<Badge tone={observed.archived ? 'warning' : 'success'}>{observed.archived ? 'Archived' : 'Active'}</Badge>{/if}
   </div>
   <dl class="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">

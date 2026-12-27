@@ -181,10 +181,10 @@
   }
 </script>
 
-<div class="@container space-y-6 [overflow-wrap:anywhere]">
-  <div class="flex items-start gap-3">
-    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-      <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Reported work</h1>
+<div class="@container page-stack [overflow-wrap:anywhere]">
+  <div class="flex min-h-9 items-start gap-3">
+    <div class="flex min-h-9 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+      <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Reported work</h1>
       {#if !canClear}
         <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
           <LockKeyhole class="size-3.5" aria-hidden="true" />{app.workspace?.archived ? 'Archived' : 'Read-only'}
@@ -198,7 +198,7 @@
       {/if}
     </div>
     <Popover label="How reports work" class="max-h-[65dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
-      triggerClass="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+      triggerClass="grid h-9 w-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
       {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
       {#snippet children()}
         <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
@@ -297,7 +297,7 @@
     </Alert>
   {:else if !page && !intent}
     <Delayed>
-      <div role="status" class="space-y-5">
+      <div role="status" class="space-y-4">
         <span class="sr-only">Loading reports</span>
         <Skeleton class="h-9 w-56" />
         {#each [0, 1, 2, 3] as i (i)}

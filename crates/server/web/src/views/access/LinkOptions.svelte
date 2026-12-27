@@ -64,7 +64,7 @@
   <summary class="flex min-h-9 w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
     Public address settings <ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
   </summary>
-  <div class="mt-2 grid grid-cols-1 gap-4 @min-[32rem]/invite:grid-cols-2">
+  <div class="mt-2 grid grid-cols-1 gap-4 @min-[32rem]/invite:grid-cols-2 @min-[32rem]/invite:gap-x-8">
     <p class="col-span-full text-sm leading-relaxed text-muted-foreground">
       Override these for a different public host or port mapping. The certificate must cover both hostnames, and the client needs a direct mTLS endpoint.
     </p>

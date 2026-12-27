@@ -391,9 +391,11 @@ test('[source] CreateNodeForm.svelte\'s discard assigns discardDraft\'s returned
 
 test('[source] CreateNodeForm.svelte freezes both fields and both buttons', () => {
   assert.match(createNodeForm, /const frozen = \$derived\(formFrozen\(app\.busy, app\.busyKey, key\)\);/);
-  const form = slice(createNodeForm, '<form class="mt-3 grid gap-3"', '</form>');
-  const disabledCount = (form.match(/disabled=\{frozen\}/g) ?? []).length;
-  assert.ok(disabledCount >= 2, `expected name and description to read {frozen}; found ${disabledCount}`);
+  const form = slice(createNodeForm, '<form ', '</form>');
+  assert.match(form, /onsubmit=\{submit\}/);
+  const controls = form.match(/<(?:Input|Button)\b[^>]*>/g) ?? [];
+  assert.equal(controls.length, 4);
+  for (const control of controls) assert.match(control, /disabled=\{frozen\}/);
 });
 
 test('[source] CreateNodeForm.svelte offers Create before Discard, like Workspaces.svelte and InviteForm.svelte', () => {

@@ -29,6 +29,7 @@ struct Record {
 
 pub(in crate::workspace_http) struct Sessions {
     pub(super) flows: oauth::Flows,
+    pub(super) manager: Option<manager::Manager>,
     secret: [u8; 32],
     records: Mutex<HashMap<[u8; 32], Record>>,
 }
@@ -48,6 +49,7 @@ impl Sessions {
     pub(in crate::workspace_http) fn new() -> Result<Self, Error> {
         Ok(Self {
             flows: oauth::Flows::default(),
+            manager: manager::Manager::configured(),
             secret: random()?,
             records: Mutex::new(HashMap::new()),
         })

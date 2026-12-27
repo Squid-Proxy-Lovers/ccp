@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clientLabel} from '../../lib/clientLabel';
   import {ChevronDown, Eraser, Search, X} from '@lucide/svelte';
   import ClientMark from '../../components/ClientMark.svelte';
   import {relative, stamp} from '../../lib/notify.svelte';
@@ -24,8 +25,8 @@
   }
 </script>
 
-<div class="space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-3">
+<div class="space-y-4">
+  <div class="flex flex-wrap items-center justify-between gap-4">
     <Tabs label="Report freshness" bind:value={filter} items={[
       {value: 'all', label: 'All', count: list.counts.all},
       {value: 'fresh', label: 'Fresh', count: list.counts.fresh},
@@ -44,25 +45,29 @@
   </div>
   <span role="status" class="sr-only">{list.rows.length} matching reports on this page</span>
   {#if list.rows.length}
-    <ul aria-label="Status messages" class="grid min-w-0 grid-cols-1 gap-1">
+    <ul aria-label="Status messages" class="-mx-3 grid min-w-0 grid-cols-1 gap-1">
       {#each list.rows as report (report.status_id)}
+        {@const agent = report.agent?.trim()}
         <li class="min-w-0">
           <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
             <summary class="grid min-h-16 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-3 gap-y-2 rounded-xl p-3 outline-none hover:bg-muted/60 group-open:hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring @min-[41rem]:grid-cols-[minmax(10rem,25%)_minmax(0,1fr)_7rem_1rem] @min-[41rem]:gap-x-4 [&::-webkit-details-marker]:hidden">
               <span class="flex min-w-0 items-center gap-3">
                 <ClientMark id={report.client_id} />
-                <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
-                  <bdi class="block truncate font-semibold group-open:whitespace-normal">{report.client_name}</bdi>
-                  {#if report.agent}
-                    <span class="block truncate text-xs text-muted-foreground group-open:whitespace-normal" title="Agent label supplied by the client">
-                      <span class="sr-only">Client-reported agent label </span><bdi>{report.agent}</bdi>
+                <span class="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
+                  {#if agent}
+                    <span class="block truncate font-semibold group-open:whitespace-normal" title="Agent label supplied by the client">
+                      <span class="sr-only">Client-reported agent label </span><bdi>{agent}</bdi>
                     </span>
                   {/if}
+                  <bdi class={['block truncate group-open:whitespace-normal', agent ? 'text-xs text-muted-foreground' : 'font-semibold']} title={report.client_name}>
+                    <span class="group-open:hidden">{clientLabel(report.client_name, report.client_id)}</span>
+                    <span class="hidden group-open:inline">{report.client_name}</span>
+                  </bdi>
                   {#if report.client_disabled}<Badge tone="destructive">Disabled<span class="sr-only"> instance-wide</span></Badge>{/if}
                 </span>
               </span>
-              <span dir="auto" class="col-span-full row-start-2 line-clamp-3 min-w-0 text-sm leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] group-open:line-clamp-none @min-[41rem]:col-span-1 @min-[41rem]:row-start-1 @min-[41rem]:col-start-2">{report.message}</span>
-              <span class="grid max-w-28 gap-0.5 text-right text-xs text-muted-foreground">
+              <span dir="auto" class="col-span-full row-start-2 line-clamp-3 min-w-0 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere] group-open:line-clamp-none @min-[41rem]:col-span-1 @min-[41rem]:row-start-1 @min-[41rem]:col-start-2">{report.message}</span>
+              <span class="grid max-w-28 gap-1 text-right text-xs text-muted-foreground">
                 <span class={report.stale ? 'font-semibold text-warning-text' : 'font-medium'}>
                   {report.stale ? 'Stale' : 'Fresh'}<span class="sr-only"> at last check</span>
                 </span>
@@ -73,7 +78,7 @@
               <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
             </summary>
             <div class="space-y-4 px-3 pt-2 pb-4 @min-[41rem]:pl-14">
-              <dl class="grid min-w-0 grid-cols-1 gap-x-5 gap-y-3 text-xs [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-muted-foreground @min-[36rem]:grid-cols-2">
+              <dl class="grid min-w-0 grid-cols-1 gap-4 text-xs [overflow-wrap:anywhere] [&_dt]:mb-1 [&_dt]:text-muted-foreground @min-[36rem]:grid-cols-2">
                 <div><dt>Reported</dt><dd>{stamp(report.updated_at)}</dd></div>
                 <div><dt>Revision</dt><dd>{report.revision}</dd></div>
                 <div><dt>Client ID</dt><dd class="font-mono text-[11px] break-all">{report.client_id}</dd></div>

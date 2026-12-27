@@ -18,7 +18,7 @@
   {#if open}
     <div class="grid grid-cols-1 gap-4 p-6 [overflow-wrap:anywhere]">
       <div class="space-y-1.5 pr-8">
-        <h2 id="dialog-title" class="text-lg leading-none font-semibold tracking-tight">{title}</h2>
+        <h2 id="dialog-title" class="text-lg leading-tight text-balance font-semibold tracking-tight">{title}</h2>
         {#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
       </div>
       {@render children?.()}

@@ -7,7 +7,7 @@
 </script>
 <div class={cn('flex items-start gap-4 px-5', className)}>
   <div class="min-w-0 flex-1 space-y-1">
-    <svelte:element this={`h${headingLevel}`} class="text-[15px] leading-tight font-semibold tracking-tight">{title}</svelte:element>
+    <svelte:element this={`h${headingLevel}`} class="text-base leading-snug font-semibold tracking-tight">{title}</svelte:element>
     {#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}
   </div>
   {#if action}<div class="flex shrink-0 items-center gap-2">{@render action()}</div>{/if}

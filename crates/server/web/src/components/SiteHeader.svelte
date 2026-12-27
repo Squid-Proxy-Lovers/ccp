@@ -6,6 +6,8 @@
   import MenuItem from '../lib/ui/MenuItem.svelte';
   import Appearance from './Appearance.svelte';
   import WorkspaceAvatar from './WorkspaceAvatar.svelte';
+  import Manager from '../manager/Manager.svelte';
+  import {managerScope} from '../manager/manager';
   import {app} from '../lib/app.svelte';
   import {isInstanceView} from '../lib/instanceViews.js';
   import type {Workspace} from '../lib/types';
@@ -29,7 +31,7 @@
 </script>
 
 <header class="sticky top-0 z-30 shrink-0 bg-background">
-  <div class="mx-auto flex h-16 w-full max-w-[1400px] items-center gap-1 px-4 md:px-6 lg:px-8">
+  <div class="panel-frame flex h-14 items-center gap-1">
     <Button variant="ghost" size="icon" class="-ml-2 lg:hidden" aria-label="Open navigation" onclick={onmenu}><PanelLeft /></Button>
     <div class="min-w-0 flex-1">
       <Menu bind:this={picker} label="Switch workspace" description={current?.name ?? 'Instance'} class="w-[19rem] max-w-[calc(100vw-4.5rem)]"
@@ -78,9 +80,12 @@
     </div>
     <Button variant="ghost" size="icon-sm" aria-label="Refresh" title="Refresh" busy={app.working('refresh')} onclick={onrefresh} class="text-muted-foreground"><RefreshCw /></Button>
     <Appearance />
+    {#if app.session?.manager === 'local' || app.session?.manager === 'connector'}
+      {#key managerScope(app)}<Manager />{/key}
+    {/if}
   </div>
   {#if app.navigationBlocked && (app.dirty || app.pending)}
-    <div class="mx-auto flex w-full max-w-[1400px] items-center gap-2 px-4 pb-2 text-sm md:px-6 lg:px-8">
+    <div class="panel-frame flex items-center gap-2 pb-2 text-sm">
       <TriangleAlert aria-hidden="true" class="size-4 shrink-0 text-warning-text" />
       <p role="status">{app.pending ? 'Resolve the pending request first.' : 'Save or discard your changes first.'}</p>
       <Button variant="ghost" size="icon-sm" aria-label="Dismiss navigation warning" onclick={() => (app.navigationBlocked = false)}>

@@ -11,7 +11,7 @@
   <span class="sr-only">Opening your workspace</span>
   <Delayed>
     <aside class={['hidden shrink-0 flex-col bg-sidebar dark:bg-card lg:flex', compact ? 'w-[4.5rem]' : 'w-60']} aria-hidden="true">
-      <div class="flex h-16 items-center gap-2 px-5">
+      <div class="flex h-14 items-center gap-2 px-5">
         <Logo bare class="size-8 shrink-0" motion="loading" />
         {#if !compact}<span class="text-xl font-semibold tracking-tight">CCP</span>{/if}
       </div>
@@ -25,11 +25,11 @@
       </div>
     </aside>
     <div class="flex min-w-0 flex-1 flex-col">
-      <div class="mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-4 md:px-6 lg:px-8" aria-hidden="true">
+      <div class="panel-frame flex h-14 items-center justify-between" aria-hidden="true">
         <div class="flex items-center gap-3"><Skeleton class="size-6" /><Skeleton class="h-3.5 w-24" /></div>
         <div class="flex gap-2"><Skeleton class="size-8" /><Skeleton class="size-8" /></div>
       </div>
-      <div class="mx-auto w-full max-w-[1400px] p-4 md:p-6 lg:p-8"><PageSkeleton /></div>
+      <div class="panel-frame py-4 md:py-6 lg:pb-8"><PageSkeleton /></div>
     </div>
   </Delayed>
 </div>

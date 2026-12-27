@@ -4,7 +4,7 @@
   const icons = {info: Info, success: CircleCheck, warning: TriangleAlert, destructive: CircleAlert};
   const tones = {info: 'text-muted-foreground', success: 'text-success', warning: 'text-warning', destructive: 'text-destructive'};
 </script>
-<section aria-label="Notifications" class="pointer-events-none fixed right-4 bottom-4 z-[60] flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-2">
+<section aria-label="Notifications" class="panel-notices pointer-events-none fixed right-4 bottom-4 z-[60] flex w-[min(26rem,calc(100vw-2rem))] flex-col gap-2">
   <div role="status" aria-live="polite" class="contents">
     {#each toasts as toast (toast.id)}
       {@const Icon = icons[toast.tone]}

@@ -118,10 +118,10 @@
   const report = (next: Result) => app.effect(() => { outcome = next; });
 </script>
 
-<div class="@container space-y-6 [overflow-wrap:anywhere]">
-  <div class="flex items-center justify-between gap-3">
+<div class="@container page-stack [overflow-wrap:anywhere]">
+  <div class="flex min-h-9 items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Clients &amp; access</h1>
+      <h1 id="page-title" tabindex="-1" class="scroll-mt-20 rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Clients &amp; access</h1>
       {#if workspace.archived}<Badge tone="warning">Archived</Badge>{/if}
     </div>
     <Popover label="How access works" class="max-h-[65dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -169,7 +169,7 @@
         class="@max-[22rem]:[&_[role=tab]]:px-2 @max-[22rem]:[&_[role=tab]]:text-[13px]" />
     {/if}
     {#key generation}
-      <div role={sections.length > 1 ? 'tabpanel' : undefined} aria-label={sections.find(item => item.value === section)?.label} class="space-y-6">
+      <div role={sections.length > 1 ? 'tabpanel' : undefined} aria-label={sections.find(item => item.value === section)?.label} class="space-y-4">
         {#if section === 'clients'}
           <ClientsTab page={grants} after={grantsAfter} error={grantsError} onpage={readGrants} onoutcome={report}
             initialOpen={enrollment?.phase === 'open'} oninvite={manager && !workspace.archived && enrollment && enrollment.phase !== 'open' ? invite : undefined} />

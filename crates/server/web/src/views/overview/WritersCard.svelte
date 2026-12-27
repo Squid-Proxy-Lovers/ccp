@@ -1,4 +1,5 @@
 <script lang="ts">
+  import {clientLabel} from '../../lib/clientLabel';
   import {relative, stamp} from '../../lib/notify.svelte';
   import {share, whole, type Writer} from './types';
   import ClientMark from '../../components/ClientMark.svelte';
@@ -8,8 +9,8 @@
 
 <section class="min-w-0" aria-label="Top writers">
   <div class="flex min-h-9 items-center justify-between gap-3">
-    <h2 class="text-base font-semibold tracking-tight">Top writers</h2>
-    <span class="text-xs text-muted-foreground">{range} days</span>
+    <h2 class="section-heading">Top writers</h2>
+    <span class="tabular text-sm text-muted-foreground">{range} days</span>
   </div>
   {#if writers.length}
     <ol class="mt-2 grid grid-cols-1 gap-1">
@@ -17,8 +18,8 @@
         <li class="flex min-h-14 items-center gap-3">
           <ClientMark id={writer.client_id} />
           <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-medium" title={writer.label}>{writer.label}</p>
-            <time class="block text-xs text-muted-foreground" datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
+            <p class="truncate text-sm font-medium" title={writer.label}>{clientLabel(writer.label, writer.client_id)}</p>
+            <time class="tabular block text-xs text-muted-foreground" datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
               {relative(writer.last_write_at)}
             </time>
           </div>
@@ -30,6 +31,6 @@
       {/each}
     </ol>
   {:else}
-    <p class="mt-4 text-sm text-muted-foreground">No writers in this period.</p>
+    <p class="mt-2 flex min-h-14 items-center text-sm text-muted-foreground">No writers in this period.</p>
   {/if}
 </section>

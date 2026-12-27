@@ -146,7 +146,7 @@
   }
 
   const summary = 'grid min-h-16 cursor-pointer list-none grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring group-open:hover:bg-transparent [&::-webkit-details-marker]:hidden';
-  const heading = 'scroll-mt-20 rounded-sm text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const heading = 'scroll-mt-20 rounded-sm section-heading outline-none focus-visible:ring-2 focus-visible:ring-ring';
   const danger = 'min-h-9 text-destructive hover:text-destructive';
 </script>
 
@@ -196,7 +196,7 @@
   {/if}
 
   <div class="grid min-w-0 grid-cols-1 items-start gap-8 @min-[48rem]/team:grid-cols-2">
-    <section aria-labelledby="team-admins" class="min-w-0 space-y-3">
+    <section aria-labelledby="team-admins" class="min-w-0 space-y-4">
       <div class="flex min-h-9 flex-wrap items-center justify-between gap-2">
         <h2 id="team-admins" tabindex="-1" class={heading}>Administrators</h2>
         {#if !workspace.archived}
@@ -227,7 +227,7 @@
               <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
                 <summary class={summary}>
                   <span aria-hidden="true" class="grid size-8 place-items-center rounded-full bg-foreground/10 text-xs font-semibold">{initials(admin.name)}</span>
-                  <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
+                  <span class="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
                     <bdi class="block truncate font-semibold group-open:whitespace-normal">{admin.name}</bdi>
                     <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <Badge tone={admin.is_owner ? 'info' : 'neutral'}>{admin.is_owner ? 'Owner' : 'Administrator'}</Badge>
@@ -239,7 +239,7 @@
                   </span>
                   <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
                 </summary>
-                <div class="min-w-0 space-y-3 px-3 pt-1 pb-3 @min-[32rem]/team:pl-14">
+                <div class="min-w-0 space-y-4 px-3 pt-1 pb-4 @min-[32rem]/team:pl-14">
                   <dl class="text-xs">
                     <dt class="mb-1 text-muted-foreground">Principal ID</dt>
                     <dd class="font-mono text-[11px] break-all select-all">{admin.id}</dd>
@@ -273,7 +273,7 @@
       {#if admins}{@render pager('admins', adminAfter, admins.next_cursor, readAdmins)}{/if}
     </section>
 
-    <section aria-labelledby="team-keys" class="min-w-0 space-y-3">
+    <section aria-labelledby="team-keys" class="min-w-0 space-y-4">
       <div class="flex min-h-9 items-center justify-between gap-2">
         <h2 id="team-keys" tabindex="-1" class={heading}>Workspace keys</h2>
         <Popover label="About workspace keys" class="max-h-[55dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -313,7 +313,7 @@
                   <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary">
                     <PixelArt icon="key" class="size-4" />
                   </span>
-                  <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
+                  <span class="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
                     <bdi class="block truncate font-semibold group-open:whitespace-normal">{key.name}</bdi>
                     <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                       {#if admin}
@@ -333,7 +333,7 @@
                   </span>
                   <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
                 </summary>
-                <div class="min-w-0 space-y-3 px-3 pt-1 pb-3 @min-[32rem]/team:pl-14">
+                <div class="min-w-0 space-y-4 px-3 pt-1 pb-4 @min-[32rem]/team:pl-14">
                   <dl id={`key-access-${key.id}`} tabindex="-1" class="space-y-2 text-xs outline-none [&_dt]:mb-1 [&_dt]:text-muted-foreground">
                     <div><dt>Key ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.id}</dd></div>
                     <div><dt>Principal ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.principal_id}</dd></div>

@@ -54,7 +54,7 @@
       </defs>
       {#each scale.ticks as tick (tick)}
         <line x1={left} x2={width-right} y1={y(tick)} y2={y(tick)} class="stroke-border" stroke-dasharray={tick ? '2 4' : undefined} />
-        <text x={left-9} y={y(tick)} dy="0.32em" text-anchor="end" class="tabular fill-muted-foreground text-[11px]">{compact.format(tick)}</text>
+        <text x={left-9} y={y(tick)} dy="0.32em" text-anchor="end" class="tabular fill-muted-foreground text-xs">{compact.format(tick)}</text>
       {/each}
       <path d={`${line} V${base} H${left} Z`} fill={`url(#${id})`} />
       {#if priorCounts}
@@ -65,7 +65,7 @@
         {@const item = days[index]}
         {#if item}
           <text x={x(index)} y={height-5} text-anchor={index === days.length-1 ? 'end' : index === 0 ? 'start' : 'middle'}
-            class="fill-muted-foreground text-[11px]">{dayLabel(item.day)}</text>
+            class="fill-muted-foreground text-xs">{dayLabel(item.day)}</text>
         {/if}
       {/each}
       {#if active !== null}

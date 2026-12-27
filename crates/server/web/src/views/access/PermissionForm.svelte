@@ -43,7 +43,7 @@
   }
 </script>
 
-<section class="max-w-6xl space-y-5 [overflow-wrap:anywhere]" aria-labelledby="permissions-title">
+<section class="max-w-6xl space-y-4 [overflow-wrap:anywhere]" aria-labelledby="permissions-title">
   <div class="space-y-2">
     <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" disabled={app.busy} onclick={onclose}>
       <ArrowLeft aria-hidden="true" /> Back to team
@@ -57,7 +57,7 @@
     <p class="font-mono text-xs break-all text-muted-foreground select-all">{target.id}</p>
     {#if !admin.enabled}<p class="text-sm text-warning-text">This account is disabled. The preview applies once it’s enabled.</p>{/if}
   </div>
-  <form class="grid min-w-0 grid-cols-1 gap-5" onsubmit={submit}>
+  <form class="grid min-w-0 grid-cols-1 gap-4" onsubmit={submit}>
     <fieldset class="contents" disabled={app.busy || expired}>
       <PermissionPicker editing value={permissions} account={key ? admin : null} archived={workspace.archived}
         onchange={next => permissions = next} />

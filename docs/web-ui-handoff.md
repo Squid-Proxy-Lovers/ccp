@@ -78,8 +78,23 @@ disposable instance and admin key to test sign-in or copy a reusable link.
 
 ## Design rules
 
+**Use size and spacing for hierarchy.** Use Instrument Sans at 400 for body
+text and prominent totals, 460 for controls and 510 for headings. Use
+`page-heading` for panel titles and `stage-heading` for sign-in, setup and
+join. Use 18px section headings, 16px row titles and 14px supporting copy. Shared
+fields use 16px on phones. Keep JetBrains Mono for code, keys and IDs.
+
+**Align pages on the same grid.** Use `panel-frame` for the toolbar and main
+content. Both use 16px, 24px and 32px side insets as the screen grows.
+Keep the sidebar, toolbar and Manager headers 56px high without a divider.
+Use `page-stack` to leave 20px below the title block on phones and 24px
+from tablet width. Keep related fields 16px apart and allow 32px between
+independent groups. Use `section-heading` for group titles. Preserve the
+same left edge and top alignment when two panes sit side by side.
+Check at 320px and on either side of each split with Manager open and closed.
+
 **Bold the words that guide a decision.** In help text, permission
-messages and confirmations, use `<strong>` with semibold weight for the
+messages and confirmations, use `<strong>` (weight 560) for the
 scope, required key, destination or consequence a reader needs to spot.
 Keep the surrounding sentence in regular weight. For example, “Use an
 **instance admin key** to edit them in **Global guidance**.” Leave IDs,

@@ -93,7 +93,7 @@
       <Button variant="outline" size="sm" class="@max-[26rem]/recovery:ml-11" disabled={app.busy} onclick={onchangeclient}>Change client</Button>
     {/if}
   </div>
-  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 text-sm @min-[40rem]/recovery:grid-cols-2 @min-[40rem]/recovery:grid-rows-[auto_1fr] @min-[40rem]/recovery:gap-x-12">
+  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-4 text-sm @min-[40rem]/recovery:grid-cols-2 @min-[40rem]/recovery:grid-rows-[auto_1fr] @min-[40rem]/recovery:gap-x-8">
     <div class="grid min-w-0 gap-4">
       {#if readmit && access}
         <Field id={`${id}-role`} label="Workspace access" hint={access.hint}>

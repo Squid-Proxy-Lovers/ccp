@@ -53,15 +53,15 @@
 {#snippet destination(view: View, label: string, Icon: typeof LayoutDashboard)}
   <button type="button" aria-current={app.view === view ? 'page' : undefined} onclick={() => go(view)}
     title={compact ? label : undefined}
-    class={['group flex min-h-10 w-full cursor-pointer items-center gap-3 rounded-lg text-left text-sm text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-foreground max-lg:min-h-11',
+    class={['group flex min-h-10 w-full cursor-pointer items-center gap-3.5 rounded-lg text-left text-sm text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-foreground max-lg:min-h-11',
       compact ? 'justify-center' : 'px-3']}>
-    <Icon class="size-[17px] shrink-0 text-muted-foreground group-aria-[current=page]:text-primary" aria-hidden="true" />
+    <Icon class="size-5 shrink-0 text-muted-foreground group-aria-[current=page]:text-primary" aria-hidden="true" />
     <span class={compact ? 'sr-only' : ''}>{label}</span>
   </button>
 {/snippet}
 
 <div class="flex h-full flex-col bg-sidebar px-3 text-sidebar-foreground dark:bg-card">
-  <div class={['flex h-16 shrink-0 items-center', compact ? 'justify-center' : 'justify-between pl-2']}>
+  <div class={['flex h-14 shrink-0 items-center', compact ? 'justify-center' : 'justify-between pl-2']}>
     {#if !compact}
       <div class="flex items-center gap-2">
         <button type="button" class="relative grid size-8 cursor-pointer place-items-center rounded-md outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
@@ -88,11 +88,11 @@
     {/if}
   </div>
 
-  <nav aria-label="Main" class="min-h-0 flex-1 space-y-7 overflow-y-auto px-0.5 pt-5 pb-3">
+  <nav aria-label="Main" class="min-h-0 flex-1 space-y-8 overflow-y-auto px-0.5 pt-6 pb-3">
     {#if app.workspace}
       <div role="group" aria-label="Workspace" class="grid gap-1">
         {#if !compact}
-          <p class="truncate px-3 pb-1.5 text-xs font-medium text-muted-foreground" dir="auto">
+          <p class="truncate px-3 text-xs leading-9 font-medium text-muted-foreground" dir="auto">
             {onclose || isInstanceView(app.view) ? app.workspace.name : 'Workspace'}
           </p>
         {/if}
@@ -103,7 +103,7 @@
       </div>
     {/if}
     <div role="group" aria-label="Instance" class="grid gap-1">
-      {#if !compact}<p class="px-3 pb-1.5 text-xs font-medium text-muted-foreground">Instance</p>{/if}
+      {#if !compact}<p class="flex min-h-9 items-center px-3 text-xs font-medium text-muted-foreground">Instance</p>{/if}
       {#if app.instanceScope}{@render destination('workspaces', 'Workspaces', Building2)}{/if}
       {@render destination('global-guidance', 'Global guidance', Globe)}
       {#if app.instanceScope}{@render destination('identity', 'Sign-in providers', UserRoundKey)}{/if}
@@ -116,7 +116,7 @@
   {#if identity}
     <div class="shrink-0 py-3">
       <Menu label="Account" bind:open={accountOpen} description={`${identity.principal_name}, ${role}`} side="top" class="w-64 max-w-[calc(100vw-3rem)]"
-        triggerClass={`flex w-full items-center gap-2.5 rounded-lg py-2 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent ${compact ? 'justify-center' : 'px-2'}`}>
+        triggerClass={`flex w-full items-center gap-2 rounded-lg py-2 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent ${compact ? 'justify-center' : 'px-2'}`}>
         {#snippet trigger()}
           <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xs font-semibold">{initials}</span>
           {#if !compact}

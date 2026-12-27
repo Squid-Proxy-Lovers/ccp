@@ -29,7 +29,7 @@
 {#if app.workspace && app.session}
   {@const workspace = app.workspace}
   {@const session = app.session}
-  <div class="space-y-6 [overflow-wrap:anywhere]">
+  <div class="page-stack [overflow-wrap:anywhere]">
     <PageHeader title="Settings" />
 
     <div class="@container grid max-w-5xl grid-cols-1 gap-8">
@@ -41,8 +41,8 @@
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}
-      <div role="group" aria-labelledby="settings-connections" class="grid min-w-0 grid-cols-1 gap-6">
-        <p id="settings-connections" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Connections</p>
+      <div role="group" aria-labelledby="settings-connections" class="grid min-w-0 grid-cols-1 gap-4">
+        <h2 id="settings-connections" class="section-heading">Connections</h2>
         <SettingRow icon={UserRoundKey} title="Discord & Slack sign-in">
           {#snippet description()}
             {#if app.instanceScope}
@@ -52,7 +52,7 @@
             {/if}
           {/snippet}
           {#snippet action()}
-            <Button size="sm" variant="outline" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
+            <Button size="sm" variant="outline" class="min-h-9" disabled={app.busy} onclick={() => app.run(() => app.navigate('identity'), 'nav:identity')}>
               {app.instanceScope ? 'Sign-in providers' : 'Linked accounts'} <ChevronRight aria-hidden="true" />
             </Button>
           {/snippet}
@@ -61,8 +61,8 @@
           {#key workspace.id}<Discord {workspace} frozen={ctl.frozen} />{/key}
         {/if}
       </div>
-      <div role="group" aria-labelledby="settings-management" class="grid min-w-0 grid-cols-1 gap-6">
-        <p id="settings-management" class="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Workspace management</p>
+      <div role="group" aria-labelledby="settings-management" class="grid min-w-0 grid-cols-1 gap-4">
+        <h2 id="settings-management" class="section-heading">Workspace management</h2>
         {#if ctl.ownerTools && !workspace.archived}<Structure {ctl} />{/if}
         <Retention {ctl} {workspace} />
         {#if ctl.ownerTools}<Transfer {ctl} {workspace} {session} />{/if}

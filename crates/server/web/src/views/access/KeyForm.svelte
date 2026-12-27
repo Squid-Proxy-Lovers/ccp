@@ -87,7 +87,7 @@
   }
 </script>
 
-<section class="max-w-6xl space-y-5 [overflow-wrap:anywhere]" aria-labelledby="key-form-title">
+<section class="max-w-6xl space-y-4 [overflow-wrap:anywhere]" aria-labelledby="key-form-title">
   <div class="space-y-2">
     <Button variant="ghost" size="sm" class="-ml-3 text-muted-foreground" disabled={frozen} onclick={onclose}>
       <ArrowLeft aria-hidden="true" /> Back to team
@@ -100,11 +100,11 @@
       <p class="font-mono text-xs break-all text-muted-foreground select-all">{admin.id}</p>
     {/if}
   </div>
-  <form class="grid min-w-0 grid-cols-1 gap-5" onsubmit={submit}>
+  <form class="grid min-w-0 grid-cols-1 gap-4" onsubmit={submit}>
     <fieldset disabled={frozen} class="contents">
-      <div class="grid min-w-0 items-start gap-5 @min-[45rem]:grid-cols-3">
+      <div class="mb-4 grid min-w-0 grid-cols-1 items-start gap-4 @min-[45rem]:grid-cols-3 @min-[45rem]:gap-x-8">
       {#if admin}
-        <Field id="key-name" label="Key label">
+        <Field id="key-name" label="Key label" class="@min-[45rem]:col-span-2">
           <Input id="key-name" required autocomplete="off" placeholder="e.g. Work laptop" bind:ref={first}
             bind:value={() => form.get('name'), value => form.set('name', value)} />
         </Field>
@@ -119,8 +119,8 @@
             autocomplete="off" spellcheck={false} bind:value={() => form.get('principal'), value => form.set('principal', value)} />
         </Field>
       {/if}
-      <fieldset class="min-w-0">
-        <legend class="mb-2 text-sm leading-none font-medium">Key expiry</legend>
+      <fieldset class="@container/expiry min-w-0">
+        <legend class="mb-2 text-sm leading-snug font-medium">Key expiry</legend>
         <div class="inline-flex h-9 items-center rounded-lg bg-muted p-[3px]">
           {#each expiryOptions as option (option.value)}
             <label class="h-full">
@@ -133,7 +133,7 @@
           {/each}
         </div>
         {#if form.get('expiry') === 'custom'}
-          <div class="mt-4 grid min-w-0 gap-4 @min-[24rem]:grid-cols-[3fr_2fr]">
+          <div class="mt-4 grid min-w-0 gap-4 @min-[22rem]/expiry:grid-cols-[3fr_2fr]">
             <Field id="key-date" label="Expiry date" class="min-w-0">
               <Input id="key-date" type="date" class={picker} required bind:value={() => form.get('date'), value => form.set('date', value)} />
             </Field>

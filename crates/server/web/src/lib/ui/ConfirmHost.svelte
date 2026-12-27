@@ -22,7 +22,7 @@
       {#each confirmState.current.details as item (item.label)}
         <div>
           <dt class="text-xs text-muted-foreground">{item.label}</dt>
-          <dd class={item.identifier ? 'font-mono text-[11px] leading-5 select-all sm:text-xs' : 'font-semibold'}><bdi>{item.value}</bdi></dd>
+          <dd class={item.identifier ? 'font-mono text-[11px] leading-5 select-all sm:text-xs' : 'font-emphasis'}><bdi>{item.value}</bdi></dd>
         </div>
       {/each}
     </dl>

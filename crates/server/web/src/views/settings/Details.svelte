@@ -21,14 +21,14 @@
 <details class="group rounded-2xl bg-muted/65 dark:bg-muted/50">
   <summary class="flex min-h-20 cursor-pointer list-none items-center gap-3 rounded-2xl p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring @min-[39rem]:gap-4 @min-[39rem]:p-5 [&::-webkit-details-marker]:hidden">
     <WorkspaceAvatar id={workspace.id} class="size-11 @min-[39rem]:size-12" />
-    <span class="min-w-0 flex-1 space-y-0.5">
+    <span class="min-w-0 flex-1 space-y-1">
       <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
         <bdi class="text-lg font-semibold tracking-tight">{workspace.name}</bdi>
         {#if workspace.archived}<Badge tone="warning">Archived</Badge>{/if}
       </span>
       <span class="block text-sm text-muted-foreground">{scope.kind === 'instance' ? 'Instance admin' : `Workspace ${scope.role}`}</span>
     </span>
-    <span class="flex shrink-0 items-center gap-1.5 text-sm font-medium text-muted-foreground group-hover:text-foreground">
+    <span class="flex shrink-0 items-center gap-2 text-sm font-medium text-muted-foreground group-hover:text-foreground">
       <span class="@max-[25rem]:sr-only">Workspace details</span>
       <ChevronDown aria-hidden="true" class="size-4 group-open:rotate-180" />
     </span>

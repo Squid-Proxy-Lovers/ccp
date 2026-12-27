@@ -63,7 +63,7 @@ impl Permissions {
             .map_err(Into::into)
     }
 
-    fn includes(&self, name: &str) -> bool {
+    pub(crate) fn includes(&self, name: &str) -> bool {
         self.0
             .binary_search_by(|item| item.as_str().cmp(name))
             .is_ok()

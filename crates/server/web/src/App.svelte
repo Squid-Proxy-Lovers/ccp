@@ -26,6 +26,9 @@
   import {theme} from './lib/theme.svelte';
   import {focusHandoffKey} from './lib/focusHandoff.js';
 
+  // Initial and pointer navigation hand focus to the title for screen readers.
+  // Only keyboard navigation needs a visual indicator around that heading.
+  let keyboard = $state(false);
   let drawer = $state(false);
   let drawerDialog: HTMLDialogElement | undefined = $state();
   const desktop = new MediaQuery('(min-width: 64rem)');
@@ -65,6 +68,8 @@
 
 </script>
 
+<svelte:window onkeydown={() => keyboard = true} onpointerdown={() => keyboard = false} />
+
 {#if app.locked}
   <LockedView />
 {:else if app.activating}
@@ -83,9 +88,9 @@
       class="m-0 h-dvh max-h-dvh w-72 max-w-[88vw] bg-sidebar p-0 text-foreground backdrop:bg-black/50 lg:hidden">
       {#if drawer}<AppSidebar bind:pixelLogo onclose={() => (drawer = false)} />{/if}
     </dialog>
-    <div class="flex min-w-0 flex-1 flex-col">
+    <div class="panel-column flex min-w-0 flex-1 flex-col" data-keyboard={keyboard || undefined}>
       <SiteHeader onmenu={() => (drawer = true)} onrefresh={refresh} />
-      <main class="mx-auto w-full max-w-[1400px] flex-1 p-4 md:p-6 lg:p-8">
+      <main class="panel-frame flex-1 py-4 md:py-6 lg:pb-8">
         <RetainedAccess class="mb-6" />
         <DeletionTracker class="mb-6" />
         <SavedDrafts />

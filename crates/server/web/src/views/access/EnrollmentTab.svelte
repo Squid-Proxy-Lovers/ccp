@@ -40,14 +40,14 @@
   }
 </script>
 
-<section class="@container/enrollment space-y-6 [overflow-wrap:anywhere]" aria-labelledby="enrollment-title">
-  <div class="flex items-center justify-between gap-2">
+<section class="@container/enrollment space-y-4 [overflow-wrap:anywhere]" aria-labelledby="enrollment-title">
+  <div class="flex min-h-9 items-center justify-between gap-2">
     <div class="flex items-center gap-3">
       <div class="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
         <PixelArt icon="letter" class="size-5" />
       </div>
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id="enrollment-title" class="text-base font-semibold tracking-tight">Initial group enrollment</h2>
+        <h2 id="enrollment-title" class="section-heading">Initial group enrollment</h2>
         {#if enrollment && !error}
           <Badge tone={phaseTone[enrollment.phase]}>{enrollment.phase === 'unused' ? 'Unused' : enrollment.phase === 'open' ? 'Open' : 'Closed'}</Badge>
         {/if}
@@ -74,7 +74,7 @@
     {@const current = enrollment}
     {@const invitation = current.invitation}
     {@const individualOnly = current.phase === 'closed' || (current.phase === 'unused' && current.has_admission_history)}
-    <div class="grid min-w-0 grid-cols-1 items-start gap-6 @min-[42rem]/enrollment:grid-cols-2 @min-[42rem]/enrollment:gap-x-12">
+    <div class="grid min-w-0 grid-cols-1 items-start gap-8 @min-[42rem]/enrollment:grid-cols-2">
       <div class="min-w-0 space-y-4">
         {#if invitation}
           <div class="space-y-3">
@@ -130,7 +130,7 @@
         {/if}
       </div>
       {#if invitation || current.closed_at !== null}
-        <dl class="grid min-w-0 grid-cols-1 gap-5 text-sm @min-[58rem]/enrollment:grid-cols-2 [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:text-muted-foreground">
+        <dl class="grid min-w-0 grid-cols-1 gap-4 text-sm @min-[58rem]/enrollment:grid-cols-2 [&_dt]:mb-1 [&_dt]:text-xs [&_dt]:text-muted-foreground">
           {#if invitation}
             <div><dt>Deadline</dt><dd>{invitation.expires_at === null ? 'No expiry' : stamp(invitation.expires_at)}</dd></div>
           {/if}

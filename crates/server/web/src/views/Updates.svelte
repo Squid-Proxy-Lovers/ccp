@@ -83,7 +83,7 @@
   }
 </script>
 
-<div class="@container space-y-6 [overflow-wrap:anywhere]">
+<div class="@container page-stack [overflow-wrap:anywhere]">
   <PageHeader title="Server updates">
     {#snippet actions()}
       <Popover label="How server updates work" class="max-h-[60dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
@@ -117,10 +117,10 @@
       <Alert tone="warning" title="Request not confirmed" live><p>{unconfirmed}</p></Alert>
     {/if}
     {#if status}
-      <div class="grid max-w-6xl grid-cols-1 items-start gap-8 @min-[46rem]:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)] @min-[60rem]:gap-12">
+      <div class="grid max-w-6xl grid-cols-1 items-start gap-8 @min-[46rem]:grid-cols-[minmax(0,3fr)_minmax(18rem,2fr)]">
         <StatusCard {status} stale={Boolean(failed)} oncheck={() => app.run(() => act('check'), 'updates-check')}
           oninstall={() => app.run(() => restoreFocus(() => act('install')), 'updates-install')} />
-        <div class="min-w-0 space-y-8 @min-[46rem]:py-2">
+        <div class="min-w-0 space-y-8">
           <ModeCard {status} stale={Boolean(failed)} busy={app.busy} saving={app.working('updates-mode')}
             onmode={mode => app.run(() => act('set_mode', mode), 'updates-mode')} />
           <ClientCard />

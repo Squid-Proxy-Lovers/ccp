@@ -25,13 +25,13 @@
 
 <fieldset class="@container/permissions min-w-0">
   <legend class="sr-only">{account ? 'Key permissions' : 'Administrator permissions'}</legend>
-  <div class="grid min-w-0 gap-4 @min-[54rem]/permissions:grid-cols-[minmax(17rem,0.85fr)_minmax(0,1.75fr)] @min-[54rem]/permissions:gap-9">
+  <div class="grid min-w-0 gap-4 @min-[54rem]/permissions:grid-cols-3 @min-[54rem]/permissions:gap-8">
     <div class="min-w-0 space-y-3">
       <p class="flex items-center justify-between gap-2 text-sm font-semibold">
         {editing ? 'Preset' : account ? 'Key permissions' : 'Administrator permissions'}
         {#if custom}<span class="text-xs font-medium text-muted-foreground">Custom</span>{/if}
       </p>
-      <div class="grid grid-cols-2 gap-1.5 @min-[30rem]/permissions:@max-[54rem]/permissions:grid-cols-3">
+      <div class="grid grid-cols-2 gap-2 @min-[30rem]/permissions:@max-[54rem]/permissions:grid-cols-3">
         {#each choices as choice (choice.label)}
           <label class="flex min-w-0 cursor-pointer">
             <input class="peer sr-only" type="radio" name="permission-preset" value={choice.label}
@@ -61,7 +61,7 @@
       </div>
     </div>
 
-    <details class="group min-w-0" open={editing}>
+    <details class="group min-w-0 @min-[54rem]/permissions:col-span-2" open={editing}>
       <summary class="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <span class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <span class="text-sm font-semibold">Customize actions</span>
@@ -72,14 +72,14 @@
         </span>
         <ChevronDown aria-hidden="true" class="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
       </summary>
-      <div class="grid gap-4 pt-4 @min-[34rem]/permissions:grid-cols-2 @min-[34rem]/permissions:gap-x-5">
+      <div class="grid gap-4 pt-4 @min-[34rem]/permissions:grid-cols-2 @min-[54rem]/permissions:gap-x-8">
         {#each permissionGroups as group (group.label)}
           {@const actions = group.actions.filter(([id]) => !hidden.includes(id))}
           {#if actions.length}
             <fieldset class="min-w-0">
               <legend class="mb-1 px-2 text-sm font-semibold">{group.label}</legend>
               {#each actions as [id, label] (id)}
-                <label class="flex min-h-9 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1 text-sm hover:bg-muted/60">
+                <label class="flex min-h-9 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-muted/60">
                   <input type="checkbox" value={id} checked={access.selected.includes(id)}
                     onchange={event => toggle(id, event.currentTarget.checked)}
                     class="size-4 shrink-0 cursor-pointer accent-primary focus-visible:ring-2 focus-visible:ring-ring" />
