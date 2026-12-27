@@ -20,7 +20,7 @@
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
   import {stamp} from '../lib/notify.svelte';
-  import {reportedWorkPage, reportedWorkStatus, StatusClearIntent, wire, canManageInvitations} from '../lib/model.js';
+  import {reportedWorkPage, reportedWorkStatus, StatusClearIntent, wire, canManageInvitations, hasPermission} from '../lib/model.js';
   import type {Session, Workspace} from '../lib/types';
 
   const app = mountedView(panelApp);
@@ -28,7 +28,7 @@
 
   type Mode = 'list' | 'unavailable' | 'local-copy' | 'discarded';
 
-  const workspace = app.workspace as Workspace;
+  const workspace = $derived(app.workspace as Workspace);
   let page = $state.raw<ReportPage | null>(null);
   let after = $state<string | null>(null);
   let mode = $state<Mode>('list');
@@ -44,7 +44,8 @@
   let observation = $state.raw<(Omit<Report, 'message'> & {message: string | null}) | null>(null);
   let localCopy = $state('');
 
-  const canClear = $derived(Boolean(app.session && canManageInvitations(app.session, app.workspace) && !app.workspace?.archived));
+  const canClear = $derived(Boolean(app.session && canManageInvitations(app.session, app.workspace) && !app.workspace?.archived
+    && hasPermission(app.session, app.workspace, 'clear_status')));
   const frozen = $derived(intent !== null || app.pending !== null || app.busy);
   const paged = $derived(Boolean(after || page?.next_cursor));
   const originalId = 'reported-original-clear';
@@ -209,6 +210,8 @@
           {/if}
           {#if app.workspace?.archived}
             <p>This workspace is <strong>archived</strong>. Its reports are read-only.</p>
+          {:else if !canClear && !app.instanceScope}
+            <p>You need permission to <strong>clear status messages</strong> in this workspace.</p>
           {:else if !canClear}
             <p>To clear a message, use a <strong>workspace owner or admin key</strong>.</p>
           {:else}
@@ -229,7 +232,7 @@
           <p>Your original request is saved in this tab. CCP won’t retry it automatically.</p>
         {/if}
         <div class="flex flex-wrap gap-2">
-          <Button size="sm" variant={conflict ? 'outline' : 'default'} busy={app.working('reported-retry')} disabled={!canClear} onclick={() => app.run(() => send(original), 'reported-retry')}>Retry exact clear</Button>
+          <Button size="sm" variant={conflict ? 'outline' : 'default'} busy={app.working('reported-retry')} disabled={!canClear} onclick={() => canClear && app.run(() => send(original), 'reported-retry')}>Retry exact clear</Button>
           <Button size="sm" variant={conflict ? 'default' : 'outline'} busy={app.working('reported-observe')} onclick={() => observe(original)}>Check current status</Button>
           <Button size="sm" variant="ghost" onclick={() => copyText(original.body)}><Copy aria-hidden="true" /> Copy request</Button>
           <Button size="sm" variant="ghost" disabled={app.busy} onclick={() => forget(original)}>Forget locally</Button>

@@ -273,3 +273,60 @@ fn assert_snapshots(
     assert_eq!(last.items[0].action, "revise");
     assert_eq!(last.next_cursor, None);
 }
+
+#[test]
+fn append_only_grant_does_not_allow_revisions_deletion_or_replay_after_revocation() {
+    let mut f = fixture();
+    let book = book(&mut f);
+    let owner = Actor::Admin(f.owner);
+    let admin = Actor::Admin(f.admin);
+    let grant: Permissions = serde_json::from_str(r#"["append_entry"]"#).unwrap();
+    let target = PermissionTarget::Admin(f.admin);
+    let first = create(book, "journal", "first");
+    let id = apply(&mut f, owner, &first).entry_id;
+    assert!(
+        AccessStore::new(&mut f.connection)
+            .unwrap()
+            .change_permissions(owner, f.workspace, target, None, Some(grant.clone()), NOW)
+            .unwrap()
+    );
+    let append = command(EntryChange::Append {
+        id,
+        expected_revision: 1,
+        text: " second".into(),
+    });
+    assert_eq!(apply(&mut f, admin, &append).revision, 2);
+    for change in [
+        create(book, "other", "new"),
+        command(EntryChange::Revise {
+            id,
+            expected_revision: 2,
+            content: content("replace"),
+        }),
+        command(EntryChange::Archive {
+            id,
+            expected_revision: 2,
+        }),
+        command(EntryChange::Restore {
+            id,
+            expected_revision: 2,
+        }),
+    ] {
+        fail(&mut f, admin, &change, ContentError::Forbidden);
+    }
+    assert!(
+        AccessStore::new(&mut f.connection)
+            .unwrap()
+            .change_permissions(
+                owner,
+                f.workspace,
+                target,
+                Some(grant),
+                Some(serde_json::from_str("[]").unwrap()),
+                NOW
+            )
+            .unwrap()
+    );
+    fail(&mut f, admin, &append, ContentError::Forbidden);
+    assert_eq!(get(&mut f, id).content, content("first second"));
+}

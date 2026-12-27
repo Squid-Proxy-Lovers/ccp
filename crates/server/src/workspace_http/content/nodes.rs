@@ -12,24 +12,25 @@ pub(super) fn dispatch(
 ) -> Result<Reply, Error> {
     match input.path.as_str() {
         "/api/v1/content/shelves/create" => {
-            let body: api::CreateShelf = decode(&input.body)?;
+            let body: api::CreateShelfRequest = decode(&input.body)?;
             let node = store
-                .create_shelf(
+                .create_shelf_attributed(
                     actor,
                     id(&body.workspace_id)?,
                     &domain::NodeDraft {
                         name: body.name,
                         description: body.description,
                     },
+                    body.agent.as_deref(),
                     now,
                 )
                 .map_err(operation)?;
             response::success(project::shelf(node))
         }
         "/api/v1/content/books/create" => {
-            let body: api::CreateBook = decode(&input.body)?;
+            let body: api::CreateBookRequest = decode(&input.body)?;
             let node = store
-                .create_book(
+                .create_book_attributed(
                     actor,
                     id(&body.workspace_id)?,
                     id(&body.shelf_id)?,
@@ -37,6 +38,7 @@ pub(super) fn dispatch(
                         name: body.name,
                         description: body.description,
                     },
+                    body.agent.as_deref(),
                     now,
                 )
                 .map_err(operation)?;
@@ -45,14 +47,14 @@ pub(super) fn dispatch(
         "/api/v1/content/shelves/get" => {
             let body: api::NodeTarget = decode(&input.body)?;
             let node = store
-                .get_shelf(actor, id(&body.workspace_id)?, id(&body.node_id)?, now)
+                .get_shelf_attributed(actor, id(&body.workspace_id)?, id(&body.node_id)?, now)
                 .map_err(operation)?;
             response::success(project::shelf(node))
         }
         "/api/v1/content/books/get" => {
             let body: api::NodeTarget = decode(&input.body)?;
             let node = store
-                .get_book(actor, id(&body.workspace_id)?, id(&body.node_id)?, now)
+                .get_book_attributed(actor, id(&body.workspace_id)?, id(&body.node_id)?, now)
                 .map_err(operation)?;
             response::success(project::book(node))
         }
@@ -70,7 +72,7 @@ fn shelves(
 ) -> Result<Reply, Error> {
     let body: api::ShelfPage = decode(&input.body)?;
     let page = store
-        .shelves(
+        .shelves_attributed(
             actor,
             id(&body.workspace_id)?,
             body.after.as_deref().map(id).transpose()?,
@@ -92,7 +94,7 @@ fn books(
 ) -> Result<Reply, Error> {
     let body: api::BookPage = decode(&input.body)?;
     let page = store
-        .books(
+        .books_attributed(
             actor,
             id(&body.workspace_id)?,
             id(&body.shelf_id)?,

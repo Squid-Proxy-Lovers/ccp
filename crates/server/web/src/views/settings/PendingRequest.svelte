@@ -1,7 +1,7 @@
 <script lang="ts">
   // An unconfirmed settings write. Nothing retries automatically; the exact
   // original request stays available until it is resolved or explicitly forgotten.
-  // Only retention changes (operation ID + base revision) offer an exact re-send.
+  // Only policy changes (operation ID + base revision) offer an exact re-send.
   import {tick} from 'svelte';
   import {Copy, Eye, RotateCcw, Send, TriangleAlert} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -10,6 +10,7 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {RetentionIntent} from '../../lib/model.js';
+  import {StructureIntent} from './structure';
   import type {SettingsState, Uncertain} from './state.svelte';
 
   const app = mountedView(panelApp);
@@ -39,7 +40,14 @@
   });
 
   function retry() {
-    void app.run(() => ctl.changeRetention(uncertain.attempt as RetentionIntent), 'settings-retry');
+    const intent = uncertain.attempt;
+    if (intent instanceof StructureIntent && ctl.ownerTools) {
+      void app.run(() => ctl.changeStructure(intent), 'settings-retry');
+      return;
+    }
+    if (intent instanceof RetentionIntent && ctl.canManageRetention) {
+      void app.run(() => ctl.changeRetention(intent), 'settings-retry');
+    }
   }
 </script>
 
@@ -81,8 +89,9 @@
       <Button size="sm" busy={app.working('settings-compare')} onclick={() => app.run(() => ctl.compare(), 'settings-compare')}>
         <Eye aria-hidden="true" /> {transfer ? 'Read current ownership' : 'Read current state'}
       </Button>
-      {#if uncertain.attempt.kind === 'retention'}
-        <Button size="sm" variant="outline" busy={app.working('settings-retry')} onclick={retry}><Send aria-hidden="true" /> Retry exact policy change</Button>
+      {#if uncertain.attempt.kind === 'retention' || uncertain.attempt.kind === 'structure'}
+        <Button size="sm" variant="outline" disabled={uncertain.attempt.kind === 'retention' ? !ctl.canManageRetention : !ctl.ownerTools}
+          busy={app.working('settings-retry')} onclick={retry}><Send aria-hidden="true" /> Retry exact policy change</Button>
       {/if}
       <Button size="sm" variant="outline" onclick={() => copyText(body)}><Copy aria-hidden="true" /> Copy request</Button>
       <Button size="sm" variant="ghost" busy={app.working('settings-forget')} onclick={() => app.run(() => ctl.forget(), 'settings-forget')}>Forget locally</Button>
@@ -92,7 +101,7 @@
         <Button size="sm" variant="ghost" busy={app.working('settings-discard')} onclick={() => app.run(() => ctl.discardTransferCopy(), 'settings-discard')}>Discard local transfer copy</Button>
       {:else}
         <Button size="sm" variant="ghost" busy={app.working('settings-reload')}
-          onclick={() => app.run(() => ctl.reload(uncertain.attempt.kind === 'lifecycle'), 'settings-reload')}><RotateCcw aria-hidden="true" /> Discard and reload</Button>
+          onclick={() => app.run(() => ctl.reload(uncertain.attempt.kind === 'lifecycle' || uncertain.attempt.kind === 'structure'), 'settings-reload')}><RotateCcw aria-hidden="true" /> Discard and reload</Button>
       {/if}
     {:else}
       <Button size="sm" variant="outline" busy={app.working('settings-reload')} onclick={() => app.run(() => ctl.refresh(), 'settings-reload')}><RotateCcw aria-hidden="true" /> Read current workspace</Button>

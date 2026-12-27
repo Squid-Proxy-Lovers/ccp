@@ -12,6 +12,9 @@ pub use protocol::workspace::content::{
 };
 
 use super::*;
+use protocol::workspace::content::{
+    Attributed, CreateBookRequest, CreateShelfRequest, Creator, CreatorKind,
+};
 use serde::de::DeserializeOwned;
 
 pub(crate) mod cli;
@@ -25,50 +28,97 @@ mod validate;
 #[cfg(test)]
 mod tests;
 
+fn nodes<T>(page: Page<Attributed<T>>) -> Page<T> {
+    Page {
+        items: page.items.into_iter().map(|item| item.node).collect(),
+        next_cursor: page.next_cursor,
+    }
+}
+
 impl WorkspaceProfile {
     pub async fn content_shelf(&mut self, request: &NodeTarget) -> anyhow::Result<Shelf> {
+        Ok(self.attributed_shelf(request).await?.node)
+    }
+
+    pub(super) async fn attributed_shelf(
+        &mut self,
+        request: &NodeTarget,
+    ) -> anyhow::Result<Attributed<Shelf>> {
         validate::ids(&[&request.workspace_id, &request.node_id])?;
-        self.content_read("shelves/get", request, |value: &Shelf| {
-            validate::shelf(value, &request.workspace_id)?;
-            validate::same(&value.id, &request.node_id)
+        self.content_read("shelves/get", request, |value: &Attributed<Shelf>| {
+            validate::creator(value.created_by.as_ref())?;
+            validate::shelf(&value.node, &request.workspace_id)?;
+            validate::same(&value.node.id, &request.node_id)
         })
         .await
     }
 
     pub async fn content_book(&mut self, request: &NodeTarget) -> anyhow::Result<Book> {
+        Ok(self.attributed_book(request).await?.node)
+    }
+
+    pub(super) async fn attributed_book(
+        &mut self,
+        request: &NodeTarget,
+    ) -> anyhow::Result<Attributed<Book>> {
         validate::ids(&[&request.workspace_id, &request.node_id])?;
-        self.content_read("books/get", request, |value: &Book| {
-            validate::book(value, &request.workspace_id, None)?;
-            validate::same(&value.id, &request.node_id)
+        self.content_read("books/get", request, |value: &Attributed<Book>| {
+            validate::creator(value.created_by.as_ref())?;
+            validate::book(&value.node, &request.workspace_id, None)?;
+            validate::same(&value.node.id, &request.node_id)
         })
         .await
     }
 
     pub async fn content_shelves(&mut self, request: &ShelfPage) -> anyhow::Result<Page<Shelf>> {
+        Ok(nodes(self.attributed_shelves(request).await?))
+    }
+
+    pub(super) async fn attributed_shelves(
+        &mut self,
+        request: &ShelfPage,
+    ) -> anyhow::Result<Page<Attributed<Shelf>>> {
         validate::ids(&[&request.workspace_id])?;
         validate::page_input(request.after.as_deref(), request.limit)?;
-        self.content_read("shelves/list", request, |value: &Page<Shelf>| {
-            validate::page(
-                value,
-                request.after.as_deref(),
-                request.limit,
-                |v| &v.id,
-                |v| validate::shelf(v, &request.workspace_id),
-            )
-        })
+        self.content_read(
+            "shelves/list",
+            request,
+            |value: &Page<Attributed<Shelf>>| {
+                validate::page(
+                    value,
+                    request.after.as_deref(),
+                    request.limit,
+                    |v| &v.node.id,
+                    |v| {
+                        validate::creator(v.created_by.as_ref())?;
+                        validate::shelf(&v.node, &request.workspace_id)
+                    },
+                )
+            },
+        )
         .await
     }
 
     pub async fn content_books(&mut self, request: &BookPage) -> anyhow::Result<Page<Book>> {
+        Ok(nodes(self.attributed_books(request).await?))
+    }
+
+    pub(super) async fn attributed_books(
+        &mut self,
+        request: &BookPage,
+    ) -> anyhow::Result<Page<Attributed<Book>>> {
         validate::ids(&[&request.workspace_id, &request.shelf_id])?;
         validate::page_input(request.after.as_deref(), request.limit)?;
-        self.content_read("books/list", request, |value: &Page<Book>| {
+        self.content_read("books/list", request, |value: &Page<Attributed<Book>>| {
             validate::page(
                 value,
                 request.after.as_deref(),
                 request.limit,
-                |v| &v.id,
-                |v| validate::book(v, &request.workspace_id, Some(&request.shelf_id)),
+                |v| &v.node.id,
+                |v| {
+                    validate::creator(v.created_by.as_ref())?;
+                    validate::book(&v.node, &request.workspace_id, Some(&request.shelf_id))
+                },
             )
         })
         .await

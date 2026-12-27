@@ -9,12 +9,14 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import ClientAccessForm from './ClientAccessForm.svelte';
+  import {invitationRoles} from './InviteForm.svelte';
   import {readmissionWindow, type Grant, type Report} from './actions';
 
   const app = mountedView(panelApp);
 
   let {grants, onoutcome}: {grants: Grant[]; onoutcome: Report} = $props();
   const candidates = $derived(grants.filter(grant => grant.revoked_at !== null && !grant.client_disabled));
+  const canReadmit = $derived(invitationRoles(app, 'readmit_client').length > 0);
   let choice = $state('');
   let target = $state.raw<Grant | null>(null);
   let unused = $state(false);
@@ -30,16 +32,18 @@
   function start() {
     void app.run(async () => {
       const grant = candidates.find(item => item.id === choice);
-      if (!grant || !app.mayLeave()) return;
+      if (!canReadmit || !grant || !app.mayLeave()) return;
       const enrollment = await readmissionWindow(app, app.workspace!.id);
-      if (!enrollment) return;
+      if (!enrollment || !canReadmit) return;
       unused = enrollment.phase === 'unused';
       target = grant;
     }, 'readmit-start');
   }
 </script>
 
-{#if target}
+{#if !canReadmit}
+  <p class="text-sm text-muted-foreground">Readmission requires permission to readmit clients and invite them with a workspace role.</p>
+{:else if target}
   {#key target.id}
     <ClientAccessForm client={target} action="readmit" {unused} onclose={back} onchangeclient={back} {onoutcome} />
   {/key}

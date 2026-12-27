@@ -130,7 +130,7 @@ async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()
         Command::Mutation(_) => bail!("entry mutation command requires the mutation dispatcher"),
         Command::Shelves { scope, page } => output(
             &profile
-                .content_shelves(&ShelfPage {
+                .attributed_shelves(&ShelfPage {
                     workspace_id: scope.workspace_id,
                     after: page.after,
                     limit: Some(page.limit),
@@ -143,7 +143,7 @@ async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()
             page,
         } => output(
             &profile
-                .content_books(&BookPage {
+                .attributed_books(&BookPage {
                     workspace_id: scope.workspace_id,
                     shelf_id,
                     after: page.after,
@@ -153,7 +153,7 @@ async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()
         ),
         Command::Shelf { scope, node_id } => output(
             &profile
-                .content_shelf(&NodeTarget {
+                .attributed_shelf(&NodeTarget {
                     workspace_id: scope.workspace_id,
                     node_id,
                 })
@@ -161,7 +161,7 @@ async fn run_read(path: &std::path::Path, command: Command) -> anyhow::Result<()
         ),
         Command::Book { scope, node_id } => output(
             &profile
-                .content_book(&NodeTarget {
+                .attributed_book(&NodeTarget {
                     workspace_id: scope.workspace_id,
                     node_id,
                 })

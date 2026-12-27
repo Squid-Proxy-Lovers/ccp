@@ -4,24 +4,38 @@
 
 use super::*;
 
-pub(super) fn shelf(value: domain::WorkspaceShelf) -> api::Shelf {
-    api::Shelf {
-        id: value.id.to_string(),
-        workspace_id: value.workspace_id.to_string(),
-        name: value.name,
-        description: value.description,
-        created_at: value.created_at,
+pub(super) fn shelf(value: api::Attributed<domain::WorkspaceShelf>) -> api::Attributed<api::Shelf> {
+    let api::Attributed {
+        node: value,
+        created_by,
+    } = value;
+    api::Attributed {
+        created_by,
+        node: api::Shelf {
+            id: value.id.to_string(),
+            workspace_id: value.workspace_id.to_string(),
+            name: value.name,
+            description: value.description,
+            created_at: value.created_at,
+        },
     }
 }
 
-pub(super) fn book(value: domain::WorkspaceBook) -> api::Book {
-    api::Book {
-        id: value.id.to_string(),
-        workspace_id: value.workspace_id.to_string(),
-        shelf_id: value.shelf_id.to_string(),
-        name: value.name,
-        description: value.description,
-        created_at: value.created_at,
+pub(super) fn book(value: api::Attributed<domain::WorkspaceBook>) -> api::Attributed<api::Book> {
+    let api::Attributed {
+        node: value,
+        created_by,
+    } = value;
+    api::Attributed {
+        created_by,
+        node: api::Book {
+            id: value.id.to_string(),
+            workspace_id: value.workspace_id.to_string(),
+            shelf_id: value.shelf_id.to_string(),
+            name: value.name,
+            description: value.description,
+            created_at: value.created_at,
+        },
     }
 }
 

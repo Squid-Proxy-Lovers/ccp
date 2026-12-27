@@ -35,6 +35,38 @@ fn name(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 
+pub(super) fn agent(value: Option<&str>) -> anyhow::Result<()> {
+    if value.is_some_and(|v| !name(v, 256)) {
+        bail!("invalid shelf or book agent label");
+    }
+    Ok(())
+}
+
+pub(super) fn creator(value: Option<&Creator>) -> anyhow::Result<()> {
+    if let Some(creator) = value {
+        ids(&[&creator.id])?;
+        check(name(&creator.name, 256) && creator.name.trim() == creator.name)?;
+        agent(creator.agent.as_deref())?;
+    }
+    Ok(())
+}
+
+pub(super) fn created_by(
+    value: Option<&Creator>,
+    client_id: &str,
+    agent: Option<&str>,
+) -> anyhow::Result<()> {
+    creator(value)?;
+    if let Some(creator) = value {
+        check(
+            matches!(creator.kind, CreatorKind::Client)
+                && creator.id == client_id
+                && creator.agent.as_deref() == agent,
+        )?;
+    }
+    Ok(())
+}
+
 fn node(value: &str, description: &str, created: i64) -> anyhow::Result<()> {
     check(name(value, 256) && value.trim() == value && description.len() <= 4096 && created >= 0)
 }

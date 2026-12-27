@@ -1,3 +1,9 @@
+-- Resolve creator identities for a single bounded hierarchy page. A partial
+-- index avoids indexing unrelated audit activity such as entry revisions.
+CREATE INDEX IF NOT EXISTS ccp_content_creators
+ON ccp_access_audit(workspace_id, action, target_id)
+WHERE action IN ('create_shelf','create_book');
+
 -- New workspace content is independent of the retained native session payload.
 CREATE TABLE IF NOT EXISTS ccp_content_shelves (
     id TEXT PRIMARY KEY,

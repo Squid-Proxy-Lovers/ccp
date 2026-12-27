@@ -15,9 +15,9 @@
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
-  let {kind, draftKey, oncreate, oncreated}: {
+  let {kind, draftKey, allowed, oncreate, oncreated}: {
     oncreated: () => void;
-    kind: 'shelf' | 'book'; draftKey: string;
+    kind: 'shelf' | 'book'; draftKey: string; allowed: boolean;
     /** Resolves true once the server acknowledged the create. */
     oncreate: (draft: Record<string, string>) => Promise<boolean>;
   } = $props();
@@ -34,6 +34,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (!allowed || frozen) return;
     const submitted = draft;
     void app.run(async () => {
       if (!(await oncreate(submitted))) return;
@@ -58,14 +59,17 @@
 </script>
 
 <form class="mt-3 grid gap-3" onsubmit={submit}>
+  {#if !allowed}
+    <p class="text-xs text-muted-foreground">This {kind} draft is read-only. You can copy or discard it.</p>
+  {/if}
   <Field id={`create-${kind}-name`} label="Name">
-    <Input id={`create-${kind}-name`} bind:value={draft.name} required autocomplete="off" disabled={frozen} />
+    <Input id={`create-${kind}-name`} bind:value={draft.name} required autocomplete="off" disabled={frozen} readonly={!allowed} />
   </Field>
   <Field id={`create-${kind}-description`} label="Description (optional)">
-    <Input id={`create-${kind}-description`} bind:value={draft.description} autocomplete="off" disabled={frozen} />
+    <Input id={`create-${kind}-description`} bind:value={draft.description} autocomplete="off" disabled={frozen} readonly={!allowed} />
   </Field>
   <div class="flex justify-end flex-wrap gap-2">
-    <Button type="submit" size="sm" busy={app.working(key)} disabled={frozen}>Create {kind}</Button>
+    {#if allowed}<Button type="submit" size="sm" busy={app.working(key)} disabled={frozen}>Create {kind}</Button>{/if}
     {#if hasDraftContent(draft)}<Button type="button" variant="ghost" size="sm" onclick={discard} disabled={frozen}>Discard draft</Button>{/if}
   </div>
 </form>

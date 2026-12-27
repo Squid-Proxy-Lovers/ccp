@@ -11,6 +11,7 @@ mod invitation_list;
 mod lifecycle;
 mod overview;
 mod panel;
+mod permissions;
 mod recovery_list;
 mod reported;
 mod settings;

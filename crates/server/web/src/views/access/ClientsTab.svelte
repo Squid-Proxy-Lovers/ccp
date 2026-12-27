@@ -17,15 +17,17 @@
   import {filterGrants} from './grants';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
-  import {canManageInvitations} from '../../lib/model.js';
+  import {canManageInvitations, hasPermission} from '../../lib/model.js';
   import ClientAccess from './ClientAccess.svelte';
+  import {invitationRoles} from './InviteForm.svelte';
   import {roleLabel, type Grant, type GrantPage, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
-  let {page, after, error, onpage, onoutcome, oninvite}: {
+  let {page, after, error, onpage, onoutcome, oninvite, initialOpen}: {
     page: GrantPage | null; after: string | null; error: string;
+    initialOpen: boolean;
     onpage: (cursor: string | null) => Promise<void>; onoutcome: Report; oninvite?: () => void;
   } = $props();
 
@@ -38,6 +40,7 @@
   const workspace = $derived(app.workspace!);
   const scopeKind = $derived(app.session!.identity.scope.kind);
   const recoverable = $derived(scopeKind === 'instance' || canManageInvitations(app.session, app.workspace));
+  const canRevoke = $derived(hasPermission(app.session, workspace, 'revoke_grant'));
 
   function open(grant: Grant) {
     void app.run(async () => {
@@ -50,11 +53,12 @@
 
   function revoke(grant: Grant) {
     void app.run(async () => {
-      if (!app.mayLeave()) return;
+      if (!canRevoke || grant.revoked_at !== null || !app.mayLeave()) return;
       if (!await confirmAction({title: 'Revoke workspace access?', confirm: 'Revoke access', destructive: true,
         body: 'Stored entries, ownership and access to other workspaces stay unchanged.',
         details: [{label: 'Client', value: grant.client_name}, {label: 'Workspace', value: workspace.name},
           {label: 'Grant ID', value: grant.id, identifier: true}]})) return;
+      if (!canRevoke) return;
       await app.request('/api/v1/admin/grants/revoke', {grant_id: grant.id});
       await onpage(after);
       notice('Workspace access revoked. Stored entries and ownership are preserved.', 'success');
@@ -93,7 +97,7 @@
 </script>
 
 {#if selected}
-  <ClientAccess client={selected} onback={back} {onoutcome} />
+  <ClientAccess client={selected} {initialOpen} onback={back} {onoutcome} />
 {:else if error}
   <Alert tone="destructive" title="Couldn’t load clients" live>
     <p>{error}</p>
@@ -113,7 +117,7 @@
   </Delayed>
 {:else}
   {#snippet invite()}
-    {#if oninvite}
+    {#if oninvite && invitationRoles(app).length}
       <Button onclick={oninvite}><UserPlus aria-hidden="true" /> Invite client</Button>
     {/if}
   {/snippet}
@@ -178,7 +182,7 @@
                       <Button size="sm" variant="outline" busy={app.working('open-client')} onclick={() => open(grant)}
                         aria-label={`Recovery and readmission for ${grant.client_name}`}><KeyRound aria-hidden="true" /> Recovery &amp; readmission</Button>
                     {/if}
-                    {#if grant.revoked_at === null && scopeKind === 'workspace'}
+                    {#if grant.revoked_at === null && scopeKind === 'workspace' && canRevoke}
                       <Button size="sm" variant="ghost" class="text-destructive hover:text-destructive" busy={app.working(`revoke-grant:${grant.id}`)}
                         onclick={() => revoke(grant)} aria-label={`Revoke workspace access for ${grant.client_name}`}>Revoke access</Button>
                     {/if}

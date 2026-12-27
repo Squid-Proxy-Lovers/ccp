@@ -10,6 +10,8 @@
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {stamp} from '../../lib/notify.svelte';
+  import {hasPermission} from '../../lib/model.js';
+  import {invitationRoles} from './InviteForm.svelte';
   import {changeEnrollment, type Enrollment, type Report} from './actions';
 
   const app = mountedView(panelApp);
@@ -21,16 +23,19 @@
   } = $props();
 
   const phaseTone = {unused: 'outline', open: 'success', closed: 'neutral'} as const;
+  const canInvite = $derived(invitationRoles(app).length > 0);
+  const canOpen = $derived(invitationRoles(app, 'open_enrollment').length > 0);
+  const canClose = $derived(hasPermission(app.session, app.workspace, 'close_enrollment'));
 
   function close(current: Enrollment) {
     void app.run(async () => {
-      if (!app.mayLeave()) return;
+      if (!canClose || current.phase === 'closed' || !app.mayLeave()) return;
       const name = app.workspace!.name;
-      await changeEnrollment(app, onoutcome, current, 'close', {workspace_id: current.workspace_id}, true, () => confirmAction({
+      await changeEnrollment(app, onoutcome, current, 'close', {workspace_id: current.workspace_id}, true, async () => await confirmAction({
         title: 'Close initial enrollment permanently?', confirm: 'Close permanently', destructive: true,
         body: 'The group cannot reopen. Existing client grants and individual invitations stay in place.',
         details: [{label: 'Workspace', value: name}],
-      }));
+      }) && canClose);
     }, 'enrollment-close');
   }
 </script>
@@ -108,15 +113,19 @@
             <p>Creating an individual invitation <strong>permanently closes</strong> group enrollment, even if nobody joins.</p>
           {:else if current.phase === 'open'}
             <p>Individual invitations and readmissions are paused. Closing the group is <strong>permanent</strong>.</p>
-            <p>Lost links can’t be recovered. Revoke the link in <strong>Invitations</strong> or close the group.</p>
+            <p>Lost links can’t be recovered. {canClose ? 'Close the group to stop admissions.' : 'Ask an authorized admin to close the group.'}</p>
           {:else}
             <p>This group <strong>can’t reopen</strong>. {invitation ? 'Existing client access is unchanged.' : 'No group invitation was issued.'}</p>
           {/if}
           {#if current.workspace_archived}
-            <p>New admissions are paused while <strong>archived</strong>. {current.phase !== 'closed' ? 'You can still close enrollment.' : ''}</p>
+            <p>New admissions are paused while <strong>archived</strong>. {canClose && current.phase !== 'closed' ? 'You can still close enrollment.' : ''}</p>
+          {:else if current.phase !== 'open' && !canInvite}
+            <p>You don’t have permission to invite clients.</p>
+          {:else if current.can_open && !canOpen}
+            <p>You don’t have permission to open group enrollment.</p>
           {/if}
         </div>
-        {#if individualOnly && !current.workspace_archived && app.writable()}
+        {#if individualOnly && !current.workspace_archived && app.writable() && canInvite}
           <Button onclick={oninvite}><UserPlus aria-hidden="true" /> Invite client</Button>
         {/if}
       </div>
@@ -130,11 +139,11 @@
             <div class="col-span-full"><dt>Group invitation ID</dt><dd class="font-mono text-xs break-all select-all">{invitation.invitation_id}</dd></div>
           {/if}
         </dl>
-      {:else if current.can_open}
+      {:else if current.can_open && canOpen}
         <Button class="justify-self-start @min-[42rem]/enrollment:justify-self-end" onclick={onconfigure}><UsersRound aria-hidden="true" /> Configure initial group</Button>
       {/if}
     </div>
-    {#if current.phase !== 'closed'}
+    {#if current.phase !== 'closed' && canClose}
       <details class="group">
         <summary class="flex min-h-9 w-fit cursor-pointer list-none items-center gap-2 rounded text-sm font-medium text-destructive outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
           <LockKeyhole class="size-4 shrink-0" aria-hidden="true" /> Close enrollment <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
@@ -146,6 +155,8 @@
           </Button>
         </div>
       </details>
+    {:else if current.phase === 'unused' && canOpen}
+      <p class="text-sm text-muted-foreground">You can open enrollment. Closing it requires separate permission.</p>
     {/if}
   {/if}
 </section>

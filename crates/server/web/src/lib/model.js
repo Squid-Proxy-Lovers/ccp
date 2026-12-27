@@ -16,6 +16,17 @@ export const identityKey = session => JSON.stringify([
   session.instance_id, session.identity.key_id, session.identity.principal_id, session.identity.scope,
 ]);
 
+// Workspace membership permits reads. A new server sends the intersection of
+// the account grant and this key. Older servers omit both fields.
+export function hasPermission(session, workspace, action) {
+  if (!session || !canManageInvitations(session, workspace)) return false;
+  const {permissions, key_restricted} = session.identity;
+  return permissions === undefined && key_restricted === undefined
+    || Array.isArray(permissions) && permissions.includes(action);
+}
+
+const inviteAction = role => role === 'read' ? 'invite_read' : 'invite_write';
+
 export function canWrite(session, workspace) {
   return !workspace.archived && session.identity.scope.kind === 'workspace'
     && session.identity.scope.workspace_id === workspace.id;
@@ -54,7 +65,7 @@ export class Intent {
 export function canPublish(session, scope, workspace) {
   if (scope.kind === 'global') return session.identity.scope.kind === 'instance';
   return scope.kind === 'workspace' && workspace?.id === scope.workspace_id
-    && canWrite(session, workspace);
+    && canWrite(session, workspace) && hasPermission(session, workspace, 'publish_guidance');
 }
 
 function guidanceRevision(value) {
@@ -111,7 +122,7 @@ export class GuidanceIntent {
 export function canChangeLifecycle(session, workspace) {
   const scope = session.identity.scope;
   return !!workspace && (scope.kind === 'instance'
-    || scope.kind === 'workspace' && scope.workspace_id === workspace.id && scope.role === 'owner');
+    || scope.kind === 'workspace' && scope.workspace_id === workspace.id && scope.role === 'owner' && !session.identity.key_restricted);
 }
 
 export function retentionSeconds(value, unit) {
@@ -241,6 +252,7 @@ export async function wire(path, body, proof, timeoutMs = REQUEST_TIMEOUT_MS) {
     };
     const error = new Error(messages[response.status] || 'The request could not be verified.');
     error.status = response.status;
+    if (envelope.api_version === 1 && !response.ok && !('data' in envelope)) error.code = envelope.error?.code;
     throw error;
   }
   return envelope.data;
@@ -248,7 +260,7 @@ export async function wire(path, body, proof, timeoutMs = REQUEST_TIMEOUT_MS) {
 
 export function canManageTeam(session, workspace) {
   const scope = session.identity.scope;
-  return !!workspace && scope.kind === 'workspace' && scope.workspace_id === workspace.id && scope.role === 'owner';
+  return !!workspace && scope.kind === 'workspace' && scope.workspace_id === workspace.id && scope.role === 'owner' && !session.identity.key_restricted;
 }
 
 export function keyExpiry(value, now = Date.now()) {
@@ -271,7 +283,7 @@ export function principalIdentity(mode, value) {
 export class SecurityAttempt {
   #sent = false;
   constructor(session, action, body) {
-    if (!['team/appoint', 'team/revoke', 'keys/issue', 'keys/revoke'].includes(action)) throw new Error('Unknown security action.');
+    if (!['team/appoint', 'team/revoke', 'keys/issue', 'keys/revoke', 'team/permissions', 'keys/permissions'].includes(action)) throw new Error('Unknown security action.');
     if (!canManageTeam(session, {id: body.workspace_id})) throw new Error('Use this workspace’s owner key.');
     this.kind = 'security'; this.workspace_id = body.workspace_id;
     this.path = '/api/v1/admin/' + action;
@@ -356,6 +368,7 @@ export class AdmissionAttempt {
   #sent = false;
   constructor(session, workspace, action, body) {
     if (!canManageInvitations(session, workspace) || body.workspace_id !== workspace.id
+      || !hasPermission(session, workspace, action === 'revoke' ? 'revoke_invitation' : inviteAction(body.role))
       || !['individual', 'revoke'].includes(action) || action === 'individual' && (workspace.archived
         || !['read', 'read_write'].includes(body.role) || !Number.isSafeInteger(body.expires_at) || body.expires_at <= 0)
       || action === 'revoke' && (typeof body.invitation_id !== 'string' || !body.invitation_id)) throw new Error('Use the matching workspace key and an explicit valid invitation action.');
@@ -403,6 +416,8 @@ export class EnrollmentAttempt {
   constructor(session, state, action, body, confirmed) {
     enrollmentStatus(state, state.workspace_id);
     if (!canManageInvitations(session, {id: state.workspace_id}) || body.workspace_id !== state.workspace_id || confirmed !== true
+      || !hasPermission(session, {id: state.workspace_id}, action === 'close' ? 'close_enrollment' : 'open_enrollment')
+      || action === 'initial' && !hasPermission(session, {id: state.workspace_id}, inviteAction(body.role))
       || !['initial', 'close'].includes(action) || action === 'close' && state.phase === 'closed'
       || action === 'initial' && (!state.can_open || !['read', 'read_write'].includes(body.role)
         || body.max_clients !== null && (!Number.isInteger(body.max_clients) || body.max_clients < 1 || body.max_clients > 4294967295)
@@ -458,6 +473,11 @@ export class ClientAccessAttempt {
     if (change.action === 'recover' && scope.kind === 'workspace' && client.revoked_at !== null) throw new Error('Workspace recovery requires a current grant row. It never restores revoked access.');
     if (change.action === 'readmit' && (scope.kind !== 'workspace' || workspace.archived || client.revoked_at === null || !['read', 'read_write'].includes(change.role))) throw new Error('Readmission needs an active workspace, revoked history and an explicit scoped data role.');
     if (change.action === 'revoke_recovery' && (typeof change.invitation_id !== 'string' || !change.invitation_id)) throw new Error('Select the exact recovery invitation to revoke.');
+    const required = {recover: 'recover_client', revoke_recovery: 'revoke_recovery', readmit: 'readmit_client'};
+    if (scope.kind === 'workspace' && (!hasPermission(session, workspace, required[change.action])
+      || change.action === 'readmit' && !hasPermission(session, workspace, inviteAction(change.role)))) {
+      throw new Error('This key cannot change client access that way.');
+    }
     this.kind = 'client_access'; this.client_id = client.client_id; this.workspace_id = workspace.id;
     this.scope = Object.freeze(scope); this.action = change.action;
     this.path = change.action === 'readmit' ? '/api/v1/admin/invitations/readmission' : '/api/v1/admin/recovery/' + (change.action === 'recover' ? 'issue' : 'revoke');
@@ -491,6 +511,9 @@ export class ContentAdminIntent {
   constructor(session, workspace, target, action, confirmation = '', operation = crypto.randomUUID()) {
     if (!canManageInvitations(session, workspace)) throw new Error('Use this workspace’s current owner/admin key.');
     const purge = action === 'purge';
+    if (!hasPermission(session, workspace, purge ? 'purge_entry' : target.archived ? 'restore_shelf' : 'archive_shelf')) {
+      throw new Error('This key cannot perform this archive action.');
+    }
     if (!purge && action !== 'shelf') throw new Error('Choose an explicit archive management action.');
     const revision = exactRevision(target.revision);
     if (target.workspace_id !== workspace.id || typeof target.archived !== 'boolean') throw new Error('Archive metadata did not match this workspace.');
@@ -551,7 +574,7 @@ export function reportedWorkStatus(item, workspaceId, allowCleared = true) {
 
 export class StatusClearIntent {
   constructor(session, workspace, report, operation = crypto.randomUUID()) {
-    if (!canManageInvitations(session, workspace) || workspace.archived) throw new Error('Use this active workspace’s owner/admin key to clear a status message.');
+    if (!hasPermission(session, workspace, 'clear_status') || workspace.archived) throw new Error('Use this active workspace’s owner/admin key to clear a status message.');
     if (report?.workspace_id !== workspace.id || typeof report.message !== 'string' || !report.message) throw new Error('Select an uncleared status message in this workspace.');
     const revision = exactRevision(report.revision);
     if (revision === Number.MAX_SAFE_INTEGER) throw new Error('The next status revision exceeds the browser’s exact numeric range. Use the API.');

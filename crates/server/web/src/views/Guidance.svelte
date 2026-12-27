@@ -14,7 +14,7 @@
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
-  import {canPublish} from '../lib/model.js';
+  import {canPublish, hasPermission} from '../lib/model.js';
   import {readGuidance, type Board as BoardData, type Bundle} from './guidance/guidance';
 
   const app = mountedView(panelApp);
@@ -50,7 +50,8 @@
 
   function editable(board: BoardData): boolean {
     if (!app.session || (board.scope.kind === 'global' && workspaceId)) return false;
-    return canPublish(app.session, board.scope, app.workspace);
+    return canPublish(app.session, board.scope, app.workspace)
+      && (board.scope.kind === 'global' || hasPermission(app.session, app.workspace, 'publish_guidance'));
   }
 
   // Explicit board actions may return focus; header reads never move it.

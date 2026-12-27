@@ -16,13 +16,16 @@
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
-  import {canManageInvitations, reportedWorkPage} from '../lib/model.js';
+  import {canManageInvitations, hasPermission, reportedWorkPage} from '../lib/model.js';
   import {stamp} from '../lib/notify.svelte';
   import type {View} from '../lib/types';
 
   const app = mountedView(panelApp);
   const workspace = $derived(app.workspace);
   const manager = $derived(Boolean(app.session && canManageInvitations(app.session, workspace)));
+  const canInvite = $derived(manager && app.writable() && (hasPermission(app.session, workspace, 'invite_read')
+    || hasPermission(app.session, workspace, 'invite_write')));
+  const canPublish = $derived(app.writable() && hasPermission(app.session, workspace, 'publish_guidance'));
   type Range = '7' | '30' | '90';
   let range = $state<Range>('30');
   let measure = $state<Measure>('all');
@@ -42,7 +45,7 @@
   const showReports = $derived(!quiet || !reports || reports.items.length > 0);
   const first = $derived(overview && !workspace?.archived && !writes && !overview.access.active_clients
     && !overview.access.pending_invitations && !Object.values(overview.totals).some(Boolean)
-    && reports && !reports.items.length && app.writable());
+    && reports && !reports.items.length && app.writable() && hasPermission(app.session, workspace, 'create_shelf'));
 
   // Current activity, prior activity and reports can finish or fail independently.
   const overviewRead = new ReadTask(app), comparisonRead = new ReadTask(app), reportsRead = new ReadTask(app);
@@ -117,7 +120,7 @@
   </div>
 
   {#if first}
-    <section class="grid items-center gap-7 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[60rem]:gap-9">
+    <section class={['grid items-center gap-7 @min-[60rem]:gap-9', (canInvite || canPublish) && '@min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)]']}>
       <div class="relative isolate overflow-hidden rounded-2xl bg-muted/60 p-6 dark:bg-card @min-[56rem]:px-9 @min-[56rem]:py-12">
         <div class="pointer-events-none absolute inset-y-0 -right-[3%] -z-10 hidden w-[46%] [mask-image:radial-gradient(ellipse,black_10%,transparent_70%)] @min-[56rem]:block">
           <StageShader class="absolute inset-0" />
@@ -125,7 +128,11 @@
         <div class="@min-[56rem]:max-w-[62%]">
           <h2 class="text-xl font-semibold tracking-tight">Start with a shelf</h2>
           <p class="mt-2 max-w-xs text-sm leading-relaxed text-pretty text-muted-foreground">
-            Create a shelf in Context, then add a book for your first entries.
+            {#if hasPermission(app.session, workspace, 'create_book')}
+              Create a shelf in Context, then add a book for your first entries.
+            {:else}
+              Create a shelf in Context to organize this workspace.
+            {/if}
           </p>
           <Button class="mt-6" onclick={() => open('context')}>Open Context <ArrowRight /></Button>
         </div>
@@ -135,7 +142,7 @@
           {name: 'Invite a client', hint: 'Share access to this workspace.', view: 'invitations' as const, icon: UserPlus},
           {name: 'Add guidance', hint: 'Set instructions for your clients.', view: 'guidance' as const, icon: ScrollText}
         ] as step (step.view)}
-          {#if step.view !== 'invitations' || manager}
+          {#if step.view === 'invitations' ? canInvite : canPublish}
             <button type="button" class="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => open(step.view)}>
               <step.icon class="size-5 shrink-0 text-primary" aria-hidden="true" />
               <span class="min-w-0 flex-1 text-sm"><span class="block font-medium">{step.name}</span><span class="text-muted-foreground">{step.hint}</span></span>
@@ -150,7 +157,8 @@
       {#if overview}
         <ActivityCard days={overview.activity} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
           onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
-        <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)} {manager} onopen={open} />
+        <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)}
+          manager={overview.access.pending_invitations ? manager : canInvite} onopen={open} />
       {:else if overviewError}
         <Alert tone="destructive" class="col-span-full" title="Couldn’t load workspace activity" live>
           {#snippet action()}<Button variant="outline" size="sm" onclick={() => void loadOverview()}><RefreshCw /> Retry</Button>{/snippet}

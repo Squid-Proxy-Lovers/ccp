@@ -5,10 +5,12 @@
 //! Additive JSON content DTOs. IDs are targets, never authentication claims.
 use serde::{Deserialize, Serialize};
 
+mod attribution;
 mod fingerprint;
 mod native;
 mod purge;
 mod shelves;
+pub use attribution::{Attributed, CreateBookRequest, CreateShelfRequest, Creator, CreatorKind};
 pub use fingerprint::{
     BorrowedEntryChange, BorrowedEntryContent, borrowed_fingerprint_bytes, fingerprint_bytes,
 };

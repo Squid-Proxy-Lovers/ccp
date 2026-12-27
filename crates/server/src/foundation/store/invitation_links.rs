@@ -30,6 +30,7 @@ impl AccessStore<'_> {
                     actor,
                     request.workspace_id,
                     request.role,
+                    None,
                     expires,
                     now,
                 )?,

@@ -27,7 +27,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!blocked) void app.run(() => ctl.submitTransfer(), 'transfer');
+    if (!blocked && ctl.admin && canTransferOwnership(session, workspace, ctl.admin)) void app.run(() => ctl.submitTransfer(), 'transfer');
   }
 
   async function discard() {
@@ -45,7 +45,7 @@
     {:else if ctl.admin}
       Transfer <strong><bdi>{workspace.name}</bdi></strong> to <strong><bdi>{ctl.admin.name}</bdi></strong>.
     {:else}
-      Transfer ownership to an enabled workspace administrator with a working key.
+      Transfer ownership to an enabled workspace administrator with an unrestricted key.
     {/if}
   {/snippet}
   {#snippet action()}
@@ -68,10 +68,10 @@
       </dl>
       <Alert tone="warning" title="You’ll lose owner access">
         <p>All your keys for this workspace will be <strong class="font-semibold text-foreground">revoked</strong>, including this login.
-          The new owner’s existing key gains owner access. No new key is issued.</p>
+          Only the new owner’s unrestricted keys gain owner access. No new key is issued.</p>
         <p>Other roles, keys and stored content stay unchanged.</p>
       </Alert>
-      <p class="text-muted-foreground">Verify the recipient’s identity and access privately. A name or key record alone can’t confirm who has the key.</p>
+      <p class="text-muted-foreground">Verify privately that the recipient can use an unrestricted workspace key. Restricted keys keep their limits.</p>
       <label class="flex items-start gap-3">
         <input bind:this={delivered} type="checkbox" required class="mt-1 size-4 shrink-0 accent-primary"
           disabled={blocked} bind:checked={ctl.transfer.delivered} />

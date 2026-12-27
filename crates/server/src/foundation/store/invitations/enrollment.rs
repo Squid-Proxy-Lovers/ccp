@@ -14,8 +14,8 @@ impl AccessStore<'_> {
         now: i64,
     ) -> anyhow::Result<InitialEnrollmentStatus> {
         self.mutate(|tx| {
-            authorize(tx,actor,Action::RevokeGrant,Some(workspace),now)?;
-            refresh_initial(tx,workspace,now)?;
+            authorize(tx, actor, Action::ViewInvitations, Some(workspace), now)?;
+            refresh_initial(tx, workspace, now)?;
             let row=tx.query_row(
                 "SELECT w.invitation_id,w.closed_at,i.kind FROM ccp_initial_enrollment w
                  LEFT JOIN ccp_invitations i ON i.id=w.invitation_id AND i.workspace_id=w.workspace_id
@@ -28,14 +28,20 @@ impl AccessStore<'_> {
                     if id.is_some() && kind.as_deref()!=Some("initial_group") || id.is_none() && closed.is_none() {
                         bail!("invalid initial enrollment association");
                     }
-                    let invitation=id.map(|id|status(tx,workspace,parse_id(id)?,now)).transpose()?;
+                    let invitation = id
+                        .map(|id| summary(tx, workspace, parse_id(id)?, now))
+                        .transpose()?
+                        .map(|item| item.status);
                     (if closed.is_some() {InitialEnrollmentPhase::Closed}else {InitialEnrollmentPhase::Open},closed,invitation)
                 },
             };
             let has_admission_history=tx.query_row("SELECT EXISTS(SELECT 1 FROM ccp_grants WHERE workspace_id=?1)",[workspace.to_string()],|r|r.get::<_,bool>(0))?;
             let workspace_archived=tx.query_row("SELECT state='archived' FROM ccp_workspaces WHERE id=?1",[workspace.to_string()],|r|r.get::<_,bool>(0))?;
-            let can_open=phase==InitialEnrollmentPhase::Unused && !has_admission_history
-                && permitted(tx,actor,Action::AdmitClient,Some(workspace),now)?;
+            let can_open = phase == InitialEnrollmentPhase::Unused
+                && !has_admission_history
+                && permitted(tx, actor, Action::OpenEnrollment, Some(workspace), now)?
+                && (permitted(tx, actor, Action::InviteRead, Some(workspace), now)?
+                    || permitted(tx, actor, Action::InviteWrite, Some(workspace), now)?);
             Ok(InitialEnrollmentStatus {workspace_id:workspace,phase,closed_at,invitation,has_admission_history,workspace_archived,can_open})
         })
     }

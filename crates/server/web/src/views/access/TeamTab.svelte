@@ -3,7 +3,7 @@
   // A principal ID identifies the administrator; names and shared keys do not
   // prove which person uses them.
   import {onMount, tick} from 'svelte';
-  import {ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, RefreshCw, UserPlus} from '@lucide/svelte';
+  import {ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, RefreshCw, SlidersHorizontal, UserPlus} from '@lucide/svelte';
   import PixelArt from '../../components/PixelArt.svelte';
   import {hasDraftContent} from '../../lib/drafts.js';
   import Alert from '../../lib/ui/Alert.svelte';
@@ -17,8 +17,10 @@
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
   import {stamp} from '../../lib/notify.svelte';
+  import {accountGrant, describePermissions, effectiveDetails, knownPermissions, ownerAccess, permissionLabel} from '../../lib/permissions';
   import KeyForm from './KeyForm.svelte';
-  import {changeSecurity, type Admin, type Report, type WorkspaceKey} from './actions';
+  import PermissionForm from './PermissionForm.svelte';
+  import {changeSecurity, keyExpired, type Admin, type Report, type WorkspaceKey} from './actions';
 
   const app = mountedView(panelApp);
   const {confirmAction} = app;
@@ -27,20 +29,32 @@
 
   const workspace = $derived(app.workspace!);
   const currentKey = $derived(app.session?.identity.key_id);
-  let admins = $state.raw<{admins: Admin[]; next_cursor: string | null} | null>(null);
+  type AdminPage = {admins: Admin[]; next_cursor: string | null};
+  let admins = $state.raw<AdminPage | null>(null);
   let keys = $state.raw<{keys: WorkspaceKey[]; next_cursor: string | null} | null>(null);
   let adminAfter = $state<string | null>(null);
   let keyAfter = $state<string | null>(null);
   let adminError = $state(''), keyError = $state('');
   let adminLoading = $state(false), keyLoading = $state(false);
-  const adminNames = $derived(new Map(admins?.admins.map(admin => [admin.id, admin.name])));
+  const accounts = $derived(new Map(admins?.admins.map(admin => [admin.id, admin])));
+  let otherAccounts = $state.raw<Record<string, Admin>>({});
   const appointmentDraft = $derived(hasDraftContent(app.peekFormDraft(`team-appoint:${workspace.id}`)));
   let opener: Element | null = null;
-  let editor = $state.raw<{kind: 'appoint'} | {kind: 'key'; admin: Admin} | null>(null);
+  let editor = $state.raw<{kind: 'appoint'} | {kind: 'key'; admin: Admin}
+    | {kind: 'permissions'; admin: Admin; key?: WorkspaceKey} | null>(null);
+
+  // Expiry can cross while the list or confirmation is open.
+  let now = $state(Date.now());
+  $effect(() => {
+    const expiries = (keys?.keys ?? []).map(key => (key.expires_at ?? 0) * 1000).filter(at => at > now);
+    if (!expiries.length) return;
+    const timer = setTimeout(() => now = Date.now(), Math.min(Math.min(...expiries) - Date.now(), 2_147_483_647));
+    return () => clearTimeout(timer);
+  });
 
   const adminRead = new ReadTask(app), keyRead = new ReadTask(app);
   async function readAdmins(cursor: string | null) {
-    await adminRead.run(readApp => readApp.read<{admins: Admin[]; next_cursor: string | null}>('/api/v1/admin/team/list',
+    await adminRead.run(readApp => readApp.read<AdminPage>('/api/v1/admin/team/list',
       {workspace_id: workspace.id, after: cursor, limit: 16}), {
       start: () => { adminLoading = true; },
       receive: data => { admins = data; adminAfter = cursor; adminError = ''; },
@@ -52,7 +66,7 @@
     await keyRead.run(readApp => readApp.read<{keys: WorkspaceKey[]; next_cursor: string | null}>('/api/v1/admin/keys/list',
       {workspace_id: workspace.id, after: cursor, limit: 16}), {
       start: () => { keyLoading = true; },
-      receive: data => { keys = data; keyAfter = cursor; keyError = ''; },
+      receive: data => { keys = data; keyAfter = cursor; keyError = ''; otherAccounts = {}; now = Date.now(); },
       error: failure => { if (!app.locked) keyError = (failure as Error).message; },
       finish: () => { keyLoading = false; },
     });
@@ -60,6 +74,28 @@
   async function readAll(adminCursor: string | null, keyCursor: string | null) { await Promise.all([readAdmins(adminCursor), readKeys(keyCursor)]); }
   reloadView(app, () => readAll(adminAfter, keyAfter));
   onMount(() => { void readAll(null, null); });
+
+  // The two pagers are independent. Never treat an off-page account as full.
+  function loadAccount(key: WorkspaceKey) {
+    const id = key.principal_id;
+    void app.run(async () => {
+      if (!app.mayLeave()) return;
+      let after: string | null = null;
+      do {
+        const page: AdminPage = await app.read('/api/v1/admin/team/list', {workspace_id: workspace.id, after, limit: 100});
+        const admin = page.admins.find(item => item.id === id);
+        if (admin) {
+          app.effect(() => otherAccounts = {...otherAccounts, [id]: admin});
+          await tick();
+          app.effect(() => document.getElementById(`key-access-${key.id}`)?.focus());
+          return;
+        }
+        if (!page.next_cursor || (after && page.next_cursor <= after)) break;
+        after = page.next_cursor;
+      } while (after);
+      throw new Error('This account is no longer on the team. Refresh to check current access.');
+    }, `account:${id}`);
+  }
 
   function turn(read: () => Promise<void>, key: string, heading: string) {
     void app.run(async () => {
@@ -103,7 +139,8 @@
       if (!app.mayLeave()) return;
       const own = key.id === currentKey;
       if (!await confirmAction({title: own ? 'Revoke your current login key?' : 'Revoke workspace key?', confirm: 'Revoke key', destructive: true,
-        body: `Revoke ${key.name} (${key.id}) in ${workspace.name}?${own ? ' This will sign you out. Have another owner key ready.' : ''} Other keys and the administrator’s role stay unchanged.`})) return;
+        body: `Revoke ${key.name} (${key.id}) in ${workspace.name}?${own ? ' This will sign you out. Have another unrestricted owner key ready.' : ''} Other keys and the administrator’s role stay unchanged.`})) return;
+      if (keyExpired(key)) throw new Error('This key has expired.');
       await changeSecurity(app, onoutcome, 'keys/revoke', {workspace_id: workspace.id, key_id: key.id});
     }, `revoke-key:${key.id}`);
   }
@@ -141,7 +178,12 @@
 
 {#if editor}
   {#key editor}
-    <KeyForm admin={editor.kind === 'key' ? editor.admin : null} onclose={close} {onoutcome} />
+    {#if editor.kind === 'permissions'}
+      <PermissionForm admin={editor.admin} key={editor.key} expired={!!editor.key && keyExpired(editor.key, now)}
+        onclose={close} {onoutcome} />
+    {:else}
+      <KeyForm admin={editor.kind === 'key' ? editor.admin : null} onclose={close} {onoutcome} />
+    {/if}
   {/key}
 {/if}
 
@@ -179,6 +221,7 @@
       {:else}
         <ul class="grid grid-cols-1 gap-1" aria-label="Administrators">
           {#each admins.admins as admin (admin.id)}
+            {@const known = knownPermissions(accountGrant(admin))}
             {@const draft = hasDraftContent(app.peekFormDraft(`team-key:${workspace.id}:${admin.id}`))}
             <li class="min-w-0">
               <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
@@ -188,6 +231,8 @@
                     <bdi class="block truncate font-semibold group-open:whitespace-normal">{admin.name}</bdi>
                     <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <Badge tone={admin.is_owner ? 'info' : 'neutral'}>{admin.is_owner ? 'Owner' : 'Administrator'}</Badge>
+                      {#if !known}<Badge tone="warning">Permissions unavailable</Badge>
+                      {:else if !admin.is_owner}<Badge>{permissionLabel(admin.permissions, false)}</Badge>{/if}
                       {#if !admin.enabled}<Badge tone="warning">Principal disabled</Badge>{/if}
                       {#if draft}<Badge>Key draft</Badge>{/if}
                     </span>
@@ -198,12 +243,20 @@
                   <dl class="text-xs">
                     <dt class="mb-1 text-muted-foreground">Principal ID</dt>
                     <dd class="font-mono text-[11px] break-all select-all">{admin.id}</dd>
+                    <dt class="mt-2 mb-1 text-muted-foreground">Account permissions</dt>
+                    <dd>{admin.is_owner ? 'Full owner access' : known ? describePermissions(admin.permissions, false) : 'Refresh to verify permissions.'}</dd>
                   </dl>
                   <div class="-ml-3 flex flex-wrap items-center gap-1">
-                    {#if admin.enabled}
+                    {#if admin.enabled && known}
                       <Button size="sm" variant="ghost" class="min-h-9" disabled={app.busy} onclick={() => open({kind: 'key', admin})}
                         aria-label={draft ? `Resume key draft for ${admin.name}` : `Issue key for ${admin.name}`}>
                         <KeyRound aria-hidden="true" /> {draft ? 'Resume key draft' : 'Issue key'}
+                      </Button>
+                    {/if}
+                    {#if !admin.is_owner && known}
+                      <Button size="sm" variant="ghost" class="min-h-9" disabled={app.busy} onclick={() => open({kind: 'permissions', admin})}
+                        aria-label={`Edit permissions for administrator ${admin.name}`}>
+                        <SlidersHorizontal aria-hidden="true" /> Edit permissions
                       </Button>
                     {/if}
                     {#if !admin.is_owner}
@@ -250,7 +303,10 @@
       {:else}
         <ul class="grid grid-cols-1 gap-1" aria-label="Workspace keys">
           {#each keys.keys as key (key.id)}
-            {@const name = adminNames.get(key.principal_id)}
+            {@const admin = accounts.get(key.principal_id) ?? otherAccounts[key.principal_id]}
+            {@const known = knownPermissions(key.permissions) && (!admin || knownPermissions(accountGrant(admin)))}
+            {@const expired = keyExpired(key, now)}
+            {@const active = !expired && key.revoked_at === null && key.role_active && admin?.enabled !== false}
             <li class="min-w-0">
               <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
                 <summary class={summary}>
@@ -260,13 +316,16 @@
                   <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
                     <bdi class="block truncate font-semibold group-open:whitespace-normal">{key.name}</bdi>
                     <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-                      {#if name}
-                        <bdi class="min-w-0 truncate group-open:whitespace-normal">{name}</bdi>
+                      {#if admin}
+                        <bdi class="min-w-0 truncate group-open:whitespace-normal">{admin.name}</bdi>
                       {:else}
                         <span title={key.principal_id}>Principal <span class="font-mono text-[11px]">{key.principal_id.slice(0, 8)}…{key.principal_id.slice(-6)}</span></span>
                       {/if}
+                      {#if known}<Badge>{permissionLabel(key.permissions, true)}</Badge>
+                      {:else}<Badge tone="warning">Permissions unavailable</Badge>{/if}
                       {#if key.id === currentKey}<Badge tone="info">Current login key</Badge>{/if}
                       {#if key.revoked_at !== null}<Badge tone="destructive">Revoked</Badge>
+                      {:else if expired}<Badge tone="warning">Expired</Badge>
                       {:else if !key.role_active}<Badge tone="warning">Role inactive</Badge>
                       {:else if key.expires_at !== null}<span>Expires {stamp(key.expires_at)}</span>
                       {:else}<span>No expiry</span>{/if}
@@ -275,19 +334,40 @@
                   <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
                 </summary>
                 <div class="min-w-0 space-y-3 px-3 pt-1 pb-3 @min-[32rem]/team:pl-14">
-                  <dl class="space-y-2 text-xs [&_dt]:mb-1 [&_dt]:text-muted-foreground">
+                  <dl id={`key-access-${key.id}`} tabindex="-1" class="space-y-2 text-xs outline-none [&_dt]:mb-1 [&_dt]:text-muted-foreground">
                     <div><dt>Key ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.id}</dd></div>
                     <div><dt>Principal ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.principal_id}</dd></div>
                     <div><dt>Workspace role</dt><dd>{key.role_active ? 'Active' : 'Inactive'}</dd></div>
                     <div><dt>Revocation</dt><dd>{key.revoked_at === null ? 'Not revoked' : stamp(key.revoked_at)}</dd></div>
                     <div><dt>Expiry</dt><dd>{key.expires_at === null ? 'No expiry' : stamp(key.expires_at)}</dd></div>
-                  </dl>
-                  {#if key.revoked_at === null}
-                    {#if key.id === currentKey}
-                      <p class="text-sm leading-relaxed">Revoking this key <strong class="font-semibold">signs you out</strong>. Have another owner key ready.</p>
+                    {#if !active}
+                      <div><dt>Effective access</dt><dd>None</dd></div>
+                    {:else if admin && known}
+                      {#each effectiveDetails(key.permissions, accountGrant(admin), workspace.archived) as item (item.label)}
+                        <div><dt>{item.label}</dt><dd>{item.value}</dd></div>
+                      {/each}
                     {/if}
-                    <Button size="sm" variant="ghost" class={['-ml-3', danger]} disabled={app.busy} busy={app.working(`revoke-key:${key.id}`)}
-                      onclick={() => revokeKey(key)} aria-label={`Revoke key ${key.name}`}>Revoke key</Button>
+                  </dl>
+                  {#if active && known && !admin}
+                    <Button size="sm" variant="outline" disabled={app.busy} busy={app.working(`account:${key.principal_id}`)}
+                      onclick={() => loadAccount(key)}>Show effective permissions</Button>
+                  {:else if active && known && admin?.is_owner}
+                    <p class="text-xs leading-5">{ownerAccess(key.permissions)}</p>
+                  {/if}
+                  {#if key.revoked_at === null && !expired}
+                    {#if key.id === currentKey}
+                      <p class="text-sm leading-relaxed">Your login key must stay unrestricted. Revoking it <strong class="font-semibold">signs you out</strong>. Keep another unrestricted owner key for recovery.</p>
+                    {/if}
+                    <div class="-ml-3 flex flex-wrap items-center gap-1">
+                      {#if active && known && admin && key.id !== currentKey}
+                        <Button size="sm" variant="ghost" class="min-h-9" disabled={app.busy} onclick={() => open({kind: 'permissions', admin, key})}
+                          aria-label={`Edit permissions for key ${key.name}`}>
+                          <SlidersHorizontal aria-hidden="true" /> Edit permissions
+                        </Button>
+                      {/if}
+                      <Button size="sm" variant="ghost" class={danger} disabled={app.busy} busy={app.working(`revoke-key:${key.id}`)}
+                        onclick={() => revokeKey(key)} aria-label={`Revoke key ${key.name}`}>Revoke key</Button>
+                    </div>
                   {/if}
                 </div>
               </details>

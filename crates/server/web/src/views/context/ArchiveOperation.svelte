@@ -12,7 +12,7 @@
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {shelfState} from '../../lib/model.js';
   import {PAGE_SIZE, contentPath, focusId, message} from './content';
-  import {sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
+  import {canSendArchive, sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
 
   const app = mountedView(panelApp);
   const {notice, copyText, confirmAction} = app;
@@ -104,7 +104,11 @@
       <Textarea id="archive-operation" readonly value={intent.body} rows={5} class="font-mono text-xs" />
     </Field>
     <div class="flex flex-wrap gap-2">
-      <Button busy={app.working('archive-retry')} onclick={retry}><RotateCcw /> Check or retry exact operation</Button>
+      {#if canSendArchive(app, intent)}
+        <Button busy={app.working('archive-retry')} onclick={retry}><RotateCcw /> Check or retry exact operation</Button>
+      {:else}
+        <span class="text-xs">Your current access doesn’t allow retrying this operation.</span>
+      {/if}
       <Button variant="outline" onclick={() => copyText(intent.body)}><Copy /> Copy original operation</Button>
       <Button variant="outline" busy={app.working('archive-observe')} onclick={observe}><Eye /> Read separate observation</Button>
       <Button variant="ghost" onclick={forget}><Trash2 /> Forget locally</Button>

@@ -226,6 +226,9 @@ export class App {
     if (!['login', 'boot'].includes(this.busyKey)) releaseAction(this);
     this.generation += 1;
     this.sessionEpoch += 1;
+    // Track changes to live permissions without replacing the session object.
+    const identity = $state(session.identity);
+    session.identity = identity;
     this.session = session;
     this.locked = false;
     this.lockMessage = '';

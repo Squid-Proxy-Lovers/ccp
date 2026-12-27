@@ -21,16 +21,23 @@ impl AccessStore<'_> {
             return Ok(None);
         };
         let (principal_name,key_name) = tx.query_row("SELECT p.name,k.name FROM ccp_admin_keys k JOIN ccp_admin_principals p ON p.id=k.admin_id WHERE k.id=?1",[key.to_string()],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?;
-        let is_owner = if let Some(workspace) = workspace {
+        let (is_owner, state) = if let Some(workspace) = workspace {
             tx.query_row(
-                "SELECT owner_admin_id IS ?2 FROM ccp_workspaces WHERE id=?1",
+                "SELECT owner_admin_id IS ?2, state FROM ccp_workspaces WHERE id=?1",
                 params![workspace.to_string(), principal.to_string()],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get::<_, String>(1)?)),
             )?
         } else {
-            false
+            (false, String::new())
         };
+        let limits = workspace
+            .map(|workspace| {
+                crate::foundation::permissions::Limits::load(&tx, workspace, principal, Some(key))
+            })
+            .transpose()?;
         let result = AdminKeyIdentity {
+            permissions: limits.as_ref().map(|limits| limits.effective(&state)),
+            key_restricted: limits.is_some_and(|limits| limits.restricted_key()),
             key_id: key,
             principal_id: principal,
             principal_name,
@@ -60,6 +67,16 @@ impl AccessStore<'_> {
         request: &AdminKeyRequest,
         now: i64,
     ) -> anyhow::Result<IssuedAdminKey> {
+        self.issue_with_permissions(actor, request, None, now)
+    }
+
+    pub(crate) fn issue_with_permissions(
+        &mut self,
+        actor: Actor,
+        request: &AdminKeyRequest,
+        permissions: Option<Permissions>,
+        now: i64,
+    ) -> anyhow::Result<IssuedAdminKey> {
         let name = validate_name(&request.name)?;
         if now < 0 || request.expires_at.is_some_and(|expiry| expiry <= now) {
             bail!("admin key expiry must be after the current server time");
@@ -78,6 +95,17 @@ impl AccessStore<'_> {
             }
             let issued = IssuedAdminKey::generate(request.principal_id)?;
             insert_key(transaction, &issued, workspace, name, request.expires_at)?;
+            if let Some(cap) = &permissions {
+                limits::persist(
+                    transaction,
+                    actor,
+                    workspace.context("expected a workspace key")?,
+                    PermissionTarget::Key(issued.id),
+                    None,
+                    Some(cap),
+                    now,
+                )?;
+            }
             audit(
                 transaction,
                 actor,

@@ -11,26 +11,30 @@
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {LinkAttempt} from '../../lib/link_issuance.js';
   import LinkOptions from './LinkOptions.svelte';
-  import {changeLink, linkFields, FormDraft, roles, type Enrollment, type Report} from './actions';
+  import {InvitationDraft} from './InviteForm.svelte';
+  import {changeLink, linkFields, type Enrollment, type Report} from './actions';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
   let {enrollment, onclose, onoutcome}: {enrollment: Enrollment; onclose: () => void; onoutcome: Report} = $props();
-  const form = new FormDraft(`initial-group:${app.workspace?.id}`, {role: 'read', mode: 'short'});
+  const form = new InvitationDraft(app, `initial-group:${app.workspace?.id}`, {mode: 'short'}, 'open_enrollment');
+  const role = $derived(form.role);
   onMount(() => document.getElementById('group-role')?.focus());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (frozen || !enrollment.can_open || !role.value) return;
     void app.run(async () => {
       const submitted = form;
       if (app.pending) throw new Error('Resolve the original group action first.');
       const workspace = app.workspace!;
-      const attempt = new LinkAttempt(app.session, workspace, submitted.get('role'), linkFields(submitted), enrollment, submitted.get('consent') === 'yes');
-      await changeLink(app, onoutcome, attempt, () => submitted.drop(), () => confirmAction({
+      const selected = role.value;
+      const attempt = new LinkAttempt(app.session, workspace, selected, linkFields(submitted), enrollment, submitted.get('consent') === 'yes');
+      await changeLink(app, onoutcome, attempt, () => submitted.drop(), async () => await confirmAction({
         title: 'Open the single initial group?', confirm: 'Open initial group',
         body: `Open the single initial group in ${workspace.name}? ${attempt.summary()} It cannot reopen once closed. Copy the private link before leaving.`,
-      }));
+      }) && enrollment.can_open && role.value === selected);
     }, 'initial-group-submit');
   }
 
@@ -53,8 +57,9 @@
         Share one link with the first clients joining <strong class="font-semibold text-foreground"><bdi>{app.workspace?.name}</bdi></strong>.
       </p>
     </div>
-    <Field id="group-role" label="Group access">
-      <Select id="group-role" options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
+    <Field id="group-role" label="Group access" hint={role.hint}>
+      <Select id="group-role" options={role.options} required placeholder={role.value ? undefined : 'Choose access'}
+        aria-describedby={role.hint ? 'group-role-hint' : undefined} bind:value={() => role.value, value => form.set('role', value)} />
     </Field>
     <LinkOptions {form} prefix="group" group />
     <div class="col-span-full space-y-3 text-sm leading-relaxed">
@@ -69,7 +74,7 @@
       </label>
     </div>
     <div class="col-span-full flex flex-wrap gap-2">
-      <Button type="submit" busy={app.working('initial-group-submit')}><Link2 aria-hidden="true" /> Create initial group link</Button>
+      <Button type="submit" disabled={!role.value || !enrollment.can_open} busy={app.working('initial-group-submit')}><Link2 aria-hidden="true" /> Create initial group link</Button>
       {#if form.touched}
         <Button variant="ghost" onclick={discard}>Discard group draft</Button>
       {:else}

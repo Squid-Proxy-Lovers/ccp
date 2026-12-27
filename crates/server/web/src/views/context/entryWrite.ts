@@ -2,16 +2,24 @@
 // Entry writes carry an operation ID and an exact revision. The intent stays in
 // app.pending until the server confirms it or the user explicitly forgets it, so
 // a lost response is never silently replaced by a new write.
-import {Intent} from '../../lib/model.js';
+import {hasPermission, Intent} from '../../lib/model.js';
 import type {ViewApp} from '../../lib/app.svelte';
 import {contentPath, message, type EntryReceipt, type HeldIntent} from './content';
 
 export type EntryChange = Record<string, unknown> & {action: 'create' | 'append' | 'revise' | 'archive' | 'restore'};
 export type WriteOutcome = {ok: true; receipt: EntryReceipt} | {ok: false; message: string} | null;
 
+const permissions = {
+  create: 'create_entry', append: 'append_entry', revise: 'revise_entry', archive: 'archive_entry', restore: 'restore_entry',
+};
+export function canWriteEntry(app: ViewApp, action: EntryChange['action']): boolean {
+  return app.writable() && hasPermission(app.session, app.workspace, permissions[action]);
+}
+
 export async function startEntryWrite(app: ViewApp, change: EntryChange): Promise<HeldIntent> {
   if (app.pending) throw new Error('Resolve or explicitly forget the previous uncertain write first.');
   await app.verify();
+  if (!canWriteEntry(app, change.action)) throw new Error('You don’t have permission to make this entry change.');
   const intent: HeldIntent = new Intent(app.session, app.workspace?.id, change);
   app.pending = intent;
   return intent;

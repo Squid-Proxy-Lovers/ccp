@@ -9,7 +9,7 @@
   import {mountedView} from '../../lib/viewLifecycle.js';
   import {ContentAdminIntent} from '../../lib/model.js';
   import {focusId, type EntrySummary} from './content';
-  import {sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
+  import {canManageArchive, sendArchive, type AdminIntent, type ArchiveOutcome} from './archiveWrite';
 
   const app = mountedView(panelApp);
   const {confirmAction} = app;
@@ -35,6 +35,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
+    if (!entry.archived || !canManageArchive(app, 'purge_entry')) return;
     void app.run(async () => {
       if (app.pending) throw new Error('Resolve the original archive operation first.');
       if (!consent) throw new Error('Explicitly confirm irreversible entry purge.');

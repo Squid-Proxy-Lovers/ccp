@@ -74,7 +74,7 @@ pub(super) fn dispatch(
     }
 }
 
-fn operation(error: anyhow::Error) -> Error {
+pub(super) fn operation(error: anyhow::Error) -> Error {
     match error.downcast_ref::<ContentError>() {
         Some(ContentError::InvalidInput) => Error::BadRequest,
         Some(ContentError::Forbidden) => Error::Forbidden,

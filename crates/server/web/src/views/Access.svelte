@@ -1,20 +1,23 @@
 <script lang="ts">
   // Clients & access. Sections follow the key's authority: every key sees client
-  // grants; owner/admin keys of this workspace also manage invitations and the
-  // initial group window; only its owner manages administrators and keys.
+  // grants; workspace owner/admin keys see invitation and enrollment metadata.
+  // Only an unrestricted owner key manages administrators and keys.
   // After a write, the outcome replaces the sections until the user reads
   // current state again, so nothing else can be sent while it is unresolved.
   import {onMount, tick} from 'svelte';
   import {CircleHelp} from '@lucide/svelte';
   import Badge from '../lib/ui/Badge.svelte';
+  import Button from '../lib/ui/Button.svelte';
   import Popover from '../lib/ui/Popover.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
-  import {canManageInvitations, canManageTeam} from '../lib/model.js';
+  import {canManageInvitations, canManageTeam, hasPermission} from '../lib/model.js';
+  import {draftLabel, hasDraftContent} from '../lib/drafts.js';
   import ClientsTab from './access/ClientsTab.svelte';
   import InvitationsTab from './access/InvitationsTab.svelte';
+  import {invitationRoles} from './access/InviteForm.svelte';
   import EnrollmentTab from './access/EnrollmentTab.svelte';
   import TeamTab from './access/TeamTab.svelte';
   import Outcome from './access/Outcome.svelte';
@@ -42,7 +45,7 @@
   let composing = $state(false);
 
   function invite() {
-    if (!manager || workspace.archived || enrollment?.phase === 'open' || !app.mayLeave()) return;
+    if (!invitationRoles(app).length || enrollment?.phase === 'open' || !app.mayLeave()) return;
     configuring = false;
     composing = true;
     chosen = 'invitations';
@@ -53,6 +56,25 @@
   let grantsError = $state('');
   let enrollment = $state.raw<Enrollment | null>(null);
   let enrollmentError = $state('');
+
+  // Form drafts survive same-key sign-in. If the corresponding editor is
+  // unavailable, leave the local fields reviewable without mounting a form.
+  function unavailable(key: string) {
+    const [kind, id, , action] = key.split(':');
+    if (id !== workspace.id) return false;
+    if (kind === 'team-key' || kind === 'team-appoint') return !owner;
+    if (kind === 'initial-group') return !invitationRoles(app, 'open_enrollment').length || enrollment?.can_open === false;
+    if (kind === 'invite') return !invitationRoles(app).length || enrollment?.phase === 'open';
+    if (kind !== 'client-access') return false;
+    if (action === 'readmit') return !invitationRoles(app, 'readmit_client').length || enrollment?.phase === 'open';
+    return action === 'recover' && !app.instanceScope && !hasPermission(app.session, workspace, 'recover_client');
+  }
+  const kept = $derived(Object.entries(app.drafts).filter(([key, fields]) => unavailable(key) && hasDraftContent(fields)));
+  async function discard(key: string, fields: Record<string, string>) {
+    if (app.busy || !await confirmAction({title: 'Discard draft?', body: 'This removes the local copy in this tab.',
+      confirm: 'Discard draft', destructive: true})) return;
+    if (!app.busy && unavailable(key) && app.peekFormDraft(key) === fields) app.dropFormDraft(key);
+  }
 
   const grantsRead = new ReadTask(app), windowRead = new ReadTask(app);
   async function readGrants(after: string | null) {
@@ -113,7 +135,7 @@
             <p>Disabling a client affects <strong>every workspace</strong>. Use a workspace owner or admin key to manage invitations or revoke a single grant.</p>
           {:else}
             <p><strong>Invitations</strong> let individual clients join. <strong>Enrollment</strong> is for the first group of clients.</p>
-            <p>Only the <strong>workspace owner</strong> can manage administrators and keys in Team.</p>
+            <p>Team requires an <strong>unrestricted workspace owner key</strong> to manage administrators and keys.</p>
           {/if}
           {#if workspace.archived}<p>New clients can join after the workspace is <strong>reactivated</strong>.</p>{/if}
         </div>
@@ -124,6 +146,24 @@
   {#if outcome}
     <Outcome bind:outcome={() => outcome as Result, value => (outcome = value)} onreread={reread} />
   {:else}
+    {#if kept.length}
+      <details class="space-y-3 text-sm">
+        <summary class="cursor-pointer font-medium">Read-only drafts in this tab ({kept.length})</summary>
+        <p class="text-muted-foreground">Your current access or the enrollment state prevents submitting these drafts.</p>
+        {#each kept as [key, fields] (key)}
+          {@const text = JSON.stringify(fields, null, 2)}
+          <div class="space-y-2">
+            <h2 class="font-medium">{draftLabel(key)}</h2>
+            {#if key.startsWith('client-access:') || key.startsWith('team-key:')}
+              <code class="text-xs">{key.split(':')[2]}</code>
+            {/if}
+            <pre class="max-h-48 overflow-auto whitespace-pre-wrap select-all">{text}</pre>
+            <Button variant="outline" size="sm" onclick={() => app.copyText(text)}>Copy draft</Button>
+            <Button variant="ghost" size="sm" disabled={app.busy} onclick={() => discard(key, fields)}>Discard draft</Button>
+          </div>
+        {/each}
+      </details>
+    {/if}
     {#if sections.length > 1}
       <Tabs label="Access sections" items={sections} bind:value={() => section, value => (chosen = value)}
         class="@max-[22rem]:[&_[role=tab]]:px-2 @max-[22rem]:[&_[role=tab]]:text-[13px]" />
@@ -132,12 +172,12 @@
       <div role={sections.length > 1 ? 'tabpanel' : undefined} aria-label={sections.find(item => item.value === section)?.label} class="space-y-6">
         {#if section === 'clients'}
           <ClientsTab page={grants} after={grantsAfter} error={grantsError} onpage={readGrants} onoutcome={report}
-            oninvite={manager && !workspace.archived && enrollment && enrollment.phase !== 'open' ? invite : undefined} />
+            initialOpen={enrollment?.phase === 'open'} oninvite={manager && !workspace.archived && enrollment && enrollment.phase !== 'open' ? invite : undefined} />
         {:else if section === 'invitations'}
           <InvitationsTab {enrollment} grants={grants?.grants ?? []} bind:configuring bind:composing onoutcome={report} />
         {:else if section === 'enrollment'}
           <EnrollmentTab {enrollment} error={enrollmentError} onread={readWindow} oninvite={invite}
-            onconfigure={() => { configuring = true; chosen = 'invitations'; }} onoutcome={report} />
+            onconfigure={() => { composing = false; configuring = true; chosen = 'invitations'; }} onoutcome={report} />
         {:else}
           <TeamTab onoutcome={report} />
         {/if}

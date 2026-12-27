@@ -23,10 +23,13 @@ mod model;
 mod native_provenance;
 mod operation_ledger;
 mod overview;
+mod permissions;
+pub(crate) use permissions::{PermissionTarget, Permissions};
 mod provisioning;
 mod recovery;
 mod retention;
 mod store;
+pub(crate) mod structure_policy;
 mod team;
 mod work_status;
 mod workspace_deletion;
@@ -103,6 +106,7 @@ const SCHEMA: &str = include_str!("schema.sql");
 pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     invitation_migration::migrate(transaction)?;
     transaction.execute_batch(SCHEMA)?;
+    transaction.execute_batch(include_str!("permissions.sql"))?;
     transaction.execute_batch(include_str!("content.sql"))?;
     transaction.execute_batch(include_str!("entry.sql"))?;
     operation_ledger::migrate(transaction)?;
@@ -113,14 +117,16 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     transaction.execute_batch(include_str!("retention.sql"))?;
     transaction.execute_batch(include_str!("work_status.sql"))?;
     transaction.execute_batch(include_str!("native_provenance.sql"))?;
+    transaction.execute_batch(include_str!("structure_policy.sql"))?;
     workspace_deletion::migrate(transaction)?;
-    let has_key_audit = transaction
+    let audit_columns = transaction
         .prepare("PRAGMA table_info(ccp_access_audit)")?
         .query_map([], |row| row.get::<_, String>(1))?
-        .collect::<rusqlite::Result<Vec<_>>>()?
-        .iter()
-        .any(|name| name == "admin_key_id");
-    if !has_key_audit {
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    if !audit_columns.iter().any(|column| column == "creator_agent") {
+        transaction.execute_batch("ALTER TABLE ccp_access_audit ADD COLUMN creator_agent TEXT;")?;
+    }
+    if !audit_columns.iter().any(|column| column == "admin_key_id") {
         transaction.execute_batch(
             "ALTER TABLE ccp_access_audit ADD COLUMN admin_key_id TEXT
              REFERENCES ccp_admin_keys(id) ON DELETE RESTRICT;",

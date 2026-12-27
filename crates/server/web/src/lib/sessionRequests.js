@@ -25,6 +25,17 @@ export async function verifySession(state, deps, isCurrent = () => true) {
     deps.lock('Another tab changed the session.');
     throw new Error('The browser session changed.');
   }
+  // The same session can gain or lose actions, including on archive and
+  // reactivation. Keep the session object stable for in-flight confirmations.
+  const {permissions, key_restricted} = current.identity;
+  if (session.identity.permissions !== undefined && !Array.isArray(permissions)) {
+    deps.lock('Unable to verify workspace permissions.');
+    throw new Error('Missing workspace permissions.');
+  }
+  if (JSON.stringify(session.identity.permissions) !== JSON.stringify(permissions)) {
+    session.identity.permissions = permissions;
+  }
+  if (session.identity.key_restricted !== key_restricted) session.identity.key_restricted = key_restricted;
   return current;
 }
 

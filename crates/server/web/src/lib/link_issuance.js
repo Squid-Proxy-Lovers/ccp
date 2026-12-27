@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Browser issuance has no replay receipt: freeze the original session and send once.
-import {signature, canManageInvitations, enrollmentStatus, isStrictUuid} from './model.js';
+import {signature, hasPermission, enrollmentStatus, isStrictUuid} from './model.js';
 import {parseEnrollmentLink, enrollmentOrigin} from './enrollment_link.js';
 const WEEK = 7 * 86400;
 // Ask early for confirmation/cap when client and server clocks may differ.
@@ -42,7 +42,8 @@ export class LinkAttempt {
   #sent = false;
   /** @param {object|null} state */
   constructor(session, workspace, role, fields, state = null, consent = false, now = Date.now()) {
-    if (!canManageInvitations(session, workspace) || workspace.archived || !['read', 'read_write'].includes(role)) throw new Error('Use this active workspace’s owner/admin key.');
+    if (!hasPermission(session, workspace, role === 'read' ? 'invite_read' : 'invite_write')
+      || state !== null && !hasPermission(session, workspace, 'open_enrollment') || workspace.archived || !['read', 'read_write'].includes(role)) throw new Error('Use this active workspace’s owner/admin key.');
     if (state !== null) {
       enrollmentStatus(state, workspace.id);
       if (!state.can_open || consent !== true) throw new Error('Confirm the single initial group window after reading its current state.');

@@ -23,7 +23,7 @@ impl AccessStore<'_> {
         self.mutate(|tx| {
             let issued = insert_individual(tx, actor, IndividualInvitationRequest {
                 workspace_id: request.workspace_id, role: request.role, expires_at: request.expires_at,
-            }, now)?;
+            }, Some(request.client_id), now)?;
             let enabled: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM ccp_clients WHERE id = ?1 AND disabled = 0)",
                 [request.client_id.to_string()], |row| row.get(0))?;
             if !enabled {

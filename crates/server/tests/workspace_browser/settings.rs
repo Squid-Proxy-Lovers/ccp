@@ -110,3 +110,58 @@ fn workspace_admin(f: &Fixture) -> String {
         .secret()
         .to_string()
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_structure_policy_rechecks_scope_and_returns_historical_receipts() {
+    const READ: &str = "/api/v1/admin/content/structure-policy/get";
+    const SAVE: &str = "/api/v1/admin/content/structure-policy/change";
+    let f = Fixture::new().await;
+    let (cookie, session) = login(&f, f.setup.owner_key.secret(), None).await;
+    let proof = session["csrf_token"].as_str().unwrap();
+    let ws = f.setup.workspace_id.to_string();
+    let initial = post(&f, &cookie, proof, READ, &target(&f), 200).await;
+    assert_eq!(
+        initial["data"],
+        json!({
+            "workspace_id":ws, "revision":0, "clients_create_shelves":true, "clients_create_books":true
+        })
+    );
+    let first = json!({
+        "workspace_id":ws, "operation_id":Uuid::new_v4().to_string(), "expected_revision":0,
+        "clients_create_shelves":false, "clients_create_books":true
+    });
+    let (admin, identity) = login(&f, &workspace_admin(&f), None).await;
+    let admin_proof = identity["csrf_token"].as_str().unwrap();
+    post(&f, &admin, admin_proof, READ, &target(&f), 403).await;
+    post(&f, &admin, admin_proof, SAVE, &first, 403).await;
+    let receipt = post(&f, &cookie, proof, SAVE, &first, 200).await;
+    assert_eq!(receipt["data"]["operation_id"], first["operation_id"]);
+    assert_eq!(receipt["data"]["policy"]["revision"], 1);
+    let mut second = first.clone();
+    second["clients_create_books"] = json!(false);
+    post(&f, &cookie, proof, SAVE, &second, 409).await;
+    second["operation_id"] = json!(Uuid::new_v4().to_string());
+    post(&f, &cookie, proof, SAVE, &second, 409).await;
+    second["expected_revision"] = json!(1);
+    let saved = post(&f, &cookie, proof, SAVE, &second, 200).await;
+    assert_eq!(post(&f, &cookie, proof, SAVE, &first, 200).await, receipt);
+    let latest = post(&f, &cookie, proof, READ, &target(&f), 200).await;
+    assert_eq!(latest["data"], saved["data"]["policy"]);
+    assert_eq!(latest["data"]["revision"], 2);
+    assert_eq!(latest["data"]["clients_create_books"], false);
+    assert_eq!(latest["data"]["clients_create_shelves"], false);
+    let audit: u64 = f
+        .db()
+        .query_row(
+            "SELECT count(*) FROM ccp_access_audit WHERE workspace_id=?1
+         AND action='configure_structure_policy' AND admin_key_id=?2",
+            [&ws, &f.setup.owner_key.id.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(audit, 2);
+    post(&f, &cookie, proof, ARCHIVE, &target(&f), 200).await;
+    post(&f, &cookie, proof, SAVE, &first, 403).await;
+    post(&f, &cookie, proof, READ, &target(&f), 403).await;
+    f.finish().await;
+}

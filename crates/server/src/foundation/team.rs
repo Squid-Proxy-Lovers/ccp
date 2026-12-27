@@ -20,6 +20,7 @@ pub struct AdminSummary {
     pub name: String,
     pub enabled: bool,
     pub is_owner: bool,
+    pub(crate) permissions: Option<super::Permissions>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +37,7 @@ pub struct AdminKeySummary {
     pub expires_at: Option<i64>,
     pub revoked_at: Option<i64>,
     pub role_active: bool,
+    pub(crate) permissions: Option<super::Permissions>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

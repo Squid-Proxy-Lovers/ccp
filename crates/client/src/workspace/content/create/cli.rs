@@ -23,12 +23,8 @@ pub(crate) enum Command {
 pub(crate) async fn run(path: &Path, command: Command) -> anyhow::Result<()> {
     let mut profile = WorkspaceProfile::open(path)?;
     match command {
-        Command::CreateShelf(request) => {
-            output(&profile.content_create_shelf(&read(&request)?).await?)
-        }
-        Command::CreateBook(request) => {
-            output(&profile.content_create_book(&read(&request)?).await?)
-        }
+        Command::CreateShelf(request) => output(&profile.create_shelf(&read(&request)?).await?),
+        Command::CreateBook(request) => output(&profile.create_book(&read(&request)?).await?),
     }
 }
 

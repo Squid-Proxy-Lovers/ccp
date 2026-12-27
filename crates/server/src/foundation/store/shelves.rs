@@ -23,7 +23,8 @@ impl AccessStore<'_> {
             return Err(ContentError::InvalidInput.into());
         }
         self.mutate(|tx| {
-            content::content_scope(tx, actor, workspace, Action::ManageArchives, now)?;
+            let action = if request.archived { Action::ArchiveShelf } else { Action::RestoreShelf };
+            content::content_scope(tx, actor, workspace, action, now)?;
             if let Some(receipt) = replay(tx, actor, workspace, request)? {
                 return Ok(receipt);
             }

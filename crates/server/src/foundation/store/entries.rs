@@ -38,7 +38,14 @@ impl AccessStore<'_> {
         validate(request)?;
         let hash = request_hash(request)?;
         self.mutate(|tx| {
-            content::content_scope(tx, actor, workspace, Action::WriteContext, now)?;
+            let action = match &request.change {
+                EntryChange::Create { .. } => Action::CreateEntry,
+                EntryChange::Append { .. } => Action::AppendEntry,
+                EntryChange::Revise { .. } => Action::ReviseEntry,
+                EntryChange::Archive { .. } => Action::ArchiveEntry,
+                EntryChange::Restore { .. } => Action::RestoreEntry,
+            };
+            content::content_scope(tx, actor, workspace, action, now)?;
             resolution::require_not_cancelled(tx, actor, workspace, request, &hash, now)?;
             if let Some(receipt) = replay(tx, actor, workspace, request, &hash)? {
                 return Ok(receipt);
@@ -124,7 +131,7 @@ fn mutable_revision(value: u64) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn label(value: &str, max: usize) -> bool {
+pub(super) fn label(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max && !value.chars().any(char::is_control)
 }
 

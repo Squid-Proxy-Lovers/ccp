@@ -28,12 +28,38 @@ def no_requests(scratch):
     assert not list(scratch.glob("ccp-workspace-mcp-*/request-*.json"))
 
 
+async def check_creators(client, fixture, shelf, book):
+    scope = {"workspace_id": fixture.setup["workspace_id"]}
+    for singular, plural, created, agent, query in [
+        ("shelf", "shelves", shelf, "research", {}),
+        ("book", "books", book, "é" * 128, {"shelf_id": shelf["data"]["id"]}),
+    ]:
+        expected = {
+            "kind": "client",
+            "id": fixture.client_id,
+            "name": "client-" + fixture.client_id.replace("-", ""),
+            "agent": agent,
+        }
+        assert created["data"]["created_by"] == expected
+        fetched = await call(
+            client,
+            "workspace_" + singular,
+            profile="office",
+            scope=scope,
+            node_id=created["data"]["id"],
+        )
+        page = await call(client, "workspace_" + plural, profile="office", scope=scope, query=query)
+        assert fetched["data"]["created_by"] == expected
+        assert page["data"]["items"][0]["created_by"] == expected
+
+
 async def build_hierarchy(client, fixture, scratch):
     workspace = fixture.setup["workspace_id"]
     shelf_request = {
         "workspace_id": workspace,
         "name": "  notes  ",
         "description": "PRIVATE_BODY\0é",
+        "agent": "research",
     }
     shelf = await call(client, "workspace_create_shelf", profile="office", request=shelf_request)
     assert shelf["workspace_id"] == workspace and shelf["data"]["workspace_id"] == workspace
@@ -47,10 +73,12 @@ async def build_hierarchy(client, fixture, scratch):
         "shelf_id": shelf["data"]["id"],
         "name": "é" * 128,
         "description": "\0" * 4096,
+        "agent": "é" * 128,
     }
     book = await call(client, "workspace_create_book", profile="office", request=book_request)
     assert book["data"]["shelf_id"] == shelf["data"]["id"]
     assert book["data"]["description"] == book_request["description"]
+    await check_creators(client, fixture, shelf, book)
     await refused(client, "workspace_create_book", profile="office", request=book_request)
     assert count(fixture, "ccp_content_books") == 1
     entry = mutate(

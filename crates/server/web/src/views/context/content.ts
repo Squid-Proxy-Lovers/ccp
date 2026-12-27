@@ -2,12 +2,13 @@
 // Shared content types and helpers for the context browser.
 import {tick} from 'svelte';
 import type {ViewApp} from '../../lib/app.svelte';
+import type {Creator} from './creator';
 import type {Page} from '../../lib/types';
 
 export const PAGE_SIZE = 32;
 export const contentPath = (name: string): string => '/api/v1/content/' + name;
 
-export interface Shelf { id: string; workspace_id: string; name: string; description: string; created_at: number }
+export interface Shelf { id: string; workspace_id: string; name: string; description: string; created_at: number; created_by?: Creator | null }
 export interface Book extends Shelf { shelf_id: string }
 export interface EntrySummary {
   id: string; workspace_id: string; book_id: string; name: string; owner_client_id: string | null;
