@@ -1,3 +1,8 @@
+# Start the published workspace server and read its private setup link:
+#   curl -fsSL https://ccp.dev/docker | docker compose -f - up -d
+#   docker logs ccp
+# Host port bindings and persistent storage are in docker/workspace.yaml.
+
 FROM node:24-bookworm-slim AS panel
 WORKDIR /panel
 COPY crates/server/web/package.json crates/server/web/package-lock.json ./
@@ -39,6 +44,9 @@ RUN mkdir -p /app/tests/src && echo "" > /app/tests/src/lib.rs
 RUN cargo build --release --locked -p server
 
 FROM debian:bookworm-slim AS runtime
+
+LABEL org.opencontainers.image.url="https://ccp.dev" \
+      org.opencontainers.image.source="https://github.com/Squid-Proxy-Lovers/ccp"
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \

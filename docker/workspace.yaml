@@ -1,0 +1,17 @@
+# Workspace server for https://ccp.dev/docker. The default entrypoint starts web setup.
+name: ccp-workspace
+
+services:
+  workspace:
+    image: ghcr.io/squid-proxy-lovers/ccp:latest
+    platform: linux/amd64
+    container_name: ccp
+    ports:
+      - "127.0.0.1:8443:8443"
+      - "127.0.0.1:8444:8444"
+    volumes:
+      - data:/var/lib/ccp/server
+
+volumes:
+  data:
+    name: ccp-data
