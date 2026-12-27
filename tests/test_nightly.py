@@ -1276,6 +1276,39 @@ elif name == 'cat':
         (release_dir / "client").write_bytes(b"replacement-client")
         (release_dir / "server").write_bytes(b"replacement-server")
 
+    def test_installer_runs_python_in_isolated_mode(self):
+        # This fixture reuses a venv. NativeSourceInstallTests covers venv creation.
+        self.workspace_fixture()
+        profiles = self.home_dir / ".ccp-client/workspace-mcp.json"
+        profiles.parent.mkdir()
+        profiles.write_text("{}")
+        # Record each real invocation, including helpers whose failures only produce warnings.
+        python = self.bin_dir / "python3"
+        python.write_text(
+            f"#!{sys.executable}\n"
+            """import json, os, sys
+with open(os.environ['NIGHTLY_TEST_LOG'], 'a') as log:
+    log.write(json.dumps(['python3', *sys.argv[1:]]) + '\\n')
+os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
+"""
+        )
+        python.chmod(0o755)
+        for args in (
+            ("--client", "--workspace-mcp"),
+            ("--client", "--channel", "nightly"),
+            ("--uninstall",),
+        ):
+            with self.subTest(args=args):
+                self.log.unlink(missing_ok=True)
+                result, calls = self.install(*args, env_changes={"CCP_CLIENT_HOME": None})
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                launches = [call for call in calls if call[0] == "python3"]
+                self.assertTrue(launches)
+                for call in launches:
+                    self.assertEqual(call[1], "-I", call)
+                if "--workspace-mcp" in args:
+                    self.assertIn(["-I", "-c"], [call[1:3] for call in launches])
+
     def test_stable_success_preserves_readable_executable_mode(self):
         (self.root / "mcp").mkdir()
         result, _ = self.install("--client")
@@ -1702,7 +1735,7 @@ elif name == 'cat':
         python.write_text(
             f"#!{sys.executable}\n"
             """import os, sys, time
-if sys.argv[1:3] == ['-I', '-']:
+if sys.argv[1:3] == ['-I', '-'] and sys.argv[3] in ('check', 'append'):
     source = sys.stdin.read()
     marker = os.environ.get('CODEX_TEST_CONTENDED')
     if marker:
@@ -1930,7 +1963,7 @@ else:
         python.write_text(
             f"#!{sys.executable}\n"
             "import os, sys\n"
-            "if sys.argv[1:3] == ['-I', '-']:\n"
+            "if sys.argv[1:4] == ['-I', '-', 'check']:\n"
             "    sys.stdin.read()\n"
             "    sys.exit(3)\n"
             f"os.execv({sys.executable!r}, [{sys.executable!r}, *sys.argv[1:]])\n"
@@ -1953,7 +1986,7 @@ else:
         python.write_text(
             f"#!{sys.executable}\n"
             + """import os, sys
-if sys.argv[1:3] == ['-I', '-']:
+if sys.argv[1:3] == ['-I', '-'] and sys.argv[3] in ('check', 'append'):
     source = sys.stdin.read()
     class WithoutTomllib:
         def find_spec(self, fullname, path, target=None):
@@ -2209,9 +2242,9 @@ else:
         python.write_text(
             f"#!{sys.executable}\n"
             """import os, signal, sys
-if sys.argv[1:3] == ['-I', '-']:
+if sys.argv[1:3] == ['-I', '-'] and sys.argv[3] in ('create', 'update', 'print'):
     source = sys.stdin.read()
-    hook = os.environ['JSON_TEST_HOOK'] if 'def create_or_update' in source else ''
+    hook = os.environ['JSON_TEST_HOOK']
     target = os.environ['JSON_TEST_PATH']
     text = os.environ['JSON_TEST_TEXT'].encode()
     real_fsync, real_replace, real_link = os.fsync, os.replace, os.link

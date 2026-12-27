@@ -24,27 +24,30 @@ and agents read and write through the CLI or Python MCP bridge.
 
 ## Install
 
-On macOS and Linux, the installer pins commit `6075961` and downloads the latest
-stable release to `~/.local/bin`. Quit Claude Code and Cursor first so they
-cannot overwrite the MCP entries it adds.
+The installer commands below use the [v0.2.3 release](https://github.com/Squid-Proxy-Lovers/ccp/releases)
+scripts. Confirm that the tag is available before running them. Replace any
+saved copies of older installers.
+
+On macOS and Linux, the installer downloads the latest stable release to
+`~/.local/bin`. Quit Claude Code and Cursor first so they cannot overwrite
+the MCP entries it adds.
 
 ```bash
 # Server and client
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash
 
 # Client and workspace MCP bridge for an existing server (needs Python 3.10+)
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --client --workspace-mcp
 ```
 
 For Ubuntu 22.04, use a static Linux build from v0.2.1 or later. See
 [Linux binaries](docs/install.md#linux-binaries).
 
 The x86_64 Windows client requires PowerShell 5.1+, Python 3.10+ and GitHub CLI.
-Check that v0.2.2 is on the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
-before running this command, or [install from a checkout](docs/install.md#windows-client).
+You can also [install from a checkout](docs/install.md#windows-client).
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
 ```
 
 To run the server in Docker:
@@ -138,13 +141,14 @@ Start at the [documentation index](docs/README.md). To change the code,
 - [Collaboration examples](docs/use-cases.md) and [tests](tests/README.md)
 
 Some detailed workspace guides retain development-phase notes. See the
-[v0.2.2 changelog](CHANGELOG.md#022---2026-12-20) for changes since v0.2.1.
+[v0.2.3 changelog](CHANGELOG.md#023---2026-12-27) for changes since v0.2.2.
 Use `ccp-client --help` and `ccp-server --help` for command references.
 
 ## Contributing and security
 
 See [contributing](CONTRIBUTING.md) for setup and required checks. Report
-vulnerabilities privately through [SECURITY.md](SECURITY.md).
+vulnerabilities privately through [SECURITY.md](SECURITY.md). We recognize
+researchers in the [Security Hall of Fame](HALL-OF-FAME.md).
 
 Maintainers: Vipin <vipin@spl.team> and Tanush <dudcom@spl.team>.
 General contact: <oss@spl.team>. Licensed under [AGPL-3.0-or-later](LICENSE).

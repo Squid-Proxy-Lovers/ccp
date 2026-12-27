@@ -10,17 +10,18 @@ existing nightly release is reused.
 
 ## Install
 
-The installer defaults to stable releases. Choose nightlies explicitly:
+These commands use the v0.2.3 installer after publication. The
+`--channel nightly` flag selects the nightly build.
 
 ```bash
 # Server and client; optionally install the matching MCP bridge
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install.sh | bash -s -- --channel nightly
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --channel nightly
 
 # Client plus the matching MCP bridge
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install.sh | bash -s -- --client --channel nightly
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --client --channel nightly
 
 # Docker server
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install.sh | bash -s -- --docker --channel nightly --session my-session
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --docker --channel nightly --session my-session
 ```
 
 Binary installation requires Python 3 and curl or wget. It discovers published

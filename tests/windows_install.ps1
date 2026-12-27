@@ -1411,6 +1411,11 @@ try {
     Test-CcpBoundedRetention $fixture $InstallDir $manifest $manifestPath
     Test-CcpUninstall $testRoot
     Test-CcpWorkspaceMcp $testRoot
+    foreach ($call in $script:NativeCalls) {
+        if ($call.Executable -eq $systemPython -or (Split-Path -Leaf $call.Executable) -eq 'python.exe') {
+            Confirm-TestCondition ($call.Arguments[0] -ceq '-I') "$($call.Executable) ran without Python isolated mode."
+        }
+    }
     Confirm-TestCondition ($ast.ParamBlock.Parameters.Name.VariablePath.UserPath -contains 'Uninstall') 'The installer has no -Uninstall switch.'
     Confirm-TestCondition ($ast.ParamBlock.Parameters.Name.VariablePath.UserPath -contains 'WorkspaceMcp') 'The installer has no -WorkspaceMcp switch.'
     $directoryTarget = Join-Path $InstallDir 'directory'
