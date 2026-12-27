@@ -6,11 +6,8 @@ use anyhow::{Context, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[cfg(test)]
-mod tests;
-
-const DRAFT: &str = "Guidance draft";
-const NOTE: &str = "Guidance remains a draft in the first book. A workspace owner must review and publish it separately.";
+pub(super) const DRAFT: &str = "Guidance draft";
+pub(super) const NOTE: &str = "Guidance remains a draft in the first book. A workspace owner must review and publish it separately.";
 const MAX_PLAN: usize = 512 * 1024;
 pub(super) type Variables = BTreeMap<String, String>;
 
@@ -79,9 +76,9 @@ pub(super) fn parse(text: &str) -> anyhow::Result<Manifest> {
 
 pub(super) fn builtins() -> anyhow::Result<Vec<Manifest>> {
     [
-        include_str!("hill-climbing.json"),
-        include_str!("code-review.json"),
-        include_str!("research-handoff.json"),
+        include_str!("builtins/hill-climbing.json"),
+        include_str!("builtins/code-review.json"),
+        include_str!("builtins/research-handoff.json"),
     ]
     .into_iter()
     .map(parse)

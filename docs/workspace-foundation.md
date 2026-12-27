@@ -42,8 +42,9 @@ hosts or if the browser helper fails, use the printed address.
 1. Open the address printed after `Open:`, normally
    `https://localhost:8443/admin/setup`. [Check the certificate](#browser-certificate-trust)
    against the fingerprints printed by the server.
-2. Enter your first workspace's name and your name, then create the workspace.
-   You become its owner and the instance administrator.
+2. Enter your first workspace's name and your name. Keep the workspace blank
+   or [preview a template](../templates/README.md). Select **Create workspace**
+   to save the layout and become the owner and instance administrator.
 3. Save both keys privately before leaving the page. The **workspace owner key**
    manages this workspace and its contents. The **instance admin key** manages
    the instance and creates workspaces. The server shows each secret only once.

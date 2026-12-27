@@ -33,16 +33,8 @@ impl AccessStore<'_> {
         agent: Option<&str>,
         now: i64,
     ) -> anyhow::Result<Attributed<WorkspaceShelf>> {
-        creators::validate_agent(agent)?;
-        let name = node(draft)?;
-        self.mutate(|tx| {
-            content_scope(tx, actor, workspace, Action::CreateShelf, now)?;
-            let id = Uuid::new_v4();
-            tx.execute("INSERT INTO ccp_content_shelves(id,workspace_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5)", params![id.to_string(),workspace.to_string(),name,draft.description,now]).map_err(content_conflict)?;
-            tx.execute("INSERT INTO ccp_shelf_lifecycle(shelf_id,workspace_id,revision) VALUES (?1,?2,1)", params![id.to_string(), workspace.to_string()])?;
-            audit_with_agent(tx, actor, "create_shelf", Some(workspace), id, now,agent)?;
-            creators::one(tx,workspace,"create_shelf",id,shelf(tx, workspace, id)?)
-        })
+        let node = NodeWrite::new(&draft.name, &draft.description, agent)?;
+        self.mutate(|tx| node.create_shelf(tx, actor, workspace, now))
     }
 
     pub fn create_book(
@@ -67,16 +59,8 @@ impl AccessStore<'_> {
         agent: Option<&str>,
         now: i64,
     ) -> anyhow::Result<Attributed<WorkspaceBook>> {
-        creators::validate_agent(agent)?;
-        let name = node(draft)?;
-        self.mutate(|tx| {
-            content_scope(tx, actor, workspace, Action::CreateBook, now)?;
-            shelf(tx, workspace, shelf_id)?;
-            let id = Uuid::new_v4();
-            tx.execute("INSERT INTO ccp_content_books(id,workspace_id,shelf_id,name,description,created_at) VALUES (?1,?2,?3,?4,?5,?6)", params![id.to_string(),workspace.to_string(),shelf_id.to_string(),name,draft.description,now]).map_err(content_conflict)?;
-            audit_with_agent(tx, actor, "create_book", Some(workspace), id, now,agent)?;
-            creators::one(tx,workspace,"create_book",id,book(tx, workspace, id)?)
-        })
+        let node = NodeWrite::new(&draft.name, &draft.description, agent)?;
+        self.mutate(|tx| node.create_book(tx, actor, workspace, shelf_id, now))
     }
 
     pub fn get_shelf(
@@ -244,12 +228,104 @@ pub(super) fn content_scope(
     Ok(())
 }
 
-fn node(draft: &NodeDraft) -> anyhow::Result<&str> {
-    let name = validate_name(&draft.name).map_err(|_invalid_name| ContentError::InvalidInput)?;
-    if draft.description.len() > 4096 {
-        return Err(ContentError::InvalidInput.into());
+// Validate once before taking a writer lock. A first-run template can then
+// reuse the ordinary authorization, lifecycle and audit writes in its own transaction.
+pub(super) struct NodeWrite<'a> {
+    name: &'a str,
+    description: &'a str,
+    agent: Option<&'a str>,
+}
+
+impl<'a> NodeWrite<'a> {
+    pub(super) fn new(
+        name: &'a str,
+        description: &'a str,
+        agent: Option<&'a str>,
+    ) -> anyhow::Result<Self> {
+        creators::validate_agent(agent)?;
+        let name = validate_name(name).map_err(|_invalid_name| ContentError::InvalidInput)?;
+        if description.len() > 4096 {
+            return Err(ContentError::InvalidInput.into());
+        }
+        Ok(Self {
+            name,
+            description,
+            agent,
+        })
     }
-    Ok(name)
+
+    pub(super) fn create_shelf(
+        self,
+        tx: &Transaction<'_>,
+        actor: Actor,
+        workspace: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceShelf>> {
+        content_scope(tx, actor, workspace, Action::CreateShelf, now)?;
+        let id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO ccp_content_shelves(id,workspace_id,name,description,created_at)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![
+                id.to_string(),
+                workspace.to_string(),
+                self.name,
+                self.description,
+                now
+            ],
+        )
+        .map_err(content_conflict)?;
+        tx.execute(
+            "INSERT INTO ccp_shelf_lifecycle(shelf_id,workspace_id,revision) VALUES (?1,?2,1)",
+            params![id.to_string(), workspace.to_string()],
+        )?;
+        audit_with_agent(
+            tx,
+            actor,
+            "create_shelf",
+            Some(workspace),
+            id,
+            now,
+            self.agent,
+        )?;
+        creators::one(tx, workspace, "create_shelf", id, shelf(tx, workspace, id)?)
+    }
+
+    pub(super) fn create_book(
+        self,
+        tx: &Transaction<'_>,
+        actor: Actor,
+        workspace: Uuid,
+        shelf_id: Uuid,
+        now: i64,
+    ) -> anyhow::Result<Attributed<WorkspaceBook>> {
+        content_scope(tx, actor, workspace, Action::CreateBook, now)?;
+        shelf(tx, workspace, shelf_id)?;
+        let id = Uuid::new_v4();
+        tx.execute(
+            "INSERT INTO ccp_content_books(id,workspace_id,shelf_id,name,description,created_at)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+            params![
+                id.to_string(),
+                workspace.to_string(),
+                shelf_id.to_string(),
+                self.name,
+                self.description,
+                now
+            ],
+        )
+        .map_err(content_conflict)?;
+        audit_with_agent(
+            tx,
+            actor,
+            "create_book",
+            Some(workspace),
+            id,
+            now,
+            self.agent,
+        )?;
+        creators::one(tx, workspace, "create_book", id, book(tx, workspace, id)?)
+    }
 }
 
 fn bounds(limit: usize) -> anyhow::Result<()> {

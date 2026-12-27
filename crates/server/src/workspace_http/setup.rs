@@ -10,10 +10,14 @@ use super::{
     session::Context,
 };
 use crate::foundation::{AccessStore, BootstrappedInstance, validate_name};
+use crate::setup_templates::Manifest;
 use hyper::Method;
 use rusqlite::{Connection, OpenFlags};
 use serde::Deserialize;
 use std::{path::Path, sync::Mutex, time::Duration};
+
+mod template;
+use template::Template;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -24,6 +28,8 @@ struct Status {}
 struct Claim {
     operator: String,
     workspace: String,
+    #[serde(default, deserialize_with = "template::present")]
+    template: Option<Template>,
 }
 
 /// Serialize first-owner creation. SQLite records the durable result, including
@@ -89,7 +95,12 @@ pub(super) fn owned(connection: &Connection) -> Result<bool, Error> {
         .map_err(|_database| Error::Unavailable)
 }
 
-fn create_owner(database: &Path, request: &Claim) -> Result<BootstrappedInstance, Error> {
+fn create_owner(
+    database: &Path,
+    operator: &str,
+    workspace: &str,
+    plan: Option<Manifest>,
+) -> Result<BootstrappedInstance, Error> {
     let mut db = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(|_db| Error::Unavailable)?;
     db.busy_timeout(Duration::from_secs(2))
@@ -102,7 +113,7 @@ fn create_owner(database: &Path, request: &Claim) -> Result<BootstrappedInstance
     let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
     let result = AccessStore::new(&mut db)
         .map_err(|_db| Error::Unavailable)?
-        .bootstrap_instance(&request.operator, &request.workspace, now);
+        .bootstrap_with_template(operator, workspace, plan, now);
     match result {
         Ok(value) => Ok(value),
         Err(_) if owned(&db)? => Err(Error::SetupComplete),
@@ -124,7 +135,7 @@ pub(super) fn dispatch(context: &Context, input: Input) -> Result<Reply, Error> 
     if !matches!(context.surface, Surface::Https)
         || !matches!(
             input.path.as_str(),
-            "/api/v1/setup/status" | "/api/v1/setup/claim"
+            "/api/v1/setup/status" | "/api/v1/setup/preview" | "/api/v1/setup/claim"
         )
     {
         return Err(Error::NotFound);
@@ -140,11 +151,19 @@ pub(super) fn dispatch(context: &Context, input: Input) -> Result<Reply, Error> 
     }
     let setup = context.state.setup.as_ref().ok_or(Error::SetupComplete)?;
     let database = &context.state.database;
-    if input.path == "/api/v1/setup/status" {
-        object::<Status>(&input.body)?;
+    if input.path != "/api/v1/setup/claim" {
+        let preview = if input.path == "/api/v1/setup/preview" {
+            Some(object::<Template>(&input.body)?)
+        } else {
+            object::<Status>(&input.body)?;
+            None
+        };
         let db = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .map_err(|_db| Error::Unavailable)?;
         setup.status(&db)?;
+        if let Some(selection) = preview {
+            return response::success(selection.render()?);
+        }
         return response::success(serde_json::json!({
             "pending": true,
             "instance_id": context.state.identity.trust().instance_id,
@@ -153,7 +172,9 @@ pub(super) fn dispatch(context: &Context, input: Input) -> Result<Reply, Error> 
     let request: Claim = object(&input.body)?;
     validate_name(&request.operator).map_err(|_name| Error::BadRequest)?;
     validate_name(&request.workspace).map_err(|_name| Error::BadRequest)?;
-    let value = setup.claim(|| create_owner(database, &request))?;
+    let plan = request.template.map(Template::render).transpose()?;
+    let value =
+        setup.claim(|| create_owner(database, &request.operator, &request.workspace, plan))?;
     response::success(serde_json::json!({
         "instance_id": value.instance_id.to_string(),
         "workspace_id": value.workspace_id.to_string(),

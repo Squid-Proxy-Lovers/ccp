@@ -46,7 +46,7 @@ fn status_does_not_claim_and_only_one_operation_can_succeed() {
 }
 
 #[test]
-fn only_an_object_with_exactly_the_two_names_is_a_claim() {
+fn a_claim_requires_a_named_workspace_and_operator() {
     let request = object::<Claim>(br#" {"workspace":"one","operator":"owner"} "#).unwrap();
     assert_eq!(request.operator, "owner");
     assert_eq!(request.workspace, "one");
@@ -230,4 +230,35 @@ fn panic_poisoning_requires_restart_and_never_executes_a_later_operation() {
     assert!(result.is_err());
     assert!(matches!(setup.status(&reserved()), Err(Error::Unavailable)));
     assert!(matches!(setup.claim(|| Ok(())), Err(Error::Unavailable)));
+}
+
+#[test]
+fn setup_template_input_requires_an_unambiguous_selection() {
+    for selection in [
+        r#"null"#,
+        r#"["code-review",{}]"#,
+        r#"{"name":"code-review","name":"research-handoff"}"#,
+        r#"{"name":"code-review","manifest":{}}"#,
+        r#"{"name":"code-review","variables":null}"#,
+        r#"{"name":"code-review","variables":{"scope":42}}"#,
+        r#"{"name":"code-review","variables":{"scope":"one","scope":"two"}}"#,
+    ] {
+        let body = format!(r#"{{"workspace":"first","operator":"owner","template":{selection}}}"#);
+        assert!(matches!(
+            object::<Claim>(body.as_bytes()),
+            Err(Error::BadRequest)
+        ));
+        assert!(matches!(
+            object::<Template>(selection.as_bytes()),
+            Err(Error::BadRequest)
+        ));
+    }
+    for selection in [
+        r#"{"name":"unknown"}"#,
+        r#"{"name":"hill-climbing"}"#,
+        r#"{"name":"code-review","variables":{"unknown":"foo"}}"#,
+    ] {
+        let request = object::<Template>(selection.as_bytes()).unwrap();
+        assert!(matches!(request.render(), Err(Error::BadRequest)));
+    }
 }

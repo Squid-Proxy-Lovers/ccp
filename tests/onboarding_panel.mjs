@@ -129,6 +129,33 @@ test('invalid JSON and unknown success envelopes keep claim outcomes uncertain',
   } finally { globalThis.fetch = original; }
 });
 
+test('template previews send only the selection and never claim a workspace on errors', async () => {
+  const original = globalThis.fetch;
+  const template = {name: 'code-review', variables: {scope: 'Page loading'}};
+  const shelf = {name: 'code-review: Page loading', books: [{name: 'tests', seed_entries: [{name: 'Checklist', text: 'Test'}]}]};
+  const plan = {name: template.name, shelves: [shelf]};
+  let data = plan;
+  const requests = [];
+  try {
+    globalThis.fetch = async (url, options) => {
+      requests.push([url, JSON.parse(options.body)]);
+      assert.equal(options.method, 'POST');
+      assert.equal(options.headers['X-CCP-CSRF'], 'setup');
+      assert.equal(options.cache, 'no-store');
+      return {ok: true, status: 200, json: async () => ({api_version: 1, data})};
+    };
+    assert.deepEqual(await setupRequest('preview', {...names, ...template, manifest: {}}), plan);
+    assert.deepEqual(requests[0], ['/api/v1/setup/preview', template]);
+    for (data of [{...plan, name: 'other'}, {...plan, shelves: []}, {...plan, shelves: [{...shelf, books: [null]}]}]) {
+      await assert.rejects(setupRequest('preview', template), e => e instanceof SetupError && !e.uncertain);
+    }
+    assert.ok(requests.every(([path]) => path.endsWith('/preview')));
+    data = {};
+    await setupRequest('claim', {...names, template: {...template, shelves: [shelf]}});
+    assert.deepEqual(requests.at(-1), ['/api/v1/setup/claim', {...names, template}]);
+  } finally { globalThis.fetch = original; }
+});
+
 test('setup gives a specific correction for each invalid name without repeating the input', () => {
   assert.equal(setupNameError('  '), 'Enter a name.');
   assert.equal(setupNameError('Project\tAtlas'), 'Remove control characters from the name.');

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::*;
+use super::manifest::*;
 use serde_json::{Value, json};
 
 #[test]
@@ -86,7 +86,7 @@ fn valid(value: &Value) -> bool {
 fn expansion_is_single_pass_across_all_fields_and_shelf_override_is_literal() {
     let mut plan = parse(&sample().to_string()).unwrap();
     let value = "é={{x}}";
-    let input = super::super::variables(vec![format!("x={value}")]).unwrap();
+    let input = super::variables(vec![format!("x={value}")]).unwrap();
     plan.render(input, Some(" {{literal}} ".into())).unwrap();
     let shelf = &plan.shelves[0];
     let book = &shelf.books[0];
@@ -102,8 +102,8 @@ fn expansion_is_single_pass_across_all_fields_and_shelf_override_is_literal() {
     assert_eq!(seed.text, format!("{value} + {value}"));
     assert_eq!(seed.labels, [value]);
     assert_eq!(book.seed_entries[1].text, value);
-    assert!(super::super::variables(vec!["x=a".into(), "x=b".into()]).is_err());
-    assert!(super::super::variables(vec!["bad".into()]).is_err());
+    assert!(super::variables(vec!["x=a".into(), "x=b".into()]).is_err());
+    assert!(super::variables(vec!["bad".into()]).is_err());
 }
 
 #[test]

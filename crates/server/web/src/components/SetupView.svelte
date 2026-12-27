@@ -1,7 +1,9 @@
 <script lang="ts">
   // First-run setup. Only an explicit submission can claim the server.
   import {onMount, tick} from 'svelte';
-  import {ArrowRight, ChevronDown, CircleAlert, LogIn, Server} from '@lucide/svelte';
+  import {ArrowRight, ChevronDown, ChevronRight, CircleAlert, CircleCheck, LogIn, Server} from '@lucide/svelte';
+  import SetupTemplates, {type Selection} from './SetupTemplates.svelte';
+  import PixelArt from './PixelArt.svelte';
   import GettingStarted from './GettingStarted.svelte';
   import StageFrame from './StageFrame.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -14,6 +16,8 @@
   let busy = $state(false);
   let operator = $state('');
   let workspace = $state('');
+  let picking = $state(false);
+  let selection = $state<Selection | null>(null);
   let invalidField = $state<'workspace' | 'operator' | null>(null);
   let acknowledged = $state(false);
   let copied = $state('');
@@ -31,6 +35,13 @@
     error = '';
     invalidField = null;
     void tick().then(() => document.getElementById('setup-title')?.focus());
+  }
+
+  async function closePicker(next: Selection | null) {
+    selection = next;
+    picking = false;
+    await tick();
+    document.getElementById('setup-template')?.focus();
   }
 
   function failure(value: unknown) {
@@ -66,7 +77,9 @@
     busy = true;
     error = '';
     try {
-      const result = await setupRequest('claim', {operator: operator.trim(), workspace: workspace.trim()});
+      const result = await setupRequest('claim', {
+        operator: operator.trim(), workspace: workspace.trim(), template: selection?.template,
+      });
       keys = setupKeys(result);
       show('keys');
     } catch (value) { failure(value); }
@@ -119,61 +132,83 @@
 
 <StageFrame {busy}>
   <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
-    <h1 id="setup-title" tabindex="-1" class="stage-heading outline-none">
-      {titles[step]}
-    </h1>
+    {#if step === 'details' && picking}
+      <SetupTemplates current={selection} onchoose={closePicker} oncomplete={() => show('complete')} />
+    {:else}
+      <h1 id="setup-title" tabindex="-1" class="stage-heading outline-none">
+        {titles[step]}
+      </h1>
 
-    {#if step === 'details'}
-      <form class="mt-8 grid grid-cols-1 gap-4" onsubmit={event => { event.preventDefault(); void claim(); }}
-        oninput={() => { invalidField = null; error = ''; }}>
-        <div class="grid gap-2">
-          <label for="setup-workspace" class="text-sm font-medium">Workspace name</label>
-          <Input id="setup-workspace" bind:value={workspace} required maxlength={256} disabled={busy} autocomplete="off" placeholder="Research" class="h-11 text-base"
-            aria-invalid={invalidField === 'workspace' || undefined} aria-describedby={invalidField === 'workspace' ? 'setup-error' : undefined} />
-          {#if invalidField === 'workspace'}{@render alert()}{/if}
-        </div>
-        <div class="grid gap-2">
-          <label for="setup-operator" class="text-sm font-medium">Your name</label>
-          <Input id="setup-operator" bind:value={operator} required maxlength={256} disabled={busy} autocomplete="name" class="h-11 text-base"
-            aria-invalid={invalidField === 'operator' || undefined} aria-describedby={invalidField === 'operator' ? 'setup-error' : undefined} />
-          {#if invalidField === 'operator'}{@render alert()}{/if}
-        </div>
-        {#if !invalidField}{@render alert()}{/if}
-        <Button type="submit" class="mt-2 h-11 w-full" {busy}>
-          {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
-        </Button>
-      </form>
-      <div class="mt-4"><GettingStarted topic="server" /></div>
-    {:else if step === 'keys' && keys}
-      <p class="mt-2 text-muted-foreground">Shown once. Keep both keys private.</p>
-      <div class="mt-8 grid grid-cols-1 gap-6">
-        <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} oncopy={keyCopied}
-          hint="Edit context and manage access to this workspace." />
-        <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} oncopy={keyCopied}
-          hint="Manage the server and create workspaces. Can’t edit workspace content." />
-        <p role="status" class="sr-only">{copied}</p>
-        {@render alert()}
-        <label class="flex cursor-pointer items-center gap-2 py-1 text-sm">
-          <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
-        </label>
-        <div class="grid gap-2">
-          <Button class="h-11" disabled={!acknowledged} onclick={() => open('workspace_owner_key')}>
-            Open workspace <ArrowRight aria-hidden="true" />
+      {#if step === 'details'}
+        <form class="mt-8 grid grid-cols-1 gap-4" onsubmit={event => { event.preventDefault(); void claim(); }}
+          oninput={() => { invalidField = null; error = ''; }}>
+          <div class="grid gap-2">
+            <label for="setup-workspace" class="text-sm font-medium">Workspace name</label>
+            <Input id="setup-workspace" bind:value={workspace} required maxlength={256} disabled={busy} autocomplete="off" placeholder="Research" class="h-11 text-base"
+              aria-invalid={invalidField === 'workspace' || undefined} aria-describedby={invalidField === 'workspace' ? 'setup-error' : undefined} />
+            {#if invalidField === 'workspace'}{@render alert()}{/if}
+          </div>
+          <div class="grid gap-2">
+            <label for="setup-operator" class="text-sm font-medium">Your name</label>
+            <Input id="setup-operator" bind:value={operator} required maxlength={256} disabled={busy} autocomplete="name" class="h-11 text-base"
+              aria-invalid={invalidField === 'operator' || undefined} aria-describedby={invalidField === 'operator' ? 'setup-error' : undefined} />
+            {#if invalidField === 'operator'}{@render alert()}{/if}
+          </div>
+          <div class="grid gap-2">
+            <span class="text-sm font-medium" id="template-label">Workspace template</span>
+            <button id="setup-template" type="button" aria-labelledby="template-label template-choice" disabled={busy}
+              class="flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-3 rounded-md border border-input px-3 py-2 text-left shadow-xs outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 dark:bg-input/30"
+              onclick={() => { picking = true; invalidField = null; error = ''; }}>
+              <PixelArt icon={selection?.icon ?? 'squid'} class="w-5 shrink-0 text-primary-ink" />
+              <span class="min-w-0 flex-1" id="template-choice">
+                {selection?.label ?? 'Blank workspace'}
+                {#if selection}<span class="block truncate text-sm text-muted-foreground">{selection.shelf}</span>{/if}
+              </span>
+              <span class="text-sm text-muted-foreground">{selection ? 'Change' : 'Browse'}</span>
+              <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </button>
+          </div>
+          {#if !invalidField}{@render alert()}{/if}
+          <Button type="submit" class="mt-2 h-11 w-full" {busy}>
+            {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
           </Button>
-          <Button variant="ghost" class="h-11" disabled={!acknowledged} onclick={() => open('instance_admin_key')}>Open instance administration</Button>
+        </form>
+        <div class="mt-4"><GettingStarted topic="server" /></div>
+      {:else if step === 'keys' && keys}
+        <p role="status" class="mt-3 flex items-center gap-2 text-sm font-medium text-success-text">
+          <CircleCheck class="size-4 shrink-0" aria-hidden="true" />
+          Workspace created{selection ? ' with ' + selection.label : ''}.
+        </p>
+        <p class="mt-2 text-muted-foreground">Shown once. Keep both keys private.</p>
+        <div class="mt-8 grid grid-cols-1 gap-6">
+          <SecretField id="setup-owner-key" label="Workspace owner key" note={workspace.trim()} prefix="ccp_admin_" value={keys.workspace_owner_key.secret} oncopy={keyCopied}
+            hint="Edit context and manage access to this workspace." />
+          <SecretField id="setup-instance-key" label="Instance admin key" prefix="ccp_admin_" value={keys.instance_admin_key.secret} oncopy={keyCopied}
+            hint="Manage the server and create workspaces. Can’t edit workspace content." />
+          <p role="status" class="sr-only">{copied}</p>
+          {@render alert()}
+          <label class="flex cursor-pointer items-center gap-2 py-1 text-sm">
+            <input type="checkbox" bind:checked={acknowledged} class="size-4 accent-primary" /> I’ve saved both keys.
+          </label>
+          <div class="grid gap-2">
+            <Button class="h-11" disabled={!acknowledged} onclick={() => open('workspace_owner_key')}>
+              Open workspace <ArrowRight aria-hidden="true" />
+            </Button>
+            <Button variant="ghost" class="h-11" disabled={!acknowledged} onclick={() => open('instance_admin_key')}>Open instance administration</Button>
+          </div>
         </div>
-      </div>
-    {:else if step === 'uncertain'}
-      <div class="mt-2 grid gap-6">
-        <p class="text-muted-foreground">The server didn’t confirm workspace creation. Check before trying again.</p>
-        {@render alert()}
-        <Button class="h-11" {busy} onclick={() => void checkStatus()}>{busy ? 'Checking…' : 'Check status'}</Button>
-      </div>
-    {:else if step === 'complete'}
-      <p class="mt-2 text-muted-foreground">Sign in with a saved admin key.</p>
-      <a href="/admin" class="mt-8 flex h-11 items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring">
-        Sign in <ArrowRight class="size-4" aria-hidden="true" />
-      </a>
+      {:else if step === 'uncertain'}
+        <div class="mt-2 grid gap-6">
+          <p class="text-muted-foreground">The server didn’t confirm workspace creation. Check before trying again.</p>
+          {@render alert()}
+          <Button class="h-11" {busy} onclick={() => void checkStatus()}>{busy ? 'Checking…' : 'Check status'}</Button>
+        </div>
+      {:else if step === 'complete'}
+        <p class="mt-2 text-muted-foreground">Sign in with a saved admin key.</p>
+        <a href="/admin" class="mt-8 flex h-11 items-center justify-center gap-2 rounded-md bg-primary text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring">
+          Sign in <ArrowRight class="size-4" aria-hidden="true" />
+        </a>
+      {/if}
     {/if}
   </main>
 
