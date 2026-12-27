@@ -77,6 +77,7 @@ impl AccessStore<'_> {
                 "SELECT EXISTS(SELECT 1 FROM ccp_workspace_admins a JOIN ccp_admin_keys k ON k.admin_id=a.admin_id
                  AND k.workspace_id=a.workspace_id WHERE a.workspace_id=?1 AND a.admin_id=?2
                  AND k.revoked_at IS NULL AND (k.expires_at IS NULL OR k.expires_at>?3)
+                 AND NOT EXISTS(SELECT 1 FROM ccp_discord_members m WHERE m.key_id=k.id)
                  AND NOT EXISTS(SELECT 1 FROM ccp_workspace_key_permissions cap WHERE cap.key_id=k.id))",
                 params![workspace.to_string(),new_owner.to_string(),now],|r|r.get(0),
             )?;
@@ -85,6 +86,12 @@ impl AccessStore<'_> {
                 params![new_owner.to_string(),workspace.to_string(),owner.to_string()])?)?;
             tx.execute("DELETE FROM ccp_workspace_admins WHERE workspace_id=?1 AND admin_id IN (?2,?3)",
                 params![workspace.to_string(),owner.to_string(),new_owner.to_string()])?;
+            // Ownership requires the separately delivered key. Never promote a
+            // Discord signup session when transferring to an existing member.
+            tx.execute("UPDATE ccp_admin_keys SET revoked_at=?3
+                WHERE workspace_id=?1 AND admin_id=?2 AND revoked_at IS NULL
+                AND id IN (SELECT key_id FROM ccp_discord_members)",
+                params![workspace.to_string(),new_owner.to_string(),now])?;
             revoke_principal_keys(tx,actor,workspace,owner,now)?;
             audit(tx,actor,"transfer_owner",Some(workspace),new_owner,now)
         })

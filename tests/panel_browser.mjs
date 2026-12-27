@@ -446,3 +446,35 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   await instance.getByText('Connections', {exact: true}).waitFor();
   assert.deepEqual(errors, []);
 });
+
+test('Discord registration offers keyless sign-in and keeps direct recovery available', {timeout: 40000}, async t => {
+  const {open, errors} = await fixture(t);
+  const page = await open('/admin/');
+  const key = page.locator('#key');
+  await key.waitFor();
+  const providers = '**/api/v1/admin/oauth/providers';
+  const response = {api_version: 1, data: {providers: ['discord'], discord_signup: true}};
+  await page.route(providers, route => route.fulfill({json: response}));
+  await page.reload();
+  const discord = button(page, 'Continue with Discord');
+  await discord.waitFor();
+  assert.equal(await page.locator('main p:visible').count(), 0);
+  assert.ok(await discord.locator('svg').isVisible());
+  assert.equal(await key.count(), 0);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({width, height: 820});
+    assert.ok(await discord.isVisible());
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await button(page, 'Use an admin key').click();
+  await key.fill('draft');
+  await button(page, 'Hide admin key').click();
+  await button(page, 'Use an admin key').click();
+  assert.equal(await key.inputValue(), '');
+  await page.unroute(providers);
+  await page.route(providers, route => route.abort());
+  await page.reload();
+  await key.waitFor();
+  assert.equal(await discord.count(), 0);
+  assert.deepEqual(errors, []);
+});

@@ -11,9 +11,9 @@
   const permissions = $derived(user.permissions);
 </script>
 
-<Dialog bind:open title="Account details" description={user.principal_name}>
+<Dialog bind:open title="Account details" description={session.discord?.name || user.principal_name}>
   <dl class="grid min-w-0 gap-3 text-sm">
-    {#each ([['Principal ID', user.principal_id], ['Key ID', user.key_id], ['Instance ID', session.instance_id]] as const) as [label, value]}
+    {#each ([['Principal ID', user.principal_id], ['Key ID', user.key_id], ['Instance ID', session.instance_id]] as const).filter(([label]) => !session.discord?.member || label !== 'Key ID') as [label, value]}
       <div class="grid min-w-0 items-center gap-x-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
         <dt class="text-muted-foreground">{label}</dt>
         <dd class="min-w-0"><CopyValue {label} {value} /></dd>

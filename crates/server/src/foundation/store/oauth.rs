@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+mod registration;
 mod roles;
 use crate::foundation::admin::live_admin_key;
 pub use roles::LinkedAccess;
@@ -118,6 +119,11 @@ impl AccessStore<'_> {
             let actor = Actor::AdminKey(key);
             authorize(tx, actor, Action::ManageInstanceKeys, None, now)?;
             let (sql, action) = if remove {
+                tx.execute(
+                    "UPDATE ccp_admin_keys SET revoked_at=?2 WHERE revoked_at IS NULL
+                     AND id IN (SELECT key_id FROM ccp_discord_members WHERE registration=?1)",
+                    params![registration.to_string(), now],
+                )?;
                 (
                     "DELETE FROM ccp_oauth_providers WHERE id=?1",
                     "remove_oauth",

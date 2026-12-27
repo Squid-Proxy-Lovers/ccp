@@ -25,12 +25,16 @@
     {view: 'settings', label: 'Settings', icon: Settings},
   ];
   const identity = $derived(app.session?.identity);
+  const discord = $derived(app.session?.discord);
+  const displayName = $derived(discord?.name || identity?.principal_name || '');
+  let failedAvatar = $state(false);
+  $effect(() => { if (!discord?.avatar) failedAvatar = false; });
   let accountOpen = $state(false);
   let detailsOpen = $state(false);
   let copied = $state<boolean | undefined>();
   $effect(() => { if (!accountOpen) copied = undefined; });
-  const role = $derived(identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
-  const initials = $derived((identity?.principal_name.trim() || '?').split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase());
+  const role = $derived(discord?.member ? 'Workspace member' : identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
+  const initials = $derived((displayName.trim() || '?').split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase());
   const control = 'grid size-9 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring';
 
   function go(view: View) {
@@ -118,13 +122,17 @@
 
   {#if identity}
     <div class="shrink-0 py-3">
-      <Menu label="Account" bind:open={accountOpen} description={`${identity.principal_name}, ${role}`} side="top" class="w-64 max-w-[calc(100vw-3rem)]"
+      <Menu label="Account" bind:open={accountOpen} description={`${displayName}, ${role}`} side="top" class="w-64 max-w-[calc(100vw-3rem)]"
         triggerClass={`flex w-full items-center gap-2 rounded-lg py-2 text-left hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent ${compact ? 'justify-center' : 'px-2'}`}>
         {#snippet trigger()}
-          <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xs font-semibold">{initials}</span>
+          {#if discord?.avatar && !failedAvatar}
+            <img alt="" src="/api/v1/admin/oauth/avatar" width="32" height="32" class="size-8 shrink-0 rounded-full" onerror={() => { failedAvatar = true; }} />
+          {:else}
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-xs font-semibold">{initials}</span>
+          {/if}
           {#if !compact}
             <span class="grid min-w-0 flex-1 gap-0.5 leading-tight">
-              <bdi class="truncate text-sm font-medium">{identity.principal_name}</bdi>
+              <bdi class="truncate text-sm font-medium">{displayName}</bdi>
               <span class="truncate text-xs text-muted-foreground">{role}</span>
             </span>
             <Ellipsis class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -132,7 +140,7 @@
         {/snippet}
         {#snippet children(close)}
           <div class="px-3 pt-2 pb-3 [overflow-wrap:anywhere]">
-            <p class="text-sm font-medium"><bdi>{identity.principal_name}</bdi></p>
+            <p class="text-sm font-medium"><bdi>{displayName}</bdi></p>
             <p class="mt-0.5 text-xs text-muted-foreground">{role}</p>
           </div>
           <dl class="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 px-3 pb-3 text-xs">
@@ -140,6 +148,9 @@
               <dt class="text-muted-foreground">Access</dt>
               <dd class="text-right">{identity.permissions.length === 1 ? '1 action' : identity.permissions.length ? `${identity.permissions.length} actions` : 'Read only'}</dd>
             {/if}
+            {#if discord?.member}
+              <dt class="text-muted-foreground">Signed in with</dt><dd class="text-right">Discord</dd>
+            {:else}
             <dt class="text-muted-foreground">Key</dt>
             <dd class="truncate text-right" title={identity.key_name}><bdi>{identity.key_name}</bdi>{identity.key_restricted ? ' (limited)' : ''}</dd>
             <dt class="text-muted-foreground">Key ID</dt>
@@ -151,6 +162,7 @@
                 {#if copied}<Check class="size-3 text-success-text" aria-hidden="true" />{:else}<Copy class="size-3 text-muted-foreground" aria-hidden="true" />{/if}
               </button>
             </dd>
+            {/if}
             {#if app.session}
               <dt class="text-muted-foreground">Session</dt>
               <dd class="text-right"><time datetime={new Date(app.session.expires_at * 1000).toISOString()} title={stamp(app.session.expires_at)}>Ends {relative(app.session.expires_at)}</time></dd>

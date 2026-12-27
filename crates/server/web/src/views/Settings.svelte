@@ -49,6 +49,10 @@
           {#snippet description()}
             {#if app.instanceScope}
               Configure providers for the whole instance or link an account to your admin key.
+            {:else if session.discord?.member}
+              You signed in through Discord.
+            {:else if session.identity.scope.role === 'owner' && !session.identity.key_restricted}
+              Manage Discord registration and linked accounts.
             {:else}
               Link an account to your admin key. An instance admin sets up the providers.
             {/if}

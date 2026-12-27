@@ -16,6 +16,10 @@
   const busy = $derived(app.working('login') || app.working('boot'));
   let key = $state('');
   let shown = $state(false);
+  let available = $state(false);
+  let ready = $state(false);
+  let fallback = $state(false);
+  let useKey = $state(false);
   let error = $state('');
   let link = $state('');
   let warning = $state<'hover' | 'focus' | 'pinned' | null>(null);
@@ -24,7 +28,10 @@
   let pendingCopy: ReturnType<typeof scoped> | undefined;
 
   $effect(() => {
-    if (!inline) { keyInput?.focus(); return; }
+    if (!inline) {
+      if (useKey || (ready && !available && matchMedia('(pointer: fine)').matches)) keyInput?.focus();
+      return;
+    }
     // After the session handoff, put the cursor in the form on desktop.
     // Leave touch users in control of when their keyboard opens.
     if (!matchMedia('(pointer: fine)').matches) return;
@@ -32,6 +39,13 @@
       if (document.activeElement?.id === 'page-title') keyInput?.focus({preventScroll: true});
     });
     return () => cancelAnimationFrame(focus);
+  });
+
+  // Keep key sign-in usable when discovery is slow or unavailable.
+  $effect(() => {
+    if (inline || ready) return;
+    const timer = setTimeout(() => { fallback = true; }, 600);
+    return () => clearTimeout(timer);
   });
 
   function clearFeedback() {
@@ -98,7 +112,8 @@
       <div class="relative">
         <KeyRound class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
         <Input id="key" type={shown ? 'text' : 'password'} autocomplete="off" spellcheck={false}
-          bind:value={key} bind:ref={keyInput} readonly={busy} oninput={clearFeedback} {placeholder}
+          bind:value={key} bind:ref={keyInput} readonly={busy} {placeholder}
+          oninput={() => { if (fallback && !ready) useKey = true; clearFeedback(); }}
           class={['h-12 pr-12 pl-10 text-base placeholder:text-muted-foreground focus-visible:ring-1!', inline ? 'rounded-lg' : 'font-mono']}
           aria-invalid={error ? true : undefined} aria-describedby={error ? 'key-error' : 'key-hint'} />
         <button type="button" disabled={busy} onclick={() => (shown = !shown)}
@@ -125,39 +140,52 @@
   <StageFrame {busy}>
     <main class="mx-auto my-auto w-full max-w-[26rem] py-10 sm:py-14">
       <h1 id="page-title" tabindex="-1" class="stage-heading outline-none">Sign in</h1>
-      <p id="key-hint" class="mt-2 text-pretty text-muted-foreground">
-        Use an instance or workspace admin key.
-      </p>
-      {@render form()}
-
-      <ProviderLogin />
-      <div class="relative mt-4 flex items-center justify-center text-sm text-muted-foreground">
-        <button type="button" onclick={copyLink} disabled={busy} aria-describedby="link-warning"
-          class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-          <Link2 class="size-4" aria-hidden="true" /> Copy reusable login link
-        </button>
-        <div role="presentation"
-          onpointerenter={event => { if (event.pointerType === 'mouse' && !warning) warning = 'hover'; }}
-          onpointerleave={() => { if (warning === 'hover') warning = null; }}>
-          <button type="button" aria-label="Why keep a login link private?" aria-describedby="link-warning"
-            aria-expanded={Boolean(warning)} aria-controls="link-warning"
-            onfocus={event => { if (event.currentTarget.matches(':focus-visible')) warning = 'focus'; }}
-            onblur={() => { warning = null; }}
-            onclick={event => { event.currentTarget.focus(); warning = warning === 'pinned' ? null : 'pinned'; }}
-            class="grid size-10 cursor-pointer place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground">
-            <ShieldAlert class="size-4" aria-hidden="true" />
-          </button>
-          <p id="link-warning" role="tooltip" hidden={!warning}
-            class="absolute top-full left-1/2 z-10 w-full max-w-xs -translate-x-1/2 rounded-lg border bg-popover px-4 py-3 leading-relaxed text-popover-foreground">
-            Anyone with this link can sign in with your key. Keep it private. Revoke the key to disable the link.
-          </p>
-        </div>
-      </div>
-      {#if link}
-        <Field id="login-link" label="Reusable login link (keep private)" class="mt-4 grid-cols-1">
-          <Input id="login-link" readonly value={link} bind:ref={linkInput} class="font-mono text-xs" />
-        </Field>
+      <ProviderLogin bind:available bind:ready />
+      {#if !ready && !fallback}<p role="status" class="sr-only">Loading sign-in options…</p>{/if}
+      {#if available}
+        <Button class="mt-3 h-11 w-full" variant="ghost" aria-expanded={useKey} aria-controls="key-login"
+          onclick={() => {
+            useKey = !useKey;
+            if (!useKey) { key = ''; shown = false; warning = null; clearFeedback(); }
+          }}>
+          <KeyRound aria-hidden="true" /> {useKey ? 'Hide admin key' : 'Use an admin key'}
+        </Button>
       {/if}
+      <div id="key-login" hidden={available && !useKey}>
+        {#if (!available && (ready || fallback)) || useKey}
+          <p id="key-hint" class={['mt-2 text-pretty text-muted-foreground', available && 'sr-only']}>
+            Use an instance or workspace admin key.
+          </p>
+          {@render form()}
+          <div class="relative mt-4 flex items-center justify-center text-sm text-muted-foreground">
+            <button type="button" onclick={copyLink} disabled={busy} aria-describedby="link-warning"
+              class="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded font-medium outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+              <Link2 class="size-4" aria-hidden="true" /> Copy reusable login link
+            </button>
+            <div role="presentation"
+              onpointerenter={event => { if (event.pointerType === 'mouse' && !warning) warning = 'hover'; }}
+              onpointerleave={() => { if (warning === 'hover') warning = null; }}>
+              <button type="button" aria-label="Why keep a login link private?" aria-describedby="link-warning"
+                aria-expanded={Boolean(warning)} aria-controls="link-warning"
+                onfocus={event => { if (event.currentTarget.matches(':focus-visible')) warning = 'focus'; }}
+                onblur={() => { warning = null; }}
+                onclick={event => { event.currentTarget.focus(); warning = warning === 'pinned' ? null : 'pinned'; }}
+                class="grid size-10 cursor-pointer place-items-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-expanded:text-foreground">
+                <ShieldAlert class="size-4" aria-hidden="true" />
+              </button>
+              <p id="link-warning" role="tooltip" hidden={!warning}
+                class="absolute top-full left-1/2 z-10 w-full max-w-xs -translate-x-1/2 rounded-lg border bg-popover px-4 py-3 leading-relaxed text-popover-foreground">
+                Anyone with this link can sign in with your key. Keep it private. Revoke the key to disable the link.
+              </p>
+            </div>
+          </div>
+          {#if link}
+            <Field id="login-link" label="Reusable login link (keep private)" class="mt-4 grid-cols-1">
+              <Input id="login-link" readonly value={link} bind:ref={linkInput} class="font-mono text-xs" />
+            </Field>
+          {/if}
+        {/if}
+      </div>
     </main>
 
     <footer class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">

@@ -2,8 +2,9 @@
 
 Both providers start off. Each instance can register one Discord app and one
 Slack app. They work independently of event delivery, webhooks, bots and the
-manager. A successful provider login requires an explicit link to a live CCP
-admin key. A name, email address or community membership alone grants nothing.
+manager. By default, sign-in requires an explicit link to a CCP admin key.
+A workspace owner can also [open Discord registration](#open-discord-registration)
+for eligible members of one Discord server. Slack still requires manual linking.
 
 ## Before enabling sign-in
 
@@ -39,6 +40,39 @@ admin key. A name, email address or community membership alone grants nothing.
    `guilds.members.read` and checks the [current member](https://docs.discord.com/developers/resources/user#get-current-user-guild-member)
    in that server. A missing or pending member is denied. CCP uses the Discord
    user ID. No bot token, webhook, email, or guild listing is needed.
+
+### Open Discord registration
+
+1. As the instance admin, configure Discord with a **server ID**, test the
+   connection and enable it. For a community with private areas, set the
+   [role rules](#require-discord-roles) before opening registration.
+2. Sign in with the **workspace owner key** for the workspace people should
+   join. In **Linked accounts**, select **Open registration** and confirm the
+   workspace and Discord server. One workspace at a time can accept signups.
+3. Members select **Continue with Discord** and authorize CCP. Their first
+   sign-in creates a read-only account. Later visits use the same account.
+   Nobody needs to copy a key. An existing link always keeps its original scope.
+
+Read-only members can see workspace content, guidance, and access metadata.
+Under **Clients & access → Team**, the owner can edit each person's permissions
+or revoke membership. The account appears with the other scoped administrators.
+Its internal session identifier cannot be used as a bearer key or to accept
+ownership. Discord role rules can further limit the actions an owner grants.
+
+CCP uses the Discord user ID for identity. Names and avatars are for display.
+At sign-in CCP prefers the server nickname and avatar, then the global profile.
+The initial name identifies the account in Team. The sidebar shows the current
+profile. Avatar images are fetched by CCP and kept only for the session.
+Missing images fall back to initials.
+
+**Close registration** stops new signups and preserves existing access.
+Archiving the workspace or transferring ownership also closes registration.
+Revoking a registered member ends access and prevents automatic rejoining
+under that provider registration. CCP retains the member association to enforce
+this. For a deliberate return, issue a new scoped key and link it explicitly.
+Removing the provider ends its sessions and removes all of its links and
+registration records. Reconfiguring it creates a new identity namespace.
+Keep a direct owner key for recovery.
 
 ### Require Discord roles
 
@@ -101,6 +135,9 @@ only the resulting limits in active sessions.
    subject identify the account. No bot, message or email permissions are used.
 
 ## Link, sign in and revoke
+
+Use this flow for an existing key or for Slack. Automatic Discord members can
+sign in directly with **Continue with Discord**.
 
 1. Sign in with the **specific admin key** you want to use. Open the account
    menu and **Linked accounts**. Save any one-time key or draft before leaving

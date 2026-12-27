@@ -41,7 +41,7 @@ pub(super) fn issue(
     state: &State,
     input: &Input,
     metadata: AdminKeyIdentity,
-    link: Option<crate::foundation::oauth::LinkedAccess>,
+    link: Option<sessions::ProviderSession>,
     now: i64,
 ) -> Result<Reply, Error> {
     let key = metadata.key_id;
@@ -91,6 +91,8 @@ pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
 #[derive(serde::Serialize)]
 struct SessionView {
     #[serde(skip_serializing_if = "Option::is_none")]
+    discord: Option<oauth::Profile>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     manager: Option<&'static str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     manager_chat: bool,
@@ -130,6 +132,7 @@ fn view(state: &State, session: sessions::Resolved, mut identity: AdminKeyIdenti
     let manager = state.browser_sessions.manager.as_ref();
     let chat = manager.filter(|manager| manager.chat_enabled());
     SessionView {
+        discord: session.profile,
         manager: manager.map(manager::Manager::mode),
         manager_chat: chat.is_some(),
         manager_chat_model: chat.and_then(|manager| manager.chat_model.clone()),

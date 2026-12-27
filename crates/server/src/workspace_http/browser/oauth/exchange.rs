@@ -42,6 +42,15 @@ pub(super) fn start(
     if reg.origin != input.target_origin || (!reg.enabled && intent != Intent::Test) {
         return Err(Error::NotFound);
     }
+    let signup =
+        if intent == Intent::Login && provider == Provider::Discord && !reg.tenant.is_empty() {
+            store
+                .discord_signup(reg.id)
+                .map_err(unavailable)?
+                .map(|(_, id)| id)
+        } else {
+            None
+        };
     let token = random()?;
     let csrf = random()?;
     let proof = random()?;
@@ -65,7 +74,11 @@ pub(super) fn start(
             intent,
             browser: binding(state, input)?,
             deadline: Instant::now() + Duration::from_secs(TTL),
-            phase: Phase::Started { state: csrf, proof },
+            phase: Phase::Started {
+                state: csrf,
+                proof,
+                signup,
+            },
         },
     )?;
     Ok(reply)
@@ -130,23 +143,32 @@ fn receive(state: &State, store: &AccessStore<'_>, input: &Input) -> Result<Inte
     let flows = &state.browser_sessions.flows;
     let token = flow_token(state, input)?;
     let mut flow = flows.take(token, &input.target_origin)?;
-    let Phase::Started { state: csrf, proof } = &flow.phase else {
+    let Phase::Started {
+        state: csrf,
+        proof,
+        signup,
+    } = &flow.phase
+    else {
         return Err(Error::Forbidden);
     };
     let code = code(input, flow.provider, csrf)?;
     let config = current(store, &flow)?;
-    let (subject, roles) = providers::verify(state, &config, &code, proof)?;
+    let Verified {
+        subject,
+        roles,
+        profile,
+    } = providers::verify(state, &config, &code, proof)?;
     if flow.intent != Intent::Test && !config.policy.accepts(&roles, false) {
         return Err(Error::Forbidden);
     }
     let link = if flow.intent == Intent::Login {
-        Some(
-            store
-                .oauth_login(config.id, &subject)
-                .map_err(unavailable)?
-                .ok_or(Error::Forbidden)?
-                .id,
-        )
+        let existing = store
+            .oauth_login(config.id, &subject)
+            .map_err(unavailable)?;
+        if existing.is_none() && (signup.is_none() || profile.is_none()) {
+            return Err(Error::Forbidden);
+        }
+        existing.map(|link| link.id)
     } else {
         None
     };
@@ -154,6 +176,8 @@ fn receive(state: &State, store: &AccessStore<'_>, input: &Input) -> Result<Inte
         subject,
         link,
         roles,
+        profile,
+        signup: *signup,
     };
     let intent = flow.intent;
     flows.put(token.into(), flow)?;
@@ -182,24 +206,41 @@ pub(super) fn finish(
         subject,
         link,
         roles,
+        signup,
+        mut profile,
     } = flow.phase
     else {
         return Err(Error::Forbidden);
     };
     if flow.intent == Intent::Login {
         login_proof(input)?;
-        let grant = store
-            .oauth_login(reg.id, &subject)
-            .map_err(unavailable)?
-            .filter(|grant| Some(grant.id) == link)
-            .ok_or(Error::Forbidden)?;
+        let grant = match link {
+            Some(id) => store
+                .oauth_login(reg.id, &subject)
+                .map_err(unavailable)?
+                .filter(|grant| grant.id == id)
+                .ok_or(Error::Forbidden)?,
+            None => {
+                let invitation = signup.ok_or(Error::Forbidden)?;
+                let name = &profile.as_ref().ok_or(Error::Forbidden)?.name;
+                if reg.provider != Provider::Discord || !reg.policy.accepts(&roles, false) {
+                    return Err(Error::Forbidden);
+                }
+                store
+                    .join_discord(&reg, invitation, &subject, name, now)
+                    .map_err(|_closed| Error::Forbidden)?
+            }
+        };
+        if let Some(p) = &mut profile {
+            p.member = store.discord_member(grant.key).map_err(unavailable)?;
+        }
         let identity = handlers::identity(store, grant.key, now)?;
         let instance = identity.scope == AdminKeyScope::Instance;
         if !reg.policy.accepts(&roles, instance) {
             return Err(Error::Forbidden);
         }
         let access = reg.policy.scope(grant.id, reg.revision, &roles, instance);
-        return handlers::issue(state, input, identity, Some(access), now);
+        return handlers::issue(state, input, identity, Some((access, profile)), now);
     }
     let key = direct(state, store, input, now, flow.intent == Intent::Test)?;
     if flow.intent == Intent::Test {
