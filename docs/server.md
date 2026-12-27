@@ -18,10 +18,10 @@ binary protocol over mutually authenticated TLS (mTLS) for data operations.
 The [installation guide](install.md) covers binary and Docker installation.
 Binaries install to `~/.local/bin`; change this with `--install-dir`. For an explicit
 source build, install Rust through rustup, Git, Make, and Node.js 24 or newer
-with npm, then run:
+with npm. Once the v0.2.3 installer is available, run the following command.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/main/install.sh | bash -s -- --from-source
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --from-source
 ```
 
 The source installer installs locked frontend build dependencies before compiling

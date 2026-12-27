@@ -24,9 +24,10 @@ placeholder; export a bundle to get a verified importable digest.
 
 ## Conventions
 
-- `session` in client-backed tools is a saved client session selector. In practice this is a `session_name` or `session_id`.
+- Client-backed tools accept a session name or ID as the `session` string.
+- All read, search and write tools accept an optional `endpoint` string. When a selector matches multiple servers, supply the exact mTLS endpoint returned by `sessions` or `ccp://sessions` on each call. For example, call `list_entries` with `{"session": "my-session", "endpoint": "https://team.example:1338"}`. An unknown endpoint fails without fallback.
 - `server_health` runs a local server command for the named session and requires access to its data directory.
-- Object-returning session tools may include `ccp_certificate_warning` when the selected client cert is expired or near expiry.
+- Object-returning session tools may include `ccp_certificate_warning`. This warning uses the latest certificate expiry in the matching session summary on the selected endpoint. A write may use a different certificate with the required access.
 - `labels` is always a JSON string array.
 - Entry data is stored in the `context` field on the wire. The add API calls this input `entry_data`.
 
