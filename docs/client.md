@@ -235,15 +235,26 @@ request (CSR), and saves the issued certificate, session metadata, and server CA
 The private key stays on your machine. Tokens can be redeemed repeatedly until
 expiry; each redemption creates a distinct client identity.
 
-Use the session name or ID from `sessions` in later commands. The client selects
-the newest saved enrollment compatible with the operation's required access.
-To forget local credentials for a session:
+Use a session name or ID from `sessions` in later commands. If it matches more
+than one server, every command taking a session requires `--endpoint`, including
+`delete-session`. Copy the exact mTLS `endpoint` value from `ccp-client sessions`
+to select a server.
 
 ```bash
-ccp-client delete-session my-session
+ccp-client list my-session --endpoint https://team.example:1338
 ```
 
-This removes matching local enrollments. The server's session and data remain.
+The client checks for a single server before considering access. Within that
+server it selects the newest compatible enrollment. An unmatched endpoint fails
+without falling back to another server.
+
+To forget all matching local credentials on the selected endpoint, use
+`ccp-client delete-session my-session --endpoint https://team.example:1338`.
+Other servers' credentials and all server data remain intact.
+If a server moves to a new URL, its old and new endpoints count separately.
+After verifying the new enrollment, you can forget the old one by passing its
+exact URL to `delete-session --endpoint`.
+
 For multiple server sessions, enroll separately with each server endpoint. The
 [archived HTTP branch](archive-notes.md) used a different subscription workflow.
 
@@ -345,7 +356,8 @@ another client home. Each `<session-name>--<access>--<client-cn>` directory cont
 | `client.key` | Locally generated private key |
 | `identity.pem` | Client certificate and private key for TLS |
 
-Protect private-key files and backups. Entries and append history live on the server.
+The client refuses to overwrite an existing enrollment directory. Protect
+private-key files and backups. Entries and append history live on the server.
 
 ### Session resolution
 
@@ -368,7 +380,10 @@ The [server guide](server.md#certificate-lifecycle) covers issuer configuration.
 ## Rust SDK
 
 The [client crate](../crates/client/README.md) also builds as a library. It uses the
-same saved enrollments and `CCP_CLIENT_HOME` as the CLI. Run this after enrolling:
+same saved enrollments and `CCP_CLIENT_HOME` as the CLI. To choose a server, pass
+the selector and the exact endpoint from `client.sessions()?` to `session_at`,
+`writable_session_at` or `delete_session_at`. The following example assumes a
+unique server for `my-session`.
 
 ```rust
 use client::{AddBookRequest, AddEntryRequest, AddShelfRequest, CcpClient};
