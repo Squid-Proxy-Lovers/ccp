@@ -24,13 +24,15 @@ https://ccp.dev
 
 ## Install
 
+Replace saved copies of installers from before [v0.2.3](CHANGELOG.md#023---2026-12-27).
+
 On **macOS or Linux**, run this in a terminal with curl, Bash and Python 3.
 
 ```bash
 curl -fsSL https://ccp.dev/install | bash
 ```
 
-`ccp.dev/install` redirects to [install.sh on GitHub](https://github.com/Squid-Proxy-Lovers/ccp/blob/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh).
+`ccp.dev/install` redirects to [install.sh on GitHub](install.sh).
 The script downloads [stable GitHub releases](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest)
 and checks their SHA-256 sums before installing.
 
@@ -55,7 +57,7 @@ for unattended installs, updates and removal.
 **Windows client** (x86_64, needs PowerShell 5.1+, Python 3.10+ and GitHub CLI)
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/9ac970959e5544b90f54b7bbcdf41bf910e6844c/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
 ```
 
 **Docker server** (the setup link appears in `docker logs ccp`)
@@ -89,7 +91,7 @@ Choose **Server** in the installer. For a remote host, plan
 [network access](docs/workspace-foundation.md#remote-hosts) before first boot.
 
 1. **Keep the server private until setup is complete.** Open the setup link
-   from the terminal. On v0.2.2, the link includes a private setup code.
+   from the terminal. On v0.2.3, the link includes a private setup code.
    On this development branch, the first person to complete setup becomes
    the owner. The panel defaults to `https://localhost:8443`.
 2. Check that the browser certificate's SHA-256 matches **Server leaf SHA-256**
@@ -198,7 +200,8 @@ guides still include development-phase notes.
 ## Contributing and security
 
 See [contributing](CONTRIBUTING.md) for setup and required checks. Please report
-vulnerabilities privately through [SECURITY.md](SECURITY.md).
+vulnerabilities privately through [SECURITY.md](SECURITY.md). We recognize
+researchers in the [Security Hall of Fame](HALL-OF-FAME.md).
 
 Maintained by Vipin <vipin@spl.team> and Tanush <dudcom@spl.team>. General
 contact is <oss@spl.team>. Licensed under [AGPL-3.0-or-later](LICENSE).

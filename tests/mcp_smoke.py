@@ -26,6 +26,37 @@ def data(result):
     return value
 
 
+async def check_endpoints(binary, root, call, first, location):
+    auth, mtls = free_port(), free_port()
+    while mtls == auth:
+        mtls = free_port()
+    env = server_env(root / "second", auth, mtls)
+    with Server(binary, env, auth) as other:
+        await call("enroll", token=other.token(), redeem_url=f"http://127.0.0.1:{auth}/auth/redeem")
+        second = env["CCP_MTLS_BASE_URL"]
+        assert first != second
+        # Both servers use the same session name. Only the first contains this entry.
+        before = await call("get_entry", **location, endpoint=first)
+        await call(
+            "append_entry", **location, content="ambiguous write", expected_error="ambiguous"
+        )
+        await call(
+            "append_entry",
+            **location,
+            content="unmatched write",
+            endpoint="https://unknown.invalid",
+            expected_error="requested endpoint",
+        )
+        unchanged = await call("get_entry", **location, endpoint=first)
+        assert unchanged["context"] == before["context"]
+        content = f"--endpoint={second}"
+        await call("append_entry", **location, endpoint=first, content=content)
+        entry = await call("get_entry", **location, endpoint=first)
+        assert entry["context"].count(content) == 1
+        empty = await call("brief_me", session=Server.session, endpoint=second)
+        assert empty["total_entries"] == 0
+
+
 async def check():
     from fastmcp import Client
 
@@ -61,8 +92,14 @@ async def check():
                 resources = await client.read_resource("ccp://help")
                 assert any("session" in item.text for item in resources if hasattr(item, "text"))
 
-                async def call(name, **arguments):
-                    result = await client.call_tool(name, arguments)
+                async def call(name, *, expected_error=None, **arguments):
+                    result = await client.call_tool(
+                        name, arguments, raise_on_error=expected_error is None
+                    )
+                    if expected_error is not None:
+                        assert result.is_error, name
+                        assert expected_error in "".join(item.text for item in result.content)
+                        return None
                     assert not getattr(result, "is_error", False), name
                     return data(result)
 
@@ -105,8 +142,9 @@ async def check():
                 brief = await call("brief_me", session=session)
                 assert brief["total_entries"] == 1
                 assert "dependency" in brief["frequent_labels"]
+                await check_endpoints(binary, temp_root, call, summaries[0]["endpoint"], location)
     print(
-        "PASS: MCP tool discovery, help/session resources, enrollment, writes, append, reads and briefing over TLS"
+        "PASS: MCP discovery, resources, enrollment, writes, reads and briefing across two TLS endpoints"
     )
 
 

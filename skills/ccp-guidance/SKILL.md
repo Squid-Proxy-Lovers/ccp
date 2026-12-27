@@ -7,7 +7,7 @@ metadata:
 
 # Publish one guidance board
 
-Minimum CLI is the 0.3.0 development client with #56. Run `ccp-client admin --version` and `ccp-client admin guidance --help` first. A development build may still report 0.2.2. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
+Minimum CLI is the 0.3.0 development client with #56. Run `ccp-client admin --version` and `ccp-client admin guidance --help` first. Development builds can report the current stable version. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
 
 A current admin key can read global guidance. Workspace reads require workspace access. Use the workspace owner or a workspace admin with `publish_guidance` for workspace saves. Global saves require a separately authorized instance admin key.
 

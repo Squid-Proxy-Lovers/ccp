@@ -20,6 +20,7 @@ covers first-boot setup after installation.
 
 ## macOS and Linux
 
+Replace saved copies of pre-v0.2.3 installers, including uninstall scripts.
 Use a terminal with Bash, curl and Python 3. Close Claude Code and Cursor
 before installing the client so they don't overwrite the MCP settings.
 
@@ -59,11 +60,12 @@ curl -fsSL https://ccp.dev/install | bash -s -- --client --workspace-mcp
 curl -fsSL https://ccp.dev/install | bash -s -- --client
 ```
 
-The short URL may move to a newer installer. To pin this revision, download
-the script into an empty directory and inspect it before running it.
+To review the [installer source](../install.sh) before running it, download
+the script in an empty directory. Use that same file for the preview and
+installation.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/6a6504250a73728d1de23fdf03dadbe2d207af9e/install.sh -o install.sh
+curl -fsSL --proto '=https' --proto-redir '=https' https://ccp.dev/install -o install.sh
 ```
 
 The installer downloads the latest stable binaries into `~/.local/bin` and
@@ -121,16 +123,16 @@ your network relies on glibc Name Service Switch (NSS) modules, use
 ## Windows client
 
 On x86_64 Windows, use PowerShell 5.1+, Python 3.10+ (`python` on PATH), and a
-recent GitHub CLI with attestation verification. Check that v0.2.2 appears in
+recent GitHub CLI with attestation verification. Check that v0.2.3 appears in
 the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
 before using this URL. You can also run `.\install.ps1` from this checkout
 to install the latest stable assets.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
 ```
 
-The bootstrap is pinned to the v0.2.2 tag, signed and immutable by project policy.
+The bootstrap is pinned to the v0.2.3 tag, signed and immutable by project policy.
 It selects the latest stable release, verifies its assets against an authenticated
 manifest, installs under `%LOCALAPPDATA%\ccp\bin`, updates the user PATH and
 configures MCP with backups. The server is not supported on Windows. See the
@@ -149,7 +151,7 @@ docker run --name ccp -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   -v ccp-data:/var/lib/ccp/server ghcr.io/squid-proxy-lovers/ccp:latest
 ```
 
-To pin v0.2.2 after publication, use `ghcr.io/squid-proxy-lovers/ccp:v0.2.2`.
+To pin v0.2.3 after publication, use `ghcr.io/squid-proxy-lovers/ccp:v0.2.3`.
 
 The default command starts browser setup. Keep the volume and read the setup
 link in the container log. Stable builds publish `:latest` and the full commit
@@ -159,11 +161,11 @@ leave `:latest` unchanged. See [Docker and remote names](workspace-foundation.md
 
 ## Build from source
 
-The following example builds the v0.2.2 tag after publication. It requires Rust 1.89+,
+The following example builds the v0.2.3 tag after publication. It requires Rust 1.89+,
 Node.js 24 and npm for the embedded panel.
 
 ```bash
-git clone --branch v0.2.2 https://github.com/squid-proxy-lovers/ccp.git
+git clone --branch v0.2.3 https://github.com/squid-proxy-lovers/ccp.git
 cd ccp
 npm ci --prefix crates/server/web --ignore-scripts
 cargo build --workspace --release --locked

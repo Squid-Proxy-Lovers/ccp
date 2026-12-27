@@ -22,7 +22,7 @@ keep using its original path and settings.
 ## Claim the workspace
 
 1. Open the setup address printed in the terminal. Keep it private.
-   On v0.2.2 it includes a setup code.
+   On v0.2.3 it includes a setup code.
 2. Compare the [browser certificate](../docs/workspace-foundation.md#browser-certificate-trust)
    SHA-256 fingerprint with **Server leaf SHA-256** in the terminal.
    If they differ, stop and check the address and server before proceeding.
