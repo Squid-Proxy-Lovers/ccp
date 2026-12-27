@@ -27,10 +27,10 @@ export async function discardAndSignIn(state, confirmAction, reset) {
   if (!recovery && !ownerKey && !accessSecret && !state.deletion) { reset(); return; }
   const deletionOnly = Boolean(state.deletion && (!state.pending || state.pending === state.deletion.reference)) && !recovery && !ownerKey && !accessSecret;
   const ok = await confirmAction(deletionOnly
-    ? {title: 'Return to sign in?', body: 'Deletion tracking stays on this page. Any server request remains uncancelled.', confirm: 'Return to sign in'}
+    ? {title: 'Return to sign in?', body: 'Deletion tracking stays on this page. Signing in won’t cancel the request.', confirm: 'Return to sign in'}
     : {
       title: 'Discard local work?',
-      body: `Any uncertain server write remains uncertain.${ownerKey ? ' This also discards the workspace owner key shown below.' : ''}${accessSecret ? ` This also discards the ${accessLabel} shown below.` : ''} Copy your work first if you need it.`,
+      body: `Copy anything you need before continuing.${ownerKey ? ' This also discards the workspace owner key shown below.' : ''}${accessSecret ? ` This also discards the ${accessLabel} shown below.` : ''}${snapshot.pending ? ' Discarding local work won’t cancel a request already sent to the server.' : ''}`,
       confirm: 'Discard and sign in', destructive: true,
     });
   if (!ok || lockedSignInBlocked(state)) return;

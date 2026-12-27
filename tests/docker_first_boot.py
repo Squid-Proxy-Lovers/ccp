@@ -10,6 +10,7 @@ import ssl
 import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -25,15 +26,18 @@ def docker(*args: str) -> str:
     return result.stdout.strip()
 
 
-def startup(name: str, *, fresh: bool) -> tuple[str, str]:
+def startup(name: str, *, fresh: bool) -> str:
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         logs = docker("logs", name)
         opened = re.search(r"^Open: (https://\S+)$", logs, re.MULTILINE)
         fingerprint = re.search(r"^CA SHA-256: ([0-9a-f:]+)$", logs, re.MULTILINE)
         if opened and fingerprint:
-            assert ("#code=" in opened[1]) == fresh
-            return opened[1], fingerprint[1].replace(":", "")
+            url = urllib.parse.urlsplit(opened[1])
+            assert url.path == ("/admin/setup" if fresh else "/admin")
+            assert not url.query and not url.fragment
+            assert "ccp_setup_" not in logs
+            return fingerprint[1].replace(":", "")
         time.sleep(0.1)
     raise AssertionError("container did not print its startup URL and CA fingerprint")
 
@@ -94,21 +98,27 @@ def run(image: str) -> None:
             volume + ":/var/lib/ccp/server",
             image,
         )
-        link, pin = startup(name, fresh=True)
+        pin = startup(name, fresh=True)
         port = docker("port", name, "8443/tcp").rsplit(":", 1)[1]
         assert docker("port", name, "8444/tcp")
         origin = "https://localhost:" + port
         client = pinned_client(origin, pin)
         status, page = request(client, origin, "/admin/setup")
         assert status == 200 and b"/admin/app.js" in page
-        assert request(client, origin, "/api/v1/setup/verify", {"code": "wrong"})[0] == 401
-        code = link.split("#code=", 1)[1]
-        assert request(client, origin, "/api/v1/setup/verify", {"code": code})[0] == 200
-        claim = {"code": code, "operator": "Docker owner", "workspace": "Docker workspace"}
+        assert request(client, origin, "/api/v1/setup/verify", {"code": "old"})[0] == 404
+        status, state = request(client, origin, "/api/v1/setup/status", {})
+        assert status == 200
+        pending = json.loads(state)["data"]
+        assert pending["pending"] is True
+        claim = {"operator": "Docker owner", "workspace": "Docker workspace"}
+        legacy = {**claim, "code": "old"}
+        assert request(client, origin, "/api/v1/setup/claim", legacy)[0] == 400
         status, receipt = request(client, origin, "/api/v1/setup/claim", claim)
         assert status == 200
         keys = json.loads(receipt)["data"]
+        assert keys["instance_id"] == pending["instance_id"]
         assert keys["instance_admin_key"]["secret"] != keys["workspace_owner_key"]["secret"]
+        assert request(client, origin, "/api/v1/setup/status", {})[0] == 409
         assert request(client, origin, "/api/v1/setup/claim", claim)[0] == 409
         docker("stop", "--time", "10", name)
         docker("rm", name)
@@ -125,13 +135,15 @@ def run(image: str) -> None:
             volume + ":/var/lib/ccp/server",
             image,
         )
-        _, next_pin = startup(name, fresh=False)
+        next_pin = startup(name, fresh=False)
         assert next_pin == pin
         port = docker("port", name, "8443/tcp").rsplit(":", 1)[1]
         origin = "https://localhost:" + port
         client = pinned_client(origin, pin)
+        status, state = request(client, origin, "/api/v1/setup/status", {})
+        assert status == 409 and json.loads(state)["error"]["code"] == "setup_complete"
         assert request(client, origin, "/api/v1/setup/claim", claim)[0] == 409
-        # Same fixed HTTPS loopback origin; invitation/setup secrets never enter the URL.
+        # Same fixed HTTPS loopback origin. The admin key stays in the request body.
         login = urllib.request.Request(  # noqa: S310
             origin + "/api/v1/admin/session/login",
             data=json.dumps({"key": keys["workspace_owner_key"]["secret"]}).encode(),
@@ -140,7 +152,7 @@ def run(image: str) -> None:
         with client.open(login, timeout=10) as response:
             assert response.status == 200 and response.headers.get("Set-Cookie")
         print(
-            "PASS: default Docker startup, pinned HTTPS claim, one-use code and same-volume key/CA restart"
+            "PASS: default Docker startup, pinned HTTPS claim, setup status and same-volume key/CA restart"
         )
     finally:
         # Only unique names created by this run; failure to clean up is an error.

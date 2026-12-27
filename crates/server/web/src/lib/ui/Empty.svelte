@@ -1,14 +1,15 @@
 <script lang="ts">
-  import type {Snippet, Component} from 'svelte';
-  let {icon: Icon, title, description, children}: {
-    icon?: Component<{class?: string}>; title: string; description?: string; children?: Snippet;
+  import type {Snippet} from 'svelte';
+  import PixelArt, {type PixelIcon} from '../../components/PixelArt.svelte';
+  let {art, title, description, children}: {
+    art: PixelIcon; title: string; description?: string; children?: Snippet;
   } = $props();
 </script>
-<div class="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed px-6 py-10 text-center">
-  {#if Icon}<div class="flex size-10 items-center justify-center rounded-lg bg-muted text-muted-foreground"><Icon class="size-5" /></div>{/if}
+<div class="flex min-w-0 flex-col items-center justify-center gap-2 px-3 py-7 text-center">
+  <PixelArt icon={art} scene class="w-full max-w-[17rem] text-primary" />
   <div class="space-y-1">
-    <p class="text-sm font-medium">{title}</p>
-    {#if description}<p class="mx-auto max-w-sm text-sm text-muted-foreground">{description}</p>{/if}
+    <p class="text-sm font-medium text-balance">{title}</p>
+    {#if description}<p class="mx-auto max-w-sm text-sm text-balance text-muted-foreground">{description}</p>{/if}
   </div>
-  {#if children}<div class="mt-1 flex flex-wrap justify-center gap-2">{@render children()}</div>{/if}
+  {#if children}<div class="mt-2 flex max-w-full flex-wrap justify-center gap-2">{@render children()}</div>{/if}
 </div>

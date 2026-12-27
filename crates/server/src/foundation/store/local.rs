@@ -12,10 +12,9 @@ use crate::foundation::{
 };
 
 impl AccessStore<'_> {
-    /// Trusted host operator or verified one-use startup capability only.
-    /// Local CLI wrappers enforce maintenance access. The setup route must hold
-    /// the runtime directory lease and validate the host-issued capability first;
-    /// a remote visitor without that proof must never reach this operation.
+    /// Create the initial administrator and workspace in one transaction.
+    /// Local callers hold the maintenance lease. Web setup holds the runtime
+    /// lease and requires an unclaimed first-boot reservation.
     pub fn bootstrap_instance(
         &mut self,
         operator_name: &str,

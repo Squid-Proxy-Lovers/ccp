@@ -21,8 +21,14 @@ export async function startEntryWrite(app: ViewApp, change: EntryChange): Promis
 export async function sendEntryWrite(app: ViewApp, intent: HeldIntent): Promise<WriteOutcome> {
   try {
     const request = intent.request(app.session);
-    const receipt = await app.request<EntryReceipt>(contentPath('entries/mutate'), JSON.parse(request.body),
-      data => `Entry ${actionOf(intent)} confirmed at revision ${data.revision} (entry ${data.entry_id}). Sign in again to read it; do not repeat the write.`);
+    const session = app.forSession();
+    const submitted = app.draft;
+    const receipt = await app.request<EntryReceipt>(contentPath('entries/mutate'), JSON.parse(request.body), data => {
+      // The server has already committed. A subsequent session check can lock
+      // and unmount the editor before its normal success handler runs.
+      if (session.pending === intent && session.draft === submitted) session.clean();
+      return `Entry ${actionOf(intent)} confirmed at revision ${data.revision} (entry ${data.entry_id}). Sign in again to read it; do not repeat the write.`;
+    });
     if (app.locked) return null;
     app.pending = null;
     return {ok: true, receipt};

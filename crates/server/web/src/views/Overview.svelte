@@ -1,182 +1,171 @@
 <script lang="ts">
-  // Workspace dashboard: aggregate counts only (no entry content), plus the
-  // newest reported work. The range filter scopes activity and writers.
   import {onMount, untrack} from 'svelte';
-  import {RefreshCw, MessageSquareText} from '@lucide/svelte';
-  import PageHeader from '../components/PageHeader.svelte';
-  import Tabs from '../lib/ui/Tabs.svelte';
-  import Badge from '../lib/ui/Badge.svelte';
+  import {ArrowRight, Clock3, RefreshCw, ScrollText, UserPlus} from '@lucide/svelte';
+  import StageShader from '../components/StageShader.svelte';
   import Alert from '../lib/ui/Alert.svelte';
   import Button from '../lib/ui/Button.svelte';
-  import Card from '../lib/ui/Card.svelte';
-  import CardHeader from '../lib/ui/CardHeader.svelte';
-  import CardContent from '../lib/ui/CardContent.svelte';
-  import Skeleton from '../lib/ui/Skeleton.svelte';
   import Delayed from '../lib/ui/Delayed.svelte';
+  import Tabs from '../lib/ui/Tabs.svelte';
   import OverviewSkeleton from './overview/OverviewSkeleton.svelte';
-  import Empty from '../lib/ui/Empty.svelte';
-  import MetricBand from './overview/MetricBand.svelte';
   import ActivityCard from './overview/ActivityCard.svelte';
   import WritersCard from './overview/WritersCard.svelte';
   import AttentionCard from './overview/AttentionCard.svelte';
-  import {total, whole, type Overview, type AttentionItem} from './overview/types';
+  import Reports from './overview/Reports.svelte';
+  import QuietClients from './overview/QuietClients.svelte';
+  import {priorDays, total, type Measure, type Overview, type ReportPage} from './overview/types';
   import {app as panelApp} from '../lib/app.svelte';
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {ReadTask} from '../lib/readTask.js';
-  import {reportedWorkPage} from '../lib/model.js';
-  import {relative, stamp} from '../lib/notify.svelte';
+  import {canManageInvitations, reportedWorkPage} from '../lib/model.js';
+  import {stamp} from '../lib/notify.svelte';
   import type {View} from '../lib/types';
 
   const app = mountedView(panelApp);
-
-  interface Report { status_id: string; client_name: string; agent: string | null; message: string; updated_at: number; stale: boolean; client_disabled: boolean }
-  interface ReportPage { items: Report[]; next_cursor: string | null; stale_after_seconds: number }
-
+  const workspace = $derived(app.workspace);
+  const manager = $derived(Boolean(app.session && canManageInvitations(app.session, workspace)));
   type Range = '7' | '30' | '90';
   let range = $state<Range>('30');
-  let overview = $state.raw<Overview | null>(null);
-  /** Writes in the window before this one, when twice the range fits the 90-day limit. */
-  let previous = $state.raw<number | null>(null);
-  let overviewError = $state('');
-  let loading = $state(false);
+  let measure = $state<Measure>('all');
+  let compare = $state(false);
+  let table = $state(false);
+  let current = $state.raw<Overview | null>(null);
+  let wider = $state.raw<Overview | null>(null);
+  let overviewError = $state(false);
+  let comparing = $state(false);
   let reports = $state.raw<ReportPage | null>(null);
-  let reportsError = $state('');
-
-  const workspace = $derived(app.workspace);
+  let reportsError = $state(false);
   const days = $derived(Number(range));
+  const overview = $derived(current?.days === days ? current : null);
+  const previous = $derived(overview ? priorDays(overview, wider) : null);
+  const writes = $derived(overview?.activity.reduce((sum, day) => sum + total(day), 0) ?? 0);
+  const quiet = $derived(Boolean(overview && writes === 0));
+  const showReports = $derived(!quiet || !reports || reports.items.length > 0);
+  const first = $derived(overview && !workspace?.archived && !writes && !overview.access.active_clients
+    && !overview.access.pending_invitations && !Object.values(overview.totals).some(Boolean)
+    && reports && !reports.items.length && app.writable());
 
-  const overviewRead = new ReadTask(app), reportsRead = new ReadTask(app);
+  // Current activity, prior activity and reports can finish or fail independently.
+  const overviewRead = new ReadTask(app), comparisonRead = new ReadTask(app), reportsRead = new ReadTask(app);
   async function loadOverview() {
-    const target = workspace;
-    if (!target) return;
-    const window = days;
-    await overviewRead.run(async readApp => {
-      const path = '/api/v1/admin/workspaces/overview';
-      return Promise.all([readApp.read<Overview>(path, {workspace_id: target.id, days: window}),
-        window * 2 <= 90 ? readApp.read<Overview>(path, {workspace_id: target.id, days: window * 2}) : null]);
-    }, {
-      start: () => { loading = true; overviewError = ''; },
-      receive: ([current, wide]) => {
-        overview = current;
-        previous = wide ? wide.activity.slice(0, window).reduce((sum, day) => sum + total(day), 0) : null;
-      },
-      error: error => { if (!app.locked) overviewError = (error as Error).message; },
-      finish: () => { loading = false; },
-    });
+    const id = workspace?.id;
+    if (!id) return;
+    const period = days;
+    const path = '/api/v1/admin/workspaces/overview';
+    const read = async (api: typeof app, count: number) => {
+      const result = await api.read<Overview>(path, {workspace_id: id, days: count});
+      if (result.workspace_id !== id || result.days !== count || result.activity.length !== count) {
+        throw new Error('The activity period or workspace changed. Try again.');
+      }
+      return result;
+    };
+    overviewError = false;
+    wider = null;
+    comparing = period * 2 <= 90;
+    comparisonRead.invalidate();
+    await Promise.all([
+      overviewRead.run(api => read(api, period), {
+        receive: result => { current = result; },
+        error: () => {
+          current = null;
+          if (!app.locked) overviewError = true;
+        },
+      }),
+      comparing && comparisonRead.run(api => read(api, period * 2), {
+        receive: result => { wider = result; },
+        finish: () => { comparing = false; },
+      }),
+    ]);
   }
+
   async function loadReports() {
-    const target = workspace;
-    if (!target) return;
-    await reportsRead.run(async readApp => reportedWorkPage(await readApp.read('/api/v1/work/status/list',
-      {workspace_id: target.id, after: null, limit: 32}), target.id) as ReportPage, {
-      start: () => { reportsError = ''; }, receive: data => { reports = data; },
-      error: error => { if (!app.locked) reportsError = (error as Error).message; },
+    const id = workspace?.id;
+    if (!id) return;
+    reportsError = false;
+    await reportsRead.run(async api => reportedWorkPage(await api.read('/api/v1/work/status/list',
+      {workspace_id: id, after: null, limit: 32}), id) as ReportPage, {
+      receive: data => { reports = data; },
+      error: () => {
+        reports = null;
+        if (!app.locked) reportsError = true;
+      },
     });
   }
   reloadView(app, async () => { await Promise.all([loadOverview(), loadReports()]); });
   $effect(() => { void range; untrack(() => void loadOverview()); });
   onMount(() => void loadReports());
 
-  const recent = $derived(reports ? [...reports.items].sort((a, b) => b.updated_at - a.updated_at).slice(0, 5) : []);
-  const stale = $derived(reports?.items.filter(report => report.stale).length ?? 0);
-
-  const attention = $derived.by(() => {
-    const items: AttentionItem[] = [];
-    if (workspace?.archived) items.push({tone: 'warning', title: 'Workspace is archived', detail: 'Content is read-only until an owner reactivates it.', view: 'settings'});
-    if (overview) {
-      const {access} = overview;
-      if (access.credentials_expiring_within_7d) items.push({tone: 'warning', title: `${plural(access.credentials_expiring_within_7d, 'client credential')} expiring within 7 days`, detail: 'Clients lose access when a credential expires without renewal.', view: 'access'});
-      if (!access.active_clients) items.push({tone: 'info', title: 'No clients have access yet', detail: 'Invite a client to start sharing context.', view: 'access'});
-      if (access.pending_invitations) items.push({tone: 'info', title: `${plural(access.pending_invitations, 'invitation')} waiting to be redeemed`, detail: 'Revoke links you no longer need.', view: 'access'});
-    }
-    if (stale) items.push({tone: 'info', title: `${plural(stale, 'stale status message')}${reports?.next_cursor ? ' or more' : ''}`, detail: 'Stale reports keep their last text. They do not mean work stopped.', view: 'reported'});
-    return items;
-  });
-
-  function plural(count: number, noun: string, nouns = `${noun}s`) { return `${whole.format(count)} ${count === 1 ? noun : nouns}`; }
-  function open(view: View) { void app.run(() => app.navigate(view), `nav:${view}`); }
+  function open(view: View | 'invitations') {
+    void app.run(() => view === 'invitations' ? app.navigate('access', 'invitations') : app.navigate(view), `nav:${view}`);
+  }
 </script>
 
-<div class="space-y-6">
-  <PageHeader title="Overview" description={workspace ? `Activity and access in ${workspace.name}.` : undefined}>
-    {#snippet meta()}
-      {#if workspace?.archived}<Badge tone="warning">Archived</Badge>{/if}
-      {#if overview}<span class="text-xs text-muted-foreground">Updated {stamp(overview.generated_at)}</span>{/if}
-    {/snippet}
-    {#snippet actions()}
+<div class="@container">
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+    <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Overview</h1>
+      {#if overview}
+        <time class="flex items-center gap-1.5 text-xs text-muted-foreground" datetime={new Date(overview.generated_at * 1000).toISOString()} title={stamp(overview.generated_at)}>
+          <Clock3 class="size-3.5" aria-hidden="true" />
+          Updated {new Date(overview.generated_at * 1000).toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'})}
+        </time>
+      {/if}
+    </div>
+    {#if !first}
       <Tabs label="Time range" bind:value={range}
         items={[{value: '7', label: '7 days'}, {value: '30', label: '30 days'}, {value: '90', label: '90 days'}]} />
-    {/snippet}
-  </PageHeader>
-
-  {#if overviewError}
-    <Alert tone="destructive" title="Couldn't load workspace activity" live>
-      <p>{overviewError}</p>
-      {#snippet action()}
-        <Button variant="outline" size="sm" busy={loading} onclick={() => void loadOverview()}><RefreshCw /> Try again</Button>
-      {/snippet}
-    </Alert>
-  {/if}
-
-  {#if overview}
-    <div class={['grid gap-6 transition-opacity', loading && 'opacity-60']} aria-busy={loading}>
-      <MetricBand {overview} {days} {previous} />
-
-      <div class="grid gap-6 lg:grid-cols-3">
-        <div class="min-w-0 lg:col-span-2"><ActivityCard days={overview.activity} range={days} /></div>
-        <WritersCard writers={overview.writers} range={days} />
-      </div>
-    </div>
-  {:else if !overviewError}
-    <Delayed><OverviewSkeleton /></Delayed>
-  {/if}
-
-  <div class="grid gap-6 lg:grid-cols-3">
-    <AttentionCard items={attention} onopen={open} loading={(!overview && !overviewError) || (!reports && !reportsError)} />
-    <Card class="min-w-0 lg:col-span-2">
-      <CardHeader title="Reported work" description="Latest client status messages. They don't prove an agent is online or finished.">
-        {#snippet action()}
-          <Button variant="outline" size="sm" busy={app.working('nav:reported')} onclick={() => open('reported')}>View all</Button>
-        {/snippet}
-      </CardHeader>
-      <CardContent>
-        {#if reportsError}
-          <p class="text-sm text-destructive">{reportsError}</p>
-        {:else if !reports}
-          <Delayed>
-            <span class="sr-only" role="status">Loading reported work</span>
-            <ul class="-my-1 divide-y" aria-hidden="true">
-              {#each ['w-3/4', 'w-1/2', 'w-2/3'] as width, index (index)}
-                <li class="flex items-start gap-4 py-3" aria-hidden="true">
-                  <div class="flex-1 space-y-2"><Skeleton class="h-3.5 w-32" /><Skeleton class={['h-3 opacity-70', width]} /></div>
-                  <div class="flex flex-col items-end gap-2"><Skeleton class="h-5 w-12" /><Skeleton class="h-3 w-16 opacity-70" /></div>
-                </li>
-              {/each}
-            </ul>
-          </Delayed>
-        {:else if recent.length}
-          <ul class="-my-1 divide-y">
-            {#each recent as report (report.status_id)}
-              <li class="flex items-start gap-4 py-3">
-                <div class="min-w-0 flex-1 space-y-1">
-                  <p class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                    <span class="font-medium">{report.client_name}</span>
-                    {#if report.agent}<span class="text-muted-foreground">· {report.agent}</span>{/if}
-                    {#if report.client_disabled}<Badge tone="destructive">Client disabled</Badge>{/if}
-                  </p>
-                  <p class="line-clamp-2 text-sm break-words whitespace-pre-line text-muted-foreground">{report.message}</p>
-                </div>
-                <div class="flex shrink-0 flex-col items-end gap-1">
-                  <Badge tone={report.stale ? 'neutral' : 'success'}>{report.stale ? 'Stale' : 'Fresh'}</Badge>
-                  <time class="text-xs text-muted-foreground" datetime={new Date(report.updated_at * 1000).toISOString()} title={stamp(report.updated_at)}>{relative(report.updated_at)}</time>
-                </div>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <Empty icon={MessageSquareText} title="No status messages" description="Clients can publish what they're working on. Silence doesn't mean work is done." />
-        {/if}
-      </CardContent>
-    </Card>
+    {/if}
   </div>
+
+  {#if first}
+    <section class="grid items-center gap-7 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[60rem]:gap-9">
+      <div class="relative isolate overflow-hidden rounded-2xl bg-muted/60 p-6 dark:bg-card @min-[56rem]:px-9 @min-[56rem]:py-12">
+        <div class="pointer-events-none absolute inset-y-0 -right-[3%] -z-10 hidden w-[46%] [mask-image:radial-gradient(ellipse,black_10%,transparent_70%)] @min-[56rem]:block">
+          <StageShader class="absolute inset-0" />
+        </div>
+        <div class="@min-[56rem]:max-w-[62%]">
+          <h2 class="text-xl font-semibold tracking-tight">Start with a shelf</h2>
+          <p class="mt-2 max-w-xs text-sm leading-relaxed text-pretty text-muted-foreground">
+            Create a shelf in Context, then add a book for your first entries.
+          </p>
+          <Button class="mt-6" onclick={() => open('context')}>Open Context <ArrowRight /></Button>
+        </div>
+      </div>
+      <div class="grid min-w-0 gap-3">
+        {#each [
+          {name: 'Invite a client', hint: 'Share access to this workspace.', view: 'invitations' as const, icon: UserPlus},
+          {name: 'Add guidance', hint: 'Set instructions for your clients.', view: 'guidance' as const, icon: ScrollText}
+        ] as step (step.view)}
+          {#if step.view !== 'invitations' || manager}
+            <button type="button" class="group flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => open(step.view)}>
+              <step.icon class="size-5 shrink-0 text-primary" aria-hidden="true" />
+              <span class="min-w-0 flex-1 text-sm"><span class="block font-medium">{step.name}</span><span class="text-muted-foreground">{step.hint}</span></span>
+              <ArrowRight class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+            </button>
+          {/if}
+        {/each}
+      </div>
+    </section>
+  {:else}
+    <div class="grid grid-cols-1 gap-x-7 gap-y-7 @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[60rem]:gap-x-9">
+      {#if overview}
+        <ActivityCard days={overview.activity} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
+          onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
+        <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)} {manager} onopen={open} />
+      {:else if overviewError}
+        <Alert tone="destructive" class="col-span-full" title="Couldn’t load workspace activity" live>
+          {#snippet action()}<Button variant="outline" size="sm" onclick={() => void loadOverview()}><RefreshCw /> Retry</Button>{/snippet}
+        </Alert>
+      {:else}
+        <div class="col-span-full"><Delayed><OverviewSkeleton /></Delayed></div>
+      {/if}
+      {#if showReports}
+        <Reports {reports} error={reportsError} onopen={() => open('reported')} onretry={() => void loadReports()} />
+      {/if}
+      {#if quiet && overview?.access.active_clients && !workspace?.archived}
+        <QuietClients wide={!showReports} onopen={() => open('access')} />
+      {:else if overview && !quiet}
+        <WritersCard writers={overview.writers} range={overview.days} {writes} />
+      {/if}
+    </div>
+  {/if}
 </div>

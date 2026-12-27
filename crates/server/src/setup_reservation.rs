@@ -21,8 +21,8 @@ pub enum State {
 /// Reserve a previously empty directory without creating any administrator.
 /// Classification precedes the mutating DirectoryLease APIs. Existing directories
 /// are inspected without migrations, journal recovery or sidecar creation.
-/// Pending is an observation, not authority to mint a code: the runtime must
-/// reread owner state after acquiring its exclusive workspace lease.
+/// The runtime must reread owner state after acquiring its exclusive workspace
+/// lease because this observation may predate WAL recovery.
 pub fn prepare(directory: &Path) -> anyhow::Result<State> {
     if let Some(state) = inspect(directory)? {
         return Ok(state);

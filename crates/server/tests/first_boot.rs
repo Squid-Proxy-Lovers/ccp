@@ -15,7 +15,7 @@ mod tests {
         root: PathBuf,
         base: String,
         mtls_port: u16,
-        code: String,
+        setup_pending: bool,
         client: reqwest::Client,
         trust: server::instance_tls::TrustInfo,
         stop: oneshot::Sender<()>,
@@ -23,7 +23,7 @@ mod tests {
     }
     impl Fixture {
         async fn start(root: PathBuf, names: Vec<String>) -> Self {
-            let (server, code) = WorkspaceServer::up(UpConfig {
+            let (server, setup_pending) = WorkspaceServer::up(UpConfig {
                 data_dir: root.clone(),
                 names,
                 https_listen: "127.0.0.1:0".parse().unwrap(),
@@ -55,7 +55,7 @@ mod tests {
                 root,
                 base,
                 mtls_port,
-                code: code.unwrap_or_default(),
+                setup_pending,
                 client,
                 trust,
                 stop,
@@ -71,6 +71,26 @@ mod tests {
                 .send()
                 .await
                 .unwrap()
+        }
+        async fn assert_pending(&self) {
+            let response = self.post("/api/v1/setup/status", &json!({})).await;
+            assert_eq!(response.status(), 200);
+            assert!(!response.headers().contains_key("set-cookie"));
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"api_version":1,"data":{"pending":true,"instance_id":self.trust.instance_id}})
+            );
+        }
+        async fn assert_complete(&self) {
+            let response = self.post("/api/v1/setup/status", &json!({})).await;
+            assert_eq!(response.status(), 409);
+            assert!(!response.headers().contains_key("set-cookie"));
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"api_version":1,"error":{"code":"setup_complete"}})
+            );
         }
         fn admins(&self) -> u64 {
             rusqlite::Connection::open(self.root.join("ccp.sqlite3"))
@@ -88,9 +108,9 @@ mod tests {
         std::env::temp_dir().join(format!("ccp-first-boot-{}", Uuid::new_v4()))
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn empty_start_pinned_https_code_claim_login_and_restart_preserve_identity() {
+    async fn empty_start_pinned_https_claim_login_and_restart_preserve_identity() {
         let f = Fixture::start(root(), Vec::new()).await;
-        assert!(!f.code.is_empty());
+        assert!(f.setup_pending);
         assert_eq!(f.admins(), 0);
         let ca = f
             .client
@@ -101,21 +121,19 @@ mod tests {
         assert_eq!(ca.status(), 200);
         assert!(!ca.headers().contains_key("set-cookie"));
         assert_eq!(ca.text().await.unwrap(), f.trust.ca_certificate_pem);
-        let verify = f
-            .post("/api/v1/setup/verify", &json!({"code":f.code}))
-            .await;
-        assert_eq!(verify.status(), 200);
-        assert!(!verify.headers().contains_key("set-cookie"));
+        f.assert_pending().await;
         assert_eq!(f.admins(), 0);
         let claim = f
             .post(
                 "/api/v1/setup/claim",
-                &json!({"code":f.code,"operator":"owner","workspace":"first"}),
+                &json!({"operator":"owner","workspace":"first"}),
             )
             .await;
         assert_eq!(claim.status(), 200);
         assert!(!claim.headers().contains_key("set-cookie"));
         let keys: Value = claim.json().await.unwrap();
+        assert_eq!(keys["data"]["instance_id"], f.trust.instance_id);
+        f.assert_complete().await;
         assert_eq!(f.admins(), 1);
         let login = f
             .client
@@ -131,7 +149,7 @@ mod tests {
         assert_eq!(
             f.post(
                 "/api/v1/setup/claim",
-                &json!({"code":f.code,"operator":"another","workspace":"another"})
+                &json!({"operator":"another","workspace":"another"})
             )
             .await
             .status(),
@@ -139,22 +157,17 @@ mod tests {
         );
         let (directory, trust) = f.stop().await;
         let f = Fixture::start(directory, Vec::new()).await;
-        assert!(f.code.is_empty());
+        assert!(!f.setup_pending);
         assert_eq!(f.trust, trust);
         assert_eq!(f.admins(), 1);
-        assert_eq!(
-            f.post("/api/v1/setup/verify", &json!({"code":"old"}))
-                .await
-                .status(),
-            409
-        );
+        f.assert_complete().await;
         let (directory, _) = f.stop().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn bad_cross_origin_and_throttled_requests_cannot_claim_or_lock_out_valid_code() {
+    async fn cross_origin_and_legacy_requests_cannot_claim_or_block_setup() {
         let f = Fixture::start(root(), Vec::new()).await;
-        let body = json!({"code":f.code,"operator":"owner","workspace":"first"});
+        let body = json!({"operator":"owner","workspace":"first"});
         let cross = f
             .client
             .post(format!("{}/api/v1/setup/claim", f.base))
@@ -175,25 +188,25 @@ mod tests {
                 .status(),
             403
         );
-        for _ in 0..16 {
+        for _ in 0..17 {
             assert_eq!(
-                f.post("/api/v1/setup/verify", &json!({"code":"invalid"}))
-                    .await
-                    .status(),
-                401
+                f.post(
+                    "/api/v1/setup/claim",
+                    &json!({"operator":"owner","workspace":"first","code":"obsolete"})
+                )
+                .await
+                .status(),
+                400
             );
         }
         assert_eq!(
-            f.post("/api/v1/setup/verify", &json!({"code":"invalid"}))
+            f.post("/api/v1/setup/verify", &json!({"code":"obsolete"}))
                 .await
                 .status(),
-            429
+            404
         );
         assert_eq!(f.admins(), 0);
-        let verify = f
-            .post("/api/v1/setup/verify", &json!({"code":f.code}))
-            .await;
-        assert_eq!(verify.status(), 200);
+        f.assert_pending().await;
         assert_eq!(f.post("/api/v1/setup/claim", &body).await.status(), 200);
         assert_eq!(f.admins(), 1);
         let (directory, _) = f.stop().await;
@@ -205,7 +218,7 @@ mod tests {
         assert_eq!(
             f.post(
                 "/api/v1/setup/claim",
-                &json!({"code":f.code,"operator":"","workspace":"first"})
+                &json!({"operator":"","workspace":"first"})
             )
             .await
             .status(),
@@ -218,48 +231,58 @@ mod tests {
                 tokio::spawn(async move {
                     f.post(
                         "/api/v1/setup/claim",
-                        &json!({"code":f.code,"operator":format!("owner{n}"),"workspace":"first"}),
+                        &json!({"operator":format!("owner{n}"),"workspace":"first"}),
                     )
                     .await
-                    .status()
-                    .as_u16()
                 })
             })
             .collect();
         let mut successes = 0;
         for task in tasks {
-            match task.await.unwrap() {
-                200 => successes += 1,
-                409 => {}
+            let response = task.await.unwrap();
+            let status = response.status().as_u16();
+            let result = response.json::<Value>().await.unwrap();
+            match status {
+                200 => {
+                    successes += 1;
+                    assert!(result["data"]["workspace_owner_key"]["secret"].is_string());
+                    assert!(result["data"]["instance_admin_key"]["secret"].is_string());
+                }
+                409 => {
+                    assert_eq!(result["error"]["code"], "setup_complete");
+                    assert!(result.get("data").is_none());
+                }
                 code => panic!("unexpected status {code}"),
             }
         }
         assert_eq!(successes, 1);
         assert_eq!(f.admins(), 1);
+        f.assert_complete().await;
         let f = Arc::try_unwrap(f).ok().unwrap();
         let (directory, _) = f.stop().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn pending_restart_rotates_only_code_and_keeps_custom_names() {
+    async fn pending_restart_preserves_status_identity_and_custom_names() {
         let f = Fixture::start(root(), vec!["custom.example".into(), "127.0.0.1".into()]).await;
-        let old = f.code.clone();
+        assert!(f.setup_pending);
+        f.assert_pending().await;
         let (directory, trust) = f.stop().await;
         let f = Fixture::start(directory, Vec::new()).await;
-        assert_ne!(f.code, old);
+        assert!(f.setup_pending);
         assert_eq!(f.trust, trust);
+        f.assert_pending().await;
+        assert_eq!(f.admins(), 0);
         assert_eq!(
-            f.post("/api/v1/setup/verify", &json!({"code":old}))
-                .await
-                .status(),
-            401
-        );
-        assert_eq!(
-            f.post("/api/v1/setup/verify", &json!({"code":f.code}))
-                .await
-                .status(),
+            f.post(
+                "/api/v1/setup/claim",
+                &json!({"operator":"owner","workspace":"first"})
+            )
+            .await
+            .status(),
             200
         );
+        f.assert_complete().await;
         let (directory, _) = f.stop().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
@@ -287,7 +310,7 @@ mod tests {
         assert_eq!(
             f.post(
                 "/api/v1/setup/claim",
-                &json!({"code":f.code,"operator":"owner","workspace":"first"})
+                &json!({"operator":"owner","workspace":"first"})
             )
             .await
             .status(),
@@ -305,12 +328,13 @@ mod tests {
         drop(db);
         let (directory, trust) = f.stop().await;
         let f = Fixture::start(directory, Vec::new()).await;
-        assert!(f.code.is_empty());
+        assert!(!f.setup_pending);
         assert_eq!(f.trust, trust);
+        f.assert_complete().await;
         assert_eq!(
             f.post(
                 "/api/v1/setup/claim",
-                &json!({"code":"new","operator":"attacker","workspace":"new"})
+                &json!({"operator":"attacker","workspace":"new"})
             )
             .await
             .status(),
@@ -323,7 +347,9 @@ mod tests {
     async fn setup_request_shape_and_headers_are_enforced_without_owner_creation() {
         let f = Fixture::start(root(), Vec::new()).await;
         for (suffix, status) in [
-            ("/api/v1/setup/verify", 400),
+            ("/api/v1/setup/status", 400),
+            ("/api/v1/setup/claim", 400),
+            ("/api/v1/setup/verify", 404),
             ("/api/v1/setup/unknown", 404),
         ] {
             assert_eq!(
@@ -337,7 +363,7 @@ mod tests {
             );
         }
         let target = format!("{}/api/v1/setup/claim", f.base);
-        let body = json!({"code":f.code,"operator":"owner","workspace":"first"});
+        let body = json!({"operator":"owner","workspace":"first"});
         assert_eq!(
             f.client
                 .post(&target)
@@ -355,7 +381,7 @@ mod tests {
                 .post(&target)
                 .header("origin", &f.base)
                 .header("x-ccp-csrf", "setup")
-                .bearer_auth("not-a-setup-code")
+                .bearer_auth("unrelated")
                 .json(&body)
                 .send()
                 .await
@@ -363,8 +389,7 @@ mod tests {
                 .status(),
             403
         );
-        let extra =
-            json!({"code":f.code,"operator":"owner","workspace":"first","role":"global_admin"});
+        let extra = json!({"operator":"owner","workspace":"first","role":"global_admin"});
         assert_eq!(f.post("/api/v1/setup/claim", &extra).await.status(), 400);
         assert_eq!(
             f.post("/api/v1/setup/claim?code=ignored", &body)
@@ -383,7 +408,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), 415);
-        let oversized = json!({"code":"x".repeat(65537),"operator":"owner","workspace":"first"});
+        let oversized = json!({"operator":"x".repeat(65537),"workspace":"first"});
         let response = f.post("/api/v1/setup/claim", &oversized).await;
         assert_eq!(response.status(), 413);
         assert_eq!(f.admins(), 0);
@@ -392,23 +417,92 @@ mod tests {
         std::fs::remove_dir_all(directory).unwrap();
     }
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn status_and_claim_require_same_origin_setup_requests_with_object_bodies() {
+        let f = Fixture::start(root(), Vec::new()).await;
+        for (path, body) in [
+            ("/api/v1/setup/status", json!({})),
+            (
+                "/api/v1/setup/claim",
+                json!({"operator":"owner","workspace":"first"}),
+            ),
+        ] {
+            let target = format!("{}{path}", f.base);
+            let request = || f.client.post(&target).json(&body);
+            for invalid in [
+                request().header("x-ccp-csrf", "setup"),
+                request().header("origin", &f.base),
+                request()
+                    .header("origin", "https://elsewhere.invalid")
+                    .header("x-ccp-csrf", "setup"),
+                request()
+                    .header("origin", &f.base)
+                    .header("x-ccp-csrf", "wrong"),
+                request()
+                    .header("origin", &f.base)
+                    .header("x-ccp-csrf", "setup")
+                    .bearer_auth("unrelated"),
+            ] {
+                assert_eq!(invalid.send().await.unwrap().status(), 403);
+            }
+            assert_eq!(
+                f.post(&format!("{path}?extra=ignored"), &body)
+                    .await
+                    .status(),
+                400
+            );
+            for invalid in [
+                json!(null),
+                json!([]),
+                json!(["owner", "first"]),
+                json!({"code":"legacy"}),
+            ] {
+                assert_eq!(f.post(path, &invalid).await.status(), 400);
+            }
+        }
+        assert_eq!(
+            f.post("/api/v1/setup/status", &json!({"pending":true}))
+                .await
+                .status(),
+            400
+        );
+        for body in [
+            json!({}),
+            json!({"operator":"owner"}),
+            json!({"workspace":"first"}),
+            json!({"operator":"owner","workspace":""}),
+            json!({"operator":"owner","workspace":42}),
+        ] {
+            assert_eq!(f.post("/api/v1/setup/claim", &body).await.status(), 400);
+        }
+        let duplicate = f
+            .client
+            .post(format!("{}/api/v1/setup/claim", f.base))
+            .header("origin", &f.base)
+            .header("x-ccp-csrf", "setup")
+            .header("content-type", "application/json")
+            .body(r#"{"operator":"first","operator":"second","workspace":"home"}"#)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(duplicate.status(), 400);
+        f.assert_pending().await;
+        assert_eq!(f.admins(), 0);
+        let (directory, _) = f.stop().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn claim_database_failures_are_unavailable_and_retryable_not_name_errors() {
         let f = Fixture::start(root(), Vec::new()).await;
         let db = rusqlite::Connection::open(f.root.join("ccp.sqlite3")).unwrap();
         db.execute_batch("CREATE TRIGGER fail_setup BEFORE INSERT ON ccp_admin_principals BEGIN SELECT RAISE(ABORT, 'PRIVATE_DATABASE_FAILURE'); END;").unwrap();
-        let body = json!({"code":f.code,"operator":"owner","workspace":"first"});
+        let body = json!({"operator":"owner","workspace":"first"});
         let failed = f.post("/api/v1/setup/claim", &body).await;
         assert_eq!(failed.status(), 503);
         let text = failed.text().await.unwrap();
         assert!(!text.contains("PRIVATE_DATABASE_FAILURE"));
-        assert!(!text.contains(&f.code));
+        assert!(!text.contains("ccp_admin_"));
         assert_eq!(f.admins(), 0);
-        assert_eq!(
-            f.post("/api/v1/setup/verify", &json!({"code":f.code}))
-                .await
-                .status(),
-            200
-        );
+        f.assert_pending().await;
         db.execute_batch("DROP TRIGGER fail_setup;").unwrap();
         drop(db);
         assert_eq!(f.post("/api/v1/setup/claim", &body).await.status(), 200);
@@ -426,7 +520,7 @@ mod tests {
             ),
         ] {
             let directory = root();
-            let (server, code) = WorkspaceServer::up(UpConfig {
+            let (server, setup_pending) = WorkspaceServer::up(UpConfig {
                 data_dir: directory.clone(),
                 names,
                 https_listen: "127.0.0.1:0".parse().unwrap(),
@@ -434,7 +528,7 @@ mod tests {
             })
             .await
             .unwrap();
-            assert!(code.is_some());
+            assert!(setup_pending);
             assert!(server.panel_origin().unwrap().starts_with(prefix));
             drop(server);
             std::fs::remove_dir_all(directory).unwrap();

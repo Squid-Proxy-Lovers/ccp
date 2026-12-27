@@ -3,6 +3,7 @@
 export interface ConfirmRequest {
   title: string;
   body: string;
+  details?: {label: string; value: string; identifier?: boolean}[];
   confirm: string;
   destructive?: boolean;
   resolve: (ok: boolean) => void;

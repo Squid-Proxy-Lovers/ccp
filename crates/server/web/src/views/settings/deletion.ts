@@ -6,6 +6,7 @@ import {WorkspaceDeletionIntent, deletionLookup, deletionReceipt as verifyReceip
 import type {PendingWork, Session} from '../../lib/types';
 
 export const DELETION = '/api/v1/admin/workspaces/deletion/';
+export const deletionSignIn = 'Use an instance admin key.';
 
 export interface Reference extends PendingWork { instance_id: string; workspace_id: string; operation_id: string }
 export interface Receipt {
@@ -14,6 +15,11 @@ export interface Receipt {
 export interface Tracked { reference: Reference; receipt: Receipt | null }
 
 const deletionReceipt = verifyReceipt as (value: unknown, reference: unknown, previous?: Receipt | null) => Receipt;
+
+export function deletionTitle(receipt: Receipt | null): string {
+  if (!receipt) return 'Deletion unconfirmed';
+  return receipt.completed_at === null ? 'Deletion in progress' : 'Cleanup complete';
+}
 
 export const tracked = (app: ViewApp): Tracked | null => app.deletion as Tracked | null;
 const message = (error: unknown): string => (error as Error).message;
@@ -25,15 +31,17 @@ export async function startDeletion(app: ViewApp, intent: WorkspaceDeletionInten
   app.deletion = {reference, receipt: null};
   try {
     const request = intent.request(app.session as Session);
+    // The tracker now holds the submitted confirmation, even if the reply
+    // is lost. Later status checks must leave any new editor draft alone.
+    app.clean();
     const value = deletionReceipt(await app.wire(DELETION + 'start', request.body, request.proof), intent);
     // Commit the body-free acknowledgment before any post-write session check.
     app.deletion = {reference, receipt: value};
     app.pending = null;
-    app.clean();
   } catch (error) {
     app = app.clearWorkspace();
     if (status(error) === 401 || status(error) === 403) {
-      app.lock('Deletion outcome is unconfirmed. Keep the original tracking details; permission loss does not prove it failed.');
+      app.lock(deletionSignIn);
     }
     app.notice('Deletion outcome unconfirmed. ' + message(error), 'warning');
     return;
@@ -41,7 +49,7 @@ export async function startDeletion(app: ViewApp, intent: WorkspaceDeletionInten
   app = app.clearWorkspace();
   app.notice('Deletion started. Cleanup completion is tracked separately.', 'success');
   if (app.session?.identity.scope.kind === 'workspace') {
-    app.lock('Deletion started. This workspace key has lost its role. Save the receipt, then use an instance-admin key to check completion.');
+    app.lock(deletionSignIn);
   } else {
     try { await app.loadWorkspaces(); }
     catch (error) { app.notice('Deletion started. The receipt is retained. Workspace refresh failed: ' + message(error), 'warning'); }
@@ -56,7 +64,7 @@ export async function inspectDeletion(app: ViewApp, current: Tracked): Promise<v
     const receipt = deletionReceipt(value, current.reference, current.receipt);
     if (tracked(app)?.reference !== current.reference) return;
     app.deletion = {reference: current.reference, receipt};
-    if (app.pending === current.reference) { app.pending = null; app.clean(); }
+    if (app.pending === current.reference) app.pending = null;
     app.notice(receipt.completed_at === null ? 'Deletion start confirmed; cleanup is still pending.' : 'Workspace cleanup completion confirmed.', 'success');
   } catch (error) {
     app.notice('Deletion status could not be verified. The original details and last confirmed receipt are retained. ' + message(error), 'warning');

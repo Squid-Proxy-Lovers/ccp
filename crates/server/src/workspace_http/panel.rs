@@ -26,9 +26,22 @@ pub(super) fn serve(surface: Surface, input: &Input) -> Result<Reply, Error> {
     if input.method != Method::GET {
         return Err(Error::Method);
     }
-    let (mime, bytes) = asset(&input.path)?;
+    let (mime, plain) = asset(&input.path)?;
+    let gzip: &'static [u8] = match input.path.as_str() {
+        "/admin/app.css" => include_bytes!(concat!(env!("OUT_DIR"), "/panel/app.css.gz")),
+        "/admin/app.js" => include_bytes!(concat!(env!("OUT_DIR"), "/panel/app.js.gz")),
+        _ => &[],
+    };
+    let compressed = input.accepts_gzip && !gzip.is_empty();
+    let bytes = if compressed { gzip } else { plain };
     let mut reply = Response::new(Full::new(Bytes::from_static(bytes)));
     let headers = reply.headers_mut();
+    if !gzip.is_empty() {
+        headers.insert("vary", HeaderValue::from_static("Accept-Encoding"));
+    }
+    if compressed {
+        headers.insert("content-encoding", HeaderValue::from_static("gzip"));
+    }
     headers.insert(
         "content-type",
         HeaderValue::from_str(mime).map_err(|_mime| Error::Unavailable)?,
@@ -79,39 +92,54 @@ fn asset(path: &str) -> Result<(&'static str, &'static [u8]), Error> {
             "image/svg+xml",
             include_bytes!(concat!(env!("OUT_DIR"), "/panel/favicon.svg")),
         ),
-        "/admin/fonts/FragmentMono-OFL.txt" => (
+        "/admin/squid-smoke.png" => (
+            "image/png",
+            include_bytes!(concat!(env!("OUT_DIR"), "/panel/squid-smoke.png")),
+        ),
+        "/admin/paper-shaders-license.txt" => (
+            "text/plain; charset=utf-8",
+            include_bytes!(concat!(env!("OUT_DIR"), "/panel/paper-shaders-license.txt")),
+        ),
+        "/admin/fonts/InstrumentSans-OFL.txt" => (
             "text/plain; charset=utf-8",
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/FragmentMono-OFL.txt"
+                "/panel/fonts/InstrumentSans-OFL.txt"
             )),
         ),
-        "/admin/fonts/OverusedGrotesk-OFL.txt" => (
+        "/admin/fonts/JetBrainsMono-OFL.txt" => (
             "text/plain; charset=utf-8",
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/OverusedGrotesk-OFL.txt"
+                "/panel/fonts/JetBrainsMono-OFL.txt"
             )),
         ),
-        "/admin/fonts/OverusedGroteskRoman-VF.woff2" => (
+        "/admin/fonts/instrument-sans-latin-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/OverusedGroteskRoman-VF.woff2"
+                "/panel/fonts/instrument-sans-latin-wght-normal.woff2"
             )),
         ),
-        "/admin/fonts/fragment-mono-latin-400-normal.woff2" => (
+        "/admin/fonts/instrument-sans-latin-ext-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/fragment-mono-latin-400-normal.woff2"
+                "/panel/fonts/instrument-sans-latin-ext-wght-normal.woff2"
             )),
         ),
-        "/admin/fonts/fragment-mono-latin-ext-400-normal.woff2" => (
+        "/admin/fonts/jetbrains-mono-latin-wght-normal.woff2" => (
             FONT,
             include_bytes!(concat!(
                 env!("OUT_DIR"),
-                "/panel/fonts/fragment-mono-latin-ext-400-normal.woff2"
+                "/panel/fonts/jetbrains-mono-latin-wght-normal.woff2"
+            )),
+        ),
+        "/admin/fonts/jetbrains-mono-latin-ext-wght-normal.woff2" => (
+            FONT,
+            include_bytes!(concat!(
+                env!("OUT_DIR"),
+                "/panel/fonts/jetbrains-mono-latin-ext-wght-normal.woff2"
             )),
         ),
         _ => return Err(Error::NotFound),

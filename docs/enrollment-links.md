@@ -66,8 +66,9 @@ may have a different hostname, and must pass the same CA/name/instance checks.
 Browser consumers remove the fragment before validating it and keep the secret in
 memory only. The token is excluded from ordinary object serialization and spread;
 explicit access is required to copy it. Developer tools can still inspect browser
-memory. Consumers never redeem or submit it. Hidden paste is the primary flow;
-an optional copyable command must identify its supported shell.
+memory. Consumers never redeem or submit it. The Join page offers one
+copyable command for sh, bash and zsh. It masks the private link on screen
+and offers a hidden prompt for other shells or shared terminals.
 The fragment stays out of the initial HTTP request; browser JavaScript still has
 access to it. Browsers may retain the original link in history or sync; use a
 private window when needed. A hosted browser UI therefore has its previously agreed proxy trust

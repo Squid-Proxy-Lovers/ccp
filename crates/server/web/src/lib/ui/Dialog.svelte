@@ -16,7 +16,7 @@
 <dialog bind:this={dialog} onclose={closed} aria-labelledby="dialog-title"
   class={['m-auto w-[calc(100%-2rem)] rounded-xl border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/50', size === 'lg' ? 'max-w-2xl' : 'max-w-lg']}>
   {#if open}
-    <div class="grid gap-4 p-6">
+    <div class="grid grid-cols-1 gap-4 p-6 [overflow-wrap:anywhere]">
       <div class="space-y-1.5 pr-8">
         <h2 id="dialog-title" class="text-lg leading-none font-semibold tracking-tight">{title}</h2>
         {#if description}<p class="text-sm text-muted-foreground">{description}</p>{/if}

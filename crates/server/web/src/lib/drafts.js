@@ -57,7 +57,8 @@ export function hasAnyDraftContent(drafts) {
 /** Readable labels for every draft that currently has content, e.g. for
  * naming what a discard decision would discard without dumping full text. */
 export function draftLabels(drafts) {
-  return Object.entries(drafts).filter(([, fields]) => hasDraftContent(fields)).map(([key]) => draftLabel(key));
+  return Object.entries(drafts).filter(([, fields]) => hasDraftContent(fields))
+    .map(([key, fields]) => key.startsWith('saved:') && fields.label ? fields.label : draftLabel(key));
 }
 
 /** A shelf row's badge: "New" wins over a kept book draft under it; neither
@@ -67,18 +68,42 @@ export function shelfBadgeLabel(isNew, bookDraftFields) {
   return hasDraftContent(bookDraftFields) ? 'Book draft kept' : undefined;
 }
 
+/** Present editor text for review without changing the original used for restoration. */
+export function draftPreview(text) {
+  let draft;
+  try { draft = JSON.parse(text); } catch { return text; }
+  if (!draft || !Object.hasOwn(draft, 'base_revision')) return text;
+  if (draft.scope && typeof draft.text === 'string') return draft.text || 'Guidance cleared';
+  if (!draft.book_id) return text;
+  const {entry, append_note} = draft;
+  const parts = [];
+  if (entry) {
+    if (entry.name) parts.push(entry.name);
+    if (entry.description) parts.push(entry.description);
+    if (entry.labels) parts.push(`Labels: ${entry.labels}`);
+    if (entry.text) parts.push(entry.text);
+  }
+  if (append_note) parts.push(`Note: ${append_note}`);
+  return parts.length ? parts.join('\n\n') : text;
+}
+
 /** One recovery block per non-empty draft: its label, then `field: value` lines. */
-export function draftsRecoveryParts(drafts) {
+export function draftsRecoveryParts(drafts, preview = false) {
   const parts = [];
   for (const [key, fields] of Object.entries(drafts)) {
-    if (key.startsWith('context-recovery:')) {
-      if (fields.text?.trim()) parts.push([fields.label || draftLabel(key), fields.text].join('\n'));
+    if (key.startsWith('context-recovery:') || key.startsWith('saved:')) {
+      if (fields.text?.trim()) parts.push([fields.label || draftLabel(key), preview ? draftPreview(fields.text) : fields.text].join('\n'));
       continue;
     }
     const filled = Object.entries(fields).filter(([, value]) => value.trim());
     if (filled.length) parts.push([draftLabel(key), ...filled.map(([name, value]) => `${name}: ${value}`)].join('\n'));
   }
   return parts;
+}
+
+/** Unsent edits only. A request that may have reached the server always needs its exact body. */
+export function draftReview(draft, drafts) {
+  return [draftPreview(draft), ...draftsRecoveryParts(drafts, true)].filter(Boolean).join('\n\n');
 }
 
 /** Unsaved local work as plain text: the pending or edited body, then each form draft by name. */

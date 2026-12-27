@@ -7,100 +7,105 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
-#[tokio::test(start_paused = true)]
-async fn verify_does_not_claim_success_consumes_and_later_requests_never_execute() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    assert_eq!(gate.verify(&code), Ok(()));
+fn reserved() -> Connection {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../foundation/schema.sql"))
+        .unwrap();
+    db.execute_batch(
+        "INSERT INTO ccp_instance VALUES(1,'first');
+         INSERT INTO ccp_setup_reservation VALUES(1,'first',0,NULL);",
+    )
+    .unwrap();
+    db
+}
+
+#[test]
+fn status_does_not_claim_and_only_one_operation_can_succeed() {
+    let db = reserved();
+    let setup = FirstBoot::default();
+    assert!(setup.status(&db).is_ok());
     let calls = AtomicUsize::new(0);
     assert_eq!(
-        gate.claim(&code, || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ClaimFailure<()>>(42)
-        })
-        .unwrap(),
+        setup
+            .claim(|| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                Ok(42)
+            })
+            .unwrap(),
         42
     );
-    assert_eq!(gate.verify(&code), Err(Refusal::Claimed));
+    assert!(matches!(setup.status(&db), Err(Error::SetupComplete)));
     assert!(matches!(
-        gate.claim(&code, || {
+        setup.claim(|| {
             calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ClaimFailure<()>>(())
+            Ok(())
         }),
-        Err(ClaimError::Refused(Refusal::Claimed))
+        Err(Error::SetupComplete)
     ));
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
-#[tokio::test(start_paused = true)]
-async fn invalid_and_expired_codes_do_not_execute_the_operation() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    let calls = AtomicUsize::new(0);
-    for bad in [
-        String::new(),
-        "ccp_setup_".into(),
-        format!("{code}x"),
-        format!("{}{}", PREFIX, "z".repeat(64)),
+
+#[test]
+fn only_an_object_with_exactly_the_two_names_is_a_claim() {
+    let request = object::<Claim>(br#" {"workspace":"one","operator":"owner"} "#).unwrap();
+    assert_eq!(request.operator, "owner");
+    assert_eq!(request.workspace, "one");
+    for body in [
+        r#"["owner","one"]"#,
+        r#"{"operator":"owner"}"#,
+        r#"{"workspace":"one"}"#,
+        r#"{"workspace":"one","operator":null}"#,
+        r#"{"workspace":"one","operator":"owner","code":"legacy"}"#,
+        r#"{"workspace":"one","operator":"owner","operator":"other"}"#,
     ] {
         assert!(matches!(
-            gate.claim(&bad, || {
-                calls.fetch_add(1, Ordering::SeqCst);
-                Ok::<_, ClaimFailure<()>>(())
-            }),
-            Err(ClaimError::Refused(Refusal::Unauthorized))
+            object::<Claim>(body.as_bytes()),
+            Err(Error::BadRequest)
         ));
     }
-    tokio::time::advance(LIFETIME).await;
-    assert_eq!(gate.verify(&code), Err(Refusal::Expired));
+    assert!(object::<Status>(b"{}").is_ok());
+    assert!(object::<Status>(b"[]").is_err());
+    assert!(object::<Status>(br#"{"pending":true}"#).is_err());
+}
+
+#[test]
+fn pending_reservation_survives_repeated_checks_and_restarts() {
+    let db = reserved();
+    let setup = FirstBoot::default();
+    assert!(!owned(&db).unwrap());
+    assert!(setup.status(&db).is_ok());
+    assert!(setup.status(&db).is_ok());
+    assert!(!owned(&db).unwrap());
+    assert!(FirstBoot::default().status(&db).is_ok());
+}
+
+#[test]
+fn retryable_failure_leaves_setup_open_until_commit() {
+    let db = reserved();
+    let setup = FirstBoot::default();
     assert!(matches!(
-        gate.claim(&code, || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ClaimFailure<()>>(())
-        }),
-        Err(ClaimError::Refused(Refusal::Expired))
+        setup.claim::<()>(|| Err(Error::Unavailable)),
+        Err(Error::Unavailable)
     ));
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
+    assert!(setup.status(&db).is_ok());
+    assert!(!owned(&db).unwrap());
+    assert!(setup.claim(|| Ok(())).is_ok());
+    assert!(matches!(setup.status(&db), Err(Error::SetupComplete)));
 }
-#[tokio::test(start_paused = true)]
-async fn throttling_recovers_after_window_without_refreshing_lifetime() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    for _ in 0..ATTEMPTS {
-        assert_eq!(gate.verify("invalid"), Err(Refusal::Unauthorized));
-    }
-    assert_eq!(gate.verify(&code), Ok(()));
-    assert_eq!(gate.verify("invalid"), Err(Refusal::Throttled));
-    tokio::time::advance(WINDOW).await;
-    assert_eq!(gate.verify(&code), Ok(()));
-    tokio::time::advance(LIFETIME - WINDOW).await;
-    assert_eq!(gate.verify(&code), Err(Refusal::Expired));
-}
-#[tokio::test]
-async fn failed_transaction_preserves_code_and_restart_uses_fresh_entropy() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    assert!(matches!(
-        gate.claim(&code, || Err::<(), _>(ClaimFailure::Retryable("rollback"))),
-        Err(ClaimError::Operation("rollback"))
-    ));
-    assert_eq!(gate.verify(&code), Ok(()));
-    let (new, next) = SetupCode::issue().unwrap();
-    assert_ne!(code, next);
-    assert_eq!(new.verify(&code), Err(Refusal::Unauthorized));
-    assert_eq!(new.verify(&next), Ok(()));
-}
-#[tokio::test]
-async fn concurrent_claims_execute_exactly_one_successful_owner_operation() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    let gate = Arc::new(gate);
-    let code = Arc::new(code);
+
+#[test]
+fn concurrent_claims_execute_exactly_one_successful_owner_operation() {
+    let setup = Arc::new(FirstBoot::default());
     let barrier = Arc::new(Barrier::new(8));
     let calls = Arc::new(AtomicUsize::new(0));
     let tasks: Vec<_> = (0..8)
         .map(|_| {
-            let (gate, code, barrier, calls) =
-                (gate.clone(), code.clone(), barrier.clone(), calls.clone());
+            let (setup, barrier, calls) = (setup.clone(), barrier.clone(), calls.clone());
             std::thread::spawn(move || {
                 barrier.wait();
-                gate.claim(&code, || {
+                setup.claim(|| {
                     calls.fetch_add(1, Ordering::SeqCst);
-                    Ok::<_, ClaimFailure<()>>(())
+                    Ok(())
                 })
             })
         })
@@ -109,7 +114,7 @@ async fn concurrent_claims_execute_exactly_one_successful_owner_operation() {
     for task in tasks {
         match task.join().unwrap() {
             Ok(()) => successes += 1,
-            Err(ClaimError::Refused(Refusal::Claimed)) => {}
+            Err(Error::SetupComplete) => {}
             other => panic!("unexpected losing claim: {other:?}"),
         }
     }
@@ -117,109 +122,112 @@ async fn concurrent_claims_execute_exactly_one_successful_owner_operation() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-#[tokio::test(start_paused = true)]
-async fn flooding_cannot_lock_out_the_valid_owner_and_bad_claim_never_executes() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    for _ in 0..ATTEMPTS {
-        assert_eq!(gate.verify("junk"), Err(Refusal::Unauthorized));
-    }
-    let calls = AtomicUsize::new(0);
+#[test]
+fn lost_response_does_not_reopen_setup_after_restart() {
+    let db = reserved();
+    let setup = FirstBoot::default();
+    assert!(setup.status(&db).is_ok());
+    db.execute("UPDATE ccp_setup_reservation SET claimed_at=1", [])
+        .unwrap();
+    assert!(owned(&db).unwrap());
+    assert!(matches!(setup.status(&db), Err(Error::SetupComplete)));
+    let restarted = FirstBoot::default();
+    assert!(matches!(restarted.status(&db), Err(Error::SetupComplete)));
     assert!(matches!(
-        gate.claim("junk", || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ClaimFailure<()>>(())
-        }),
-        Err(ClaimError::Refused(Refusal::Throttled))
+        restarted.claim(|| Ok(())),
+        Err(Error::SetupComplete)
     ));
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert_eq!(gate.verify(&code), Ok(()));
-    assert!(
-        gate.claim(&code, || {
-            calls.fetch_add(1, Ordering::SeqCst);
-            Ok::<_, ClaimFailure<()>>(())
-        })
-        .is_ok()
+    assert_eq!(
+        db.query_row("SELECT COUNT(*) FROM ccp_server_admins", [], |row| row
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
-#[tokio::test(start_paused = true)]
-async fn deadline_is_exclusive_and_wall_time_also_caps_the_code() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    tokio::time::advance(LIFETIME - Duration::from_millis(1)).await;
-    assert_eq!(gate.verify(&code), Ok(()));
-    tokio::time::advance(Duration::from_millis(1)).await;
-    assert_eq!(gate.verify(&code), Err(Refusal::Expired));
-    let (gate, code) = SetupCode::issue().unwrap();
-    gate.state.lock().unwrap().wall_deadline = SystemTime::UNIX_EPOCH;
-    assert_eq!(gate.verify(&code), Err(Refusal::Expired));
-}
+
 #[test]
-fn correct_format_wrong_hex_and_terminal_claim_fail_closed() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    let last = code.chars().last().unwrap();
-    let mut wrong = code.clone();
-    wrong.pop();
-    wrong.push(if last == '0' { '1' } else { '0' });
-    assert_eq!(wrong.len(), code.len());
-    assert_eq!(gate.verify(&wrong), Err(Refusal::Unauthorized));
+fn missing_or_foreign_reservations_do_not_offer_setup() {
+    let db = reserved();
+    assert!(!owned(&db).unwrap());
+    db.execute("DELETE FROM ccp_setup_reservation", []).unwrap();
+    assert!(matches!(owned(&db), Err(Error::Unavailable)));
+    db.pragma_update(None, "foreign_keys", false).unwrap();
+    db.execute(
+        "INSERT INTO ccp_setup_reservation VALUES(1,'other',0,NULL)",
+        [],
+    )
+    .unwrap();
+    assert!(matches!(owned(&db), Err(Error::Unavailable)));
     assert!(matches!(
-        gate.claim(&code, || Err::<(), ClaimFailure<()>>(
-            ClaimFailure::AlreadyClaimed
-        )),
-        Err(ClaimError::Refused(Refusal::Claimed))
+        FirstBoot::default().status(&db),
+        Err(Error::Unavailable)
     ));
-    assert_eq!(gate.verify(&code), Err(Refusal::Claimed));
 }
+
 #[test]
-fn verify_does_not_wait_for_a_claim_and_failed_first_claim_can_be_retried() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    let gate = Arc::new(gate);
+fn local_initialization_takes_precedence_over_a_pending_reservation() {
+    let db = reserved();
+    let setup = FirstBoot::default();
+    assert!(setup.status(&db).is_ok());
+    db.execute_batch(
+        "INSERT INTO ccp_admin_principals(id,name) VALUES('local','owner');
+         INSERT INTO ccp_server_admins VALUES('local');",
+    )
+    .unwrap();
+    assert!(owned(&db).unwrap());
+    assert!(matches!(
+        setup.claim::<()>(|| Err(Error::SetupComplete)),
+        Err(Error::SetupComplete)
+    ));
+    assert!(matches!(setup.status(&db), Err(Error::SetupComplete)));
+    db.execute("DELETE FROM ccp_setup_reservation", []).unwrap();
+    assert!(owned(&db).unwrap());
+    assert!(matches!(
+        FirstBoot::default().status(&db),
+        Err(Error::SetupComplete)
+    ));
+}
+
+#[test]
+fn status_does_not_wait_for_a_claim_and_failed_first_claim_can_be_retried() {
+    let setup = Arc::new(FirstBoot::default());
     let (entered, wait) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
     let worker = {
-        let gate = gate.clone();
-        let code = code.clone();
+        let setup = setup.clone();
         std::thread::spawn(move || {
-            gate.claim(&code, || {
+            setup.claim::<()>(|| {
                 entered.send(()).unwrap();
                 released.recv().unwrap();
-                Err::<(), _>(ClaimFailure::Retryable("rollback"))
+                Err(Error::Unavailable)
             })
         })
     };
     wait.recv().unwrap();
     let (checked, result) = std::sync::mpsc::channel();
-    let verifier = {
-        let gate = gate.clone();
-        let code = code.clone();
-        std::thread::spawn(move || checked.send(gate.verify(&code)).unwrap())
+    let reader = {
+        let setup = setup.clone();
+        let db = reserved();
+        std::thread::spawn(move || checked.send(setup.status(&db)).unwrap())
     };
-    let observed = result.recv_timeout(std::time::Duration::from_secs(1));
-    // Always release/join before asserting, so restoring the blocking-lock bug
-    // causes a bounded failure rather than hanging the test suite.
+    let observed = result.recv_timeout(Duration::from_secs(1));
+    // Release the worker even if a blocking status check timed out.
     release.send(()).unwrap();
-    verifier.join().unwrap();
-    assert_eq!(observed.unwrap(), Err(Refusal::Unavailable));
-    assert!(matches!(
-        worker.join().unwrap(),
-        Err(ClaimError::Operation("rollback"))
-    ));
-    assert_eq!(gate.verify(&code), Ok(()));
-    assert!(gate.claim(&code, || Ok::<_, ClaimFailure<()>>(())).is_ok());
-    assert_eq!(gate.verify(&code), Err(Refusal::Claimed));
+    reader.join().unwrap();
+    assert!(matches!(observed.unwrap(), Err(Error::Unavailable)));
+    assert!(matches!(worker.join().unwrap(), Err(Error::Unavailable)));
+    let db = reserved();
+    assert!(setup.status(&db).is_ok());
+    assert!(setup.claim(|| Ok(())).is_ok());
+    assert!(matches!(setup.status(&db), Err(Error::SetupComplete)));
 }
+
 #[test]
 fn panic_poisoning_requires_restart_and_never_executes_a_later_operation() {
-    let (gate, code) = SetupCode::issue().unwrap();
-    let result = std::panic::catch_unwind(|| {
-        gate.claim(&code, || -> Result<(), ClaimFailure<()>> {
-            panic!("fixture transaction panic")
-        })
-    });
+    let setup = FirstBoot::default();
+    let result =
+        std::panic::catch_unwind(|| setup.claim::<()>(|| panic!("fixture transaction panic")));
     assert!(result.is_err());
-    assert_eq!(gate.verify(&code), Err(Refusal::Unavailable));
-    assert!(matches!(
-        gate.claim(&code, || Ok::<_, ClaimFailure<()>>(())),
-        Err(ClaimError::Refused(Refusal::Unavailable))
-    ));
+    assert!(matches!(setup.status(&reserved()), Err(Error::Unavailable)));
+    assert!(matches!(setup.claim(|| Ok(())), Err(Error::Unavailable)));
 }

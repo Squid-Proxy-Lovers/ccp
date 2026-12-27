@@ -2,18 +2,17 @@
   // Owner-only security administration: administrators and workspace keys.
   // A principal ID identifies the administrator; names and shared keys do not
   // prove which person uses them.
-  import {onMount} from 'svelte';
-  import {KeyRound, Users} from '@lucide/svelte';
+  import {onMount, tick} from 'svelte';
+  import {ChevronDown, ChevronLeft, ChevronRight, CircleHelp, KeyRound, RefreshCw, UserPlus} from '@lucide/svelte';
+  import PixelArt from '../../components/PixelArt.svelte';
+  import {hasDraftContent} from '../../lib/drafts.js';
   import Alert from '../../lib/ui/Alert.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
+  import Popover from '../../lib/ui/Popover.svelte';
   import Empty from '../../lib/ui/Empty.svelte';
   import Delayed from '../../lib/ui/Delayed.svelte';
-  import SkeletonTable from '../../lib/ui/skeleton/SkeletonTable.svelte';
-  import {table} from '../../lib/ui/table';
+  import Skeleton from '../../lib/ui/Skeleton.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
@@ -22,7 +21,7 @@
   import {changeSecurity, type Admin, type Report, type WorkspaceKey} from './actions';
 
   const app = mountedView(panelApp);
-  const {notice, confirmAction} = app;
+  const {confirmAction} = app;
 
   let {onoutcome}: {onoutcome: Report} = $props();
 
@@ -34,7 +33,9 @@
   let keyAfter = $state<string | null>(null);
   let adminError = $state(''), keyError = $state('');
   let adminLoading = $state(false), keyLoading = $state(false);
-  const error = $derived(adminError || keyError);
+  const adminNames = $derived(new Map(admins?.admins.map(admin => [admin.id, admin.name])));
+  const appointmentDraft = $derived(hasDraftContent(app.peekFormDraft(`team-appoint:${workspace.id}`)));
+  let opener: Element | null = null;
   let editor = $state.raw<{kind: 'appoint'} | {kind: 'key'; admin: Admin} | null>(null);
 
   const adminRead = new ReadTask(app), keyRead = new ReadTask(app);
@@ -60,27 +61,39 @@
   reloadView(app, () => readAll(adminAfter, keyAfter));
   onMount(() => { void readAll(null, null); });
 
-  function reload() {
+  function turn(read: () => Promise<void>, key: string, heading: string) {
     void app.run(async () => {
-      if (app.pending) { notice('Read the current metadata in the pending action, then explicitly forget it before reloading.', 'warning'); return; }
-      await readAll(adminAfter, keyAfter);
-      if (!error) notice('Loaded administrator and key metadata.');
-    }, 'team-read');
-  }
-
-  function turn(read: () => Promise<void>, key: string) {
-    void app.run(async () => { if (app.mayLeave()) await read(); }, key);
+      if (!app.mayLeave()) return;
+      await read();
+      await tick();
+      app.effect(() => document.getElementById(heading)?.focus());
+    }, key);
   }
 
   function open(next: NonNullable<typeof editor>) {
-    if (app.mayLeave()) editor = next;
+    if (app.busy || !app.mayLeave()) return;
+    opener = document.activeElement;
+    editor = next;
+  }
+
+  async function close() {
+    editor = null;
+    await tick();
+    app.effect(() => {
+      if (opener instanceof HTMLElement && opener.isConnected && opener.getClientRects().length) opener.focus();
+      else document.getElementById('team-admins')?.focus();
+    });
+  }
+
+  function initials(name: string) {
+    return (name.trim() || '?').split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase();
   }
 
   function revokeAdmin(admin: Admin) {
     void app.run(async () => {
       if (!app.mayLeave()) return;
-      if (!await confirmAction({title: `Revoke ${admin.name}?`, confirm: 'Revoke administrator', destructive: true,
-        body: `Revoke ${admin.name} (${admin.id}) in ${workspace.name}? All of this principal’s workspace keys are revoked; other workspaces and stored content are preserved.`})) return;
+      if (!await confirmAction({title: 'Revoke administrator?', confirm: 'Revoke administrator', destructive: true,
+        body: `Remove ${admin.name} (${admin.id}) from ${workspace.name} and revoke all their keys for this workspace? Stored content and other workspaces stay unchanged.`})) return;
       await changeSecurity(app, onoutcome, 'team/revoke', {workspace_id: workspace.id, principal_id: admin.id});
     }, `revoke-admin:${admin.id}`);
   }
@@ -89,151 +102,200 @@
     void app.run(async () => {
       if (!app.mayLeave()) return;
       const own = key.id === currentKey;
-      if (!await confirmAction({title: own ? 'Revoke your current login key?' : `Revoke key ${key.name}?`, confirm: 'Revoke key', destructive: true,
-        body: `Revoke key ${key.name} (${key.id}) in ${workspace.name}?${own ? ' This is your current login key. This browser session will lose authority; have another owner key available.' : ''} The principal’s other keys and role remain unchanged.`})) return;
+      if (!await confirmAction({title: own ? 'Revoke your current login key?' : 'Revoke workspace key?', confirm: 'Revoke key', destructive: true,
+        body: `Revoke ${key.name} (${key.id}) in ${workspace.name}?${own ? ' This will sign you out. Have another owner key ready.' : ''} Other keys and the administrator’s role stay unchanged.`})) return;
       await changeSecurity(app, onoutcome, 'keys/revoke', {workspace_id: workspace.id, key_id: key.id});
     }, `revoke-key:${key.id}`);
   }
 
-  const danger = 'text-destructive hover:text-destructive';
+  const summary = 'grid min-h-16 cursor-pointer list-none grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring group-open:hover:bg-transparent [&::-webkit-details-marker]:hidden';
+  const heading = 'scroll-mt-20 rounded-sm text-base font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring';
+  const danger = 'min-h-9 text-destructive hover:text-destructive';
 </script>
 
-<div class="space-y-6">
-  <div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="max-w-2xl text-sm text-muted-foreground">Owner-only security administration for this workspace. A principal ID identifies the registered administrator; names and shared keys do not prove which person is using them.</p>
-    <div class="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" busy={app.working('team-read')} onclick={reload}>Read current administrators & keys</Button>
-      {#if !workspace.archived}<Button size="sm" onclick={() => open({kind: 'appoint'})}>Appoint administrator</Button>{/if}
+{#snippet loading(label: string)}
+  <Delayed>
+    <div role="status" class="space-y-4 px-3 py-2">
+      <span class="sr-only">{label}</span>
+      {#each [0, 1] as i (i)}
+        <div class="flex items-center gap-3">
+          <Skeleton class="size-8 shrink-0" />
+          <div class="flex-1 space-y-2"><Skeleton class="h-3 w-1/2" /><Skeleton class="h-3 w-1/3" /></div>
+        </div>
+      {/each}
     </div>
-  </div>
+  </Delayed>
+{/snippet}
 
+{#snippet pager(kind: 'admins' | 'keys', after: string | null, next: string | null, read: (cursor: string | null) => Promise<void>)}
+  {@const label = kind === 'admins' ? 'administrators' : 'keys'}
+  {#if after || next}
+    <div class="flex justify-end gap-1">
+      <Button size="sm" variant="ghost" aria-label={`First ${label}`} disabled={!after || app.busy} busy={app.working(`${kind}-first`)}
+        onclick={() => turn(() => read(null), `${kind}-first`, `team-${kind}`)}><ChevronLeft /> First</Button>
+      <Button size="sm" variant="ghost" aria-label={`Next ${label}`} disabled={!next || app.busy} busy={app.working(`${kind}-next`)}
+        onclick={() => turn(() => read(next), `${kind}-next`, `team-${kind}`)}>Next <ChevronRight /></Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#if editor}
+  {#key editor}
+    <KeyForm admin={editor.kind === 'key' ? editor.admin : null} onclose={close} {onoutcome} />
+  {/key}
+{/if}
+
+<!-- Keep both pages and their expanded rows in place while editing. -->
+<div class="@container/team space-y-6" hidden={Boolean(editor)}>
   {#if workspace.archived}
-    <Alert tone="warning" title="Archived workspace">
-      <p>Key issuance, key revocation and administrator revocation remain available. New administrator appointment requires reactivation.</p>
+    <Alert tone="warning" title="Appointments paused">
+      <p><strong class="font-semibold text-foreground">Reactivate the workspace</strong> to appoint administrators. You can still manage keys and revoke access.</p>
     </Alert>
   {/if}
 
-  {#if editor}
-    {#key editor}
-      {#if editor.kind === 'appoint'}<KeyForm onclose={() => (editor = null)} {onoutcome} />
-      {:else}<KeyForm admin={editor.admin} onclose={() => (editor = null)} {onoutcome} />{/if}
-    {/key}
-  {/if}
-
-  {#if error}
-    <Alert tone="destructive" title="Administrator and key metadata unavailable">
-      {#if adminError}<p>Administrators: {adminError}</p>{/if}
-      {#if keyError}<p>Workspace keys: {keyError}</p>{/if}
-      <p>No empty roster or key list was assumed.</p>
-    </Alert>
-    <Button variant="outline" busy={app.working('team-retry')} onclick={() => turn(() => readAll(adminAfter, keyAfter), 'team-retry')}>Read administrators & keys</Button>
-  {/if}
-
-  <Card>
-    <CardHeader title="Administrators" />
-    <CardContent class="px-0">
+  <div class="grid min-w-0 grid-cols-1 items-start gap-8 @min-[48rem]/team:grid-cols-2">
+    <section aria-labelledby="team-admins" class="min-w-0 space-y-3">
+      <div class="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <h2 id="team-admins" tabindex="-1" class={heading}>Administrators</h2>
+        {#if !workspace.archived}
+          <Button size="sm" disabled={app.busy} onclick={() => open({kind: 'appoint'})}
+            aria-label={appointmentDraft ? 'Resume administrator draft' : 'Appoint administrator'}>
+            <UserPlus aria-hidden="true" /> {appointmentDraft ? 'Resume draft' : 'Appoint'}
+          </Button>
+        {/if}
+      </div>
+      {#if adminError}
+        <Alert tone="destructive" title="Couldn’t load administrators" live>
+          <p>{adminError}</p>
+          {#if admins}<p>Showing the previous list.</p>{/if}
+          <Button size="sm" class="mt-2" variant="outline" busy={app.working('team-retry')}
+            onclick={() => turn(() => readAdmins(adminAfter), 'team-retry', 'team-admins')}><RefreshCw /> Retry administrators</Button>
+        </Alert>
+      {/if}
       {#if !admins}
-        {#if adminLoading && !adminError}<Delayed><SkeletonTable rows={2} columns={['w-36', 'w-20', 'w-24', 'w-28']} label="Loading administrators" /></Delayed>{/if}
+        {#if adminLoading && !adminError}{@render loading('Loading administrators')}{/if}
       {:else if !admins.admins.length}
-        <div class="px-5"><Empty icon={Users} title="No administrators on this page" /></div>
+        <Empty art="squid" title="No administrators on this page" />
       {:else}
-        <div class={table.wrap}>
-          <table class={table.table}>
-            <thead class={table.head}>
-              <tr><th scope="col" class={table.headCell}>Principal</th><th scope="col" class={table.headCell}>Role</th><th scope="col" class={table.headCell}><span class="sr-only">Actions</span></th></tr>
-            </thead>
-            <tbody class={table.body}>
-              {#each admins.admins as admin (admin.id)}
-                <tr class={table.row}>
-                  <td class={table.cell}>
-                    <div class="font-medium">{admin.name}</div>
-                    <div class="font-mono text-xs text-muted-foreground">{admin.id}</div>
-                  </td>
-                  <td class={table.cell}>
-                    <div class="flex flex-wrap gap-1.5">
+        <ul class="grid grid-cols-1 gap-1" aria-label="Administrators">
+          {#each admins.admins as admin (admin.id)}
+            {@const draft = hasDraftContent(app.peekFormDraft(`team-key:${workspace.id}:${admin.id}`))}
+            <li class="min-w-0">
+              <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
+                <summary class={summary}>
+                  <span aria-hidden="true" class="grid size-8 place-items-center rounded-full bg-foreground/10 text-xs font-semibold">{initials(admin.name)}</span>
+                  <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
+                    <bdi class="block truncate font-semibold group-open:whitespace-normal">{admin.name}</bdi>
+                    <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                       <Badge tone={admin.is_owner ? 'info' : 'neutral'}>{admin.is_owner ? 'Owner' : 'Administrator'}</Badge>
                       {#if !admin.enabled}<Badge tone="warning">Principal disabled</Badge>{/if}
-                    </div>
-                  </td>
-                  <td class={table.cell}>
-                    <div class="flex flex-wrap justify-end gap-2">
-                      {#if admin.enabled}
-                        <Button size="sm" variant="outline" onclick={() => open({kind: 'key', admin})} aria-label={`Issue key for ${admin.name}`}>Issue key</Button>
-                      {/if}
-                      {#if !admin.is_owner}
-                        <Button size="sm" variant="outline" class={danger} busy={app.working(`revoke-admin:${admin.id}`)} onclick={() => revokeAdmin(admin)}
-                          aria-label={`Revoke administrator ${admin.name}`}>Revoke</Button>
-                      {/if}
-                    </div>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-      {#if admins && (admins.next_cursor || adminAfter)}
-        <div class="flex gap-2 px-5 pt-4">
-          {#if adminAfter}<Button size="sm" variant="outline" busy={app.working('admins-first')} onclick={() => turn(() => readAdmins(null), 'admins-first')}>First administrators</Button>{/if}
-          {#if admins.next_cursor}<Button size="sm" variant="outline" busy={app.working('admins-next')} onclick={() => turn(() => readAdmins(admins?.next_cursor ?? null), 'admins-next')}>Next administrators</Button>{/if}
-        </div>
-      {/if}
-    </CardContent>
-  </Card>
-
-  <Card>
-    <CardHeader title="Workspace keys"
-      description="Metadata contains no secret. Role activity does not mean an expired or revoked key works. Creating a key does not revoke older keys; deliver the new key privately before deliberately revoking an old one." />
-    <CardContent class="px-0">
-      {#if !keys}
-        {#if keyLoading && !keyError}<Delayed><SkeletonTable rows={3} columns={['w-32', 'w-24', 'w-28', 'w-16']} label="Loading keys" /></Delayed>{/if}
-      {:else if !keys.keys.length}
-        <div class="px-5"><Empty icon={KeyRound} title="No workspace keys on this page" /></div>
-      {:else}
-        <div class={table.wrap}>
-          <table class={table.table}>
-            <thead class={table.head}>
-              <tr>
-                <th scope="col" class={table.headCell}>Key</th><th scope="col" class={table.headCell}>Principal ID</th>
-                <th scope="col" class={table.headCell}>Recorded state</th><th scope="col" class={table.headCell}><span class="sr-only">Actions</span></th>
-              </tr>
-            </thead>
-            <tbody class={table.body}>
-              {#each keys.keys as key (key.id)}
-                <tr class={table.row}>
-                  <td class={table.cell}>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <span class="font-medium">{key.name}</span>
-                      {#if key.id === currentKey}<Badge tone="info">Current login key</Badge>{/if}
-                    </div>
-                    <div class="font-mono text-xs text-muted-foreground">{key.id}</div>
-                  </td>
-                  <td class={[table.cell, 'font-mono text-xs']}>{key.principal_id}</td>
-                  <td class={table.cell}>
-                    <div>{key.revoked_at === null ? 'Not revoked' : 'Revoked ' + stamp(key.revoked_at)} · {key.expires_at === null ? 'No expiry' : 'Expires ' + stamp(key.expires_at)}</div>
-                    <div class="mt-1"><Badge tone={key.role_active ? 'outline' : 'warning'}>{key.role_active ? 'Principal’s scoped role active' : 'Principal’s scoped role inactive'}</Badge></div>
-                  </td>
-                  <td class={table.cell}>
-                    {#if key.revoked_at === null}
-                      <div class="flex justify-end">
-                        <Button size="sm" variant="outline" class={danger} busy={app.working(`revoke-key:${key.id}`)} onclick={() => revokeKey(key)}
-                          aria-label={`Revoke key ${key.name}`}>Revoke</Button>
-                      </div>
+                      {#if draft}<Badge>Key draft</Badge>{/if}
+                    </span>
+                  </span>
+                  <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div class="min-w-0 space-y-3 px-3 pt-1 pb-3 @min-[32rem]/team:pl-14">
+                  <dl class="text-xs">
+                    <dt class="mb-1 text-muted-foreground">Principal ID</dt>
+                    <dd class="font-mono text-[11px] break-all select-all">{admin.id}</dd>
+                  </dl>
+                  <div class="-ml-3 flex flex-wrap items-center gap-1">
+                    {#if admin.enabled}
+                      <Button size="sm" variant="ghost" class="min-h-9" disabled={app.busy} onclick={() => open({kind: 'key', admin})}
+                        aria-label={draft ? `Resume key draft for ${admin.name}` : `Issue key for ${admin.name}`}>
+                        <KeyRound aria-hidden="true" /> {draft ? 'Resume key draft' : 'Issue key'}
+                      </Button>
                     {/if}
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
+                    {#if !admin.is_owner}
+                      <Button size="sm" variant="ghost" class={danger} disabled={app.busy} busy={app.working(`revoke-admin:${admin.id}`)}
+                        onclick={() => revokeAdmin(admin)} aria-label={`Revoke administrator ${admin.name}`}>Revoke administrator</Button>
+                    {/if}
+                  </div>
+                </div>
+              </details>
+            </li>
+          {/each}
+        </ul>
       {/if}
-      {#if keys && (keys.next_cursor || keyAfter)}
-        <div class="flex gap-2 px-5 pt-4">
-          {#if keyAfter}<Button size="sm" variant="outline" busy={app.working('keys-first')} onclick={() => turn(() => readKeys(null), 'keys-first')}>First keys</Button>{/if}
-          {#if keys.next_cursor}<Button size="sm" variant="outline" busy={app.working('keys-next')} onclick={() => turn(() => readKeys(keys?.next_cursor ?? null), 'keys-next')}>Next keys</Button>{/if}
-        </div>
+      {#if admins}{@render pager('admins', adminAfter, admins.next_cursor, readAdmins)}{/if}
+    </section>
+
+    <section aria-labelledby="team-keys" class="min-w-0 space-y-3">
+      <div class="flex min-h-9 items-center justify-between gap-2">
+        <h2 id="team-keys" tabindex="-1" class={heading}>Workspace keys</h2>
+        <Popover label="About workspace keys" class="max-h-[55dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
+          triggerClass="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground">
+          {#snippet trigger()}<CircleHelp class="size-4" aria-hidden="true" />{/snippet}
+          {#snippet children()}
+            <div class="space-y-3 text-sm leading-relaxed [&_strong]:font-semibold">
+              <p>Expand an administrator to <strong>issue a key</strong>. Deliver it privately before revoking an older one.</p>
+              <p>Match the <strong>principal ID</strong> to identify the account. A shared key can’t identify the person using it.</p>
+              <p>Keys appear here without their secrets. An active role can’t restore an <strong>expired or revoked key</strong>.</p>
+            </div>
+          {/snippet}
+        </Popover>
+      </div>
+      {#if keyError}
+        <Alert tone="destructive" title="Couldn’t load workspace keys" live>
+          <p>{keyError}</p>
+          {#if keys}<p>Showing the previous list.</p>{/if}
+          <Button size="sm" class="mt-2" variant="outline" busy={app.working('keys-retry')}
+            onclick={() => turn(() => readKeys(keyAfter), 'keys-retry', 'team-keys')}><RefreshCw /> Retry keys</Button>
+        </Alert>
       {/if}
-      <p class="px-5 pt-4 text-[13px] text-muted-foreground">Pages are separate current observations, ordered by ID.</p>
-    </CardContent>
-  </Card>
+      {#if !keys}
+        {#if keyLoading && !keyError}{@render loading('Loading keys')}{/if}
+      {:else if !keys.keys.length}
+        <Empty art="key" title="No workspace keys on this page" />
+      {:else}
+        <ul class="grid grid-cols-1 gap-1" aria-label="Workspace keys">
+          {#each keys.keys as key (key.id)}
+            {@const name = adminNames.get(key.principal_id)}
+            <li class="min-w-0">
+              <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
+                <summary class={summary}>
+                  <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+                    <PixelArt icon="key" class="size-4" />
+                  </span>
+                  <span class="min-w-0 space-y-0.5 text-sm [overflow-wrap:anywhere]">
+                    <bdi class="block truncate font-semibold group-open:whitespace-normal">{key.name}</bdi>
+                    <span class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                      {#if name}
+                        <bdi class="min-w-0 truncate group-open:whitespace-normal">{name}</bdi>
+                      {:else}
+                        <span title={key.principal_id}>Principal <span class="font-mono text-[11px]">{key.principal_id.slice(0, 8)}…{key.principal_id.slice(-6)}</span></span>
+                      {/if}
+                      {#if key.id === currentKey}<Badge tone="info">Current login key</Badge>{/if}
+                      {#if key.revoked_at !== null}<Badge tone="destructive">Revoked</Badge>
+                      {:else if !key.role_active}<Badge tone="warning">Role inactive</Badge>
+                      {:else if key.expires_at !== null}<span>Expires {stamp(key.expires_at)}</span>
+                      {:else}<span>No expiry</span>{/if}
+                    </span>
+                  </span>
+                  <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div class="min-w-0 space-y-3 px-3 pt-1 pb-3 @min-[32rem]/team:pl-14">
+                  <dl class="space-y-2 text-xs [&_dt]:mb-1 [&_dt]:text-muted-foreground">
+                    <div><dt>Key ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.id}</dd></div>
+                    <div><dt>Principal ID</dt><dd class="font-mono text-[11px] break-all select-all">{key.principal_id}</dd></div>
+                    <div><dt>Workspace role</dt><dd>{key.role_active ? 'Active' : 'Inactive'}</dd></div>
+                    <div><dt>Revocation</dt><dd>{key.revoked_at === null ? 'Not revoked' : stamp(key.revoked_at)}</dd></div>
+                    <div><dt>Expiry</dt><dd>{key.expires_at === null ? 'No expiry' : stamp(key.expires_at)}</dd></div>
+                  </dl>
+                  {#if key.revoked_at === null}
+                    {#if key.id === currentKey}
+                      <p class="text-sm leading-relaxed">Revoking this key <strong class="font-semibold">signs you out</strong>. Have another owner key ready.</p>
+                    {/if}
+                    <Button size="sm" variant="ghost" class={['-ml-3', danger]} disabled={app.busy} busy={app.working(`revoke-key:${key.id}`)}
+                      onclick={() => revokeKey(key)} aria-label={`Revoke key ${key.name}`}>Revoke key</Button>
+                  {/if}
+                </div>
+              </details>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if keys}{@render pager('keys', keyAfter, keys.next_cursor, readKeys)}{/if}
+    </section>
+  </div>
 </div>

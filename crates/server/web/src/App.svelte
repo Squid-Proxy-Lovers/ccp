@@ -1,10 +1,12 @@
 <script lang="ts">
   import {tick} from 'svelte';
+  import {MediaQuery} from 'svelte/reactivity';
   import AppSidebar from './components/AppSidebar.svelte';
   import SiteHeader from './components/SiteHeader.svelte';
   import Toaster from './components/Toaster.svelte';
   import LoginView from './components/LoginView.svelte';
   import RetainedAccess from './components/RetainedAccess.svelte';
+  import SavedDrafts from './components/SavedDrafts.svelte';
   import LockedView from './components/LockedView.svelte';
   import ShellSkeleton from './components/ShellSkeleton.svelte';
   import ConfirmHost from './lib/ui/ConfirmHost.svelte';
@@ -23,6 +25,9 @@
 
   let drawer = $state(false);
   let drawerDialog: HTMLDialogElement | undefined = $state();
+  const desktop = new MediaQuery('(min-width: 64rem)');
+  let compact = $state(false);
+  let pixelLogo = $state(false);
   void theme;
   void app.boot();
 
@@ -45,6 +50,7 @@
     void tick().then(() => document.getElementById('page-title')?.focus({preventScroll: false}));
   });
   $effect(() => {
+    if (desktop.current) drawer = false;
     if (!drawerDialog) return;
     if (drawer && !drawerDialog.open) drawerDialog.showModal();
     else if (!drawer && drawerDialog.open) drawerDialog.close();
@@ -59,7 +65,7 @@
 {#if app.locked}
   <LockedView />
 {:else if app.activating}
-  <ShellSkeleton />
+  <ShellSkeleton {compact} />
 {:else if !app.booted && !app.session}
   <div class="min-h-svh" role="status" aria-busy="true"><span class="sr-only">Loading</span></div>
 {:else if !app.session}
@@ -67,16 +73,19 @@
 {:else}
   <a href="#page-title" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-2 focus:ring-ring">Skip to content</a>
   <div class="flex min-h-svh bg-background">
-    <aside class="hidden w-64 shrink-0 border-r border-sidebar-border bg-sidebar lg:block"><div class="sticky top-0 h-svh"><AppSidebar /></div></aside>
-    <dialog bind:this={drawerDialog} onclose={() => (drawer = false)} aria-label="Navigation"
-      class="m-0 h-svh max-h-svh w-72 max-w-[85vw] border-r bg-sidebar p-0 backdrop:bg-black/50 lg:hidden">
-      {#if drawer}<AppSidebar onnavigate={() => (drawer = false)} />{/if}
+    <aside class={['sticky top-0 z-40 hidden h-dvh shrink-0 lg:block', compact ? 'w-[4.5rem]' : 'w-60']}>
+      <AppSidebar {compact} bind:pixelLogo ontoggle={() => (compact = !compact)} />
+    </aside>
+    <dialog bind:this={drawerDialog} onclose={() => (drawer = false)} aria-label="Navigation" closedby="any"
+      class="m-0 h-dvh max-h-dvh w-72 max-w-[88vw] bg-sidebar p-0 text-foreground backdrop:bg-black/50 lg:hidden">
+      {#if drawer}<AppSidebar bind:pixelLogo onclose={() => (drawer = false)} />{/if}
     </dialog>
     <div class="flex min-w-0 flex-1 flex-col">
       <SiteHeader onmenu={() => (drawer = true)} onrefresh={refresh} />
       <main class="mx-auto w-full max-w-[1400px] flex-1 p-4 md:p-6 lg:p-8">
         <RetainedAccess class="mb-6" />
         <DeletionTracker class="mb-6" />
+        <SavedDrafts />
         {#key `${app.workspace?.id ?? ''}:${app.view}:${app.refreshTick}`}
           {#if app.view === 'workspaces'}<Workspaces />
           {:else if app.view === 'global-guidance'}<Guidance global />

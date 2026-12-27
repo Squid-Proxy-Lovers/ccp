@@ -42,12 +42,12 @@ export async function focusId(app: ViewApp, id: string): Promise<void> {
   app.effect(() => document.getElementById(id)?.focus());
 }
 
-export async function focusRow(app: ViewApp, key: string): Promise<void> {
+export async function focusRow(app: ViewApp, key: string, fallback: string): Promise<void> {
   await tick();
-  app.effect(() => document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`)?.focus());
+  app.effect(() => {
+    const row = document.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`);
+    (row ?? document.getElementById(fallback))?.focus();
+  });
 }
-
-/** The three panes sit side by side from the md breakpoint up. */
-export const wide = (): boolean => window.matchMedia('(min-width: 48rem)').matches;
 
 export const actorText = (revision: EntryRevision): string => `${revision.actor.kind.replace('_', ' ')} ${revision.actor.id}`;

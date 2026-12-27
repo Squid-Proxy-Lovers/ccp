@@ -6,7 +6,7 @@ async fn setup(f: &Fixture) -> Value {
     let response = f
         .post(
             "/api/v1/setup/claim",
-            &json!({"code":f.code,"operator":"link owner","workspace":"Link workspace"}),
+            &json!({"operator":"link owner","workspace":"Link workspace"}),
         )
         .await;
     assert_eq!(response.status(), 200);
@@ -156,6 +156,20 @@ async fn global_key_cannot_borrow_scoped_issuance_and_archiving_blocks_new_links
     std::fs::remove_dir_all(directory).unwrap();
 }
 
+async fn assert_setup_hidden_on_mtls(enrolled: &reqwest::Client, origin: &str) {
+    for route in ["status", "claim"] {
+        let response = enrolled
+            .post(format!("{origin}api/v1/setup/{route}"))
+            .header("origin", origin)
+            .header("x-ccp-csrf", "setup")
+            .json(&json!({}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 404);
+    }
+}
+
 #[tokio::test]
 async fn issued_uri_redeems_exactly_once_and_certificate_reads_only_its_workspace() {
     let f = Fixture::start(root(), Vec::new()).await;
@@ -218,6 +232,7 @@ async fn issued_uri_redeems_exactly_once_and_certificate_reads_only_its_workspac
         .await
         .unwrap();
     assert_eq!(join_denied.status(), 404);
+    assert_setup_hidden_on_mtls(&enrolled, &link.target().mtls_origin).await;
     let admin_denied = enrolled
         .post(format!(
             "{}api/v1/admin/invitations/link",

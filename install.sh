@@ -14,6 +14,9 @@ REPO_ROOT="$(CDPATH='' cd -P -- "$(dirname "${BASH_SOURCE[0]:-$0}" 2>/dev/null)"
 INSTALL_DIR="${HOME:-}/.local/bin"
 SESSION_NAME="my-session"
 MODE="both"
+START_LOCAL=false
+OPEN_PANEL=false
+LOCAL_DATA="${HOME:-}/.ccp-server/workspace"
 FROM_SOURCE=false
 CHANNEL="stable"
 RELEASE_VERSION=""
@@ -29,55 +32,38 @@ UNINSTALL_FAILED=0
 
 # ── Colors ───────────────────────────────────────────────────────────────────
 
-RED='\033[0;31m'
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-CYAN='\033[0;36m'
-MAGENTA='\033[0;35m'
-BOLD='\033[1m'
-DIM='\033[2m'
-RESET='\033[0m'
+RED='' GREEN='' YELLOW='' CYAN='' BOLD='' DIM='' RESET=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+    RED=$'\033[31m'
+    GREEN=$'\033[32m'
+    YELLOW=$'\033[33m'
+    CYAN=$'\033[36m'
+    BOLD=$'\033[1m'
+    DIM=$'\033[2m'
+    RESET=$'\033[0m'
+fi
 
-info()  { echo -e "${CYAN}>>>${RESET} $1"; }
-ok()    { echo -e "${GREEN} ✓${RESET} $1"; }
-warn()  { echo -e "${YELLOW} !${RESET} $1"; }
-err()   { echo -e "${RED} ✗${RESET} $1"; }
-step()  { echo -e "${BOLD}${CYAN}>>>${RESET} $1"; }
+info()  { printf '  %s\n' "$1"; }
+ok()    { printf '%s  +%s %s\n' "$GREEN" "$RESET" "$1"; }
+warn()  { printf '%s  !%s %s\n' "$YELLOW" "$RESET" "$1"; }
+err()   { printf '%s  x%s %s\n' "$RED" "$RESET" "$1"; }
+step()  { printf '\n%s%s  %s%s\n' "$BOLD" "$CYAN" "$1" "$RESET"; }
 
 banner() {
-    echo ""
-    echo -e "${MAGENTA}${BOLD}"
-    cat <<'SQUID'
-                                        ██████████
-                                    ████░░░░░░░░░░████
-                                  ██░░░░░░░░░░░░░░░░░░██
-                                ██░░░░░░░░░░░░░░░░░░░░░░██
-                                ██░░░░░░░░░░░░░░░░░░░░░░██
-                              ██░░░░░░░░░░░░░░░░░░░░░░░░░░██
-                              ██░░        ░░░░░░        ░░██
-                              ██░░          ░░          ░░██
-                              ██░░    ████  ░░  ████    ░░██
-                              ██░░    ██████████████    ░░██
-                                ██░░  ░░██░░░░░░██░░  ░░██
-                              ██░░██░░██░░██████░░██░░██░░██
-                            ██░░░░██████░░██████░░██████░░░░██
-                            ██░░██░░░░████░░░░░░████░░░░██░░██
-                              ████░░░░██░░██████░░██░░░░░░██
-                              ██░░░░████░░░░██░░░░████░░░░██
-                                ██████░░░░██  ██░░░░██████
-                                      ████      ████
-
-                    ╔════════════════════════════════════════════════╗
-                    ║     Cephalopod Coordination Protocol (CCP)     ║
-                    ╚════════════════════════════════════════════════╝
-SQUID
-    echo -e "${RESET}"
+    if [ -t 1 ]; then
+        printf '\n%s  ▄██▄   %sCCP%s\n' "$CYAN" "$BOLD" "$RESET"
+        printf '%s  █▀▀█%s   Cephalopod Coordination Protocol\n' "$CYAN" "$RESET"
+        printf '%s ▀ ▀▀ ▀%s\n\n' "$CYAN" "$RESET"
+    else
+        printf 'CCP installer\n'
+    fi
 }
 
 # ── Args ─────────────────────────────────────────────────────────────────────
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --local)       START_LOCAL=true; INSTALL_ONLY_OPTIONS+=" --local"; shift ;;
         --client)      MODE="client"; INSTALL_ONLY_OPTIONS+=" --client"; shift ;;
         --docker)      MODE="docker"; INSTALL_ONLY_OPTIONS+=" --docker"; shift ;;
         --install-dir)
@@ -101,9 +87,12 @@ while [[ $# -gt 0 ]]; do
             ;;
         -h|--help)
             cat <<EOF
-Usage: bash install.sh [--client | --docker] [OPTIONS]
+Usage: bash install.sh [--local | --client | --docker] [OPTIONS]
 
-  (default)        Install server + client
+  (default)        Install server + client. First-time terminal installs offer web setup.
+  --local          Install both, skip MCP and run the local web server in this terminal
+                   Opens the panel when supported. Press Ctrl+C to stop.
+                   Data stays in ~/.ccp-server/workspace. Cannot be used with --workspace-mcp.
   --client         Client only + auto-configure MCP for Claude/Cursor/Codex
   --docker         Pull and start the server container
   --uninstall      Remove what this installer installed (see below)
@@ -167,6 +156,12 @@ if [ -d "$INSTALL_DIR" ] && [ "$(physical_path "$INSTALL_DIR")" = "/" ]; then
 fi
 if [ "$UNINSTALL" = true ] && [ -n "$INSTALL_ONLY_OPTIONS" ]; then
     err "--uninstall only accepts --install-dir; it cannot be combined with:$INSTALL_ONLY_OPTIONS"
+    exit 1
+fi
+
+if [ "$START_LOCAL" = true ] && { [ "$MODE" != both ] || [ "$WORKSPACE_MCP" = true ] ||
+    [[ "$INSTALL_ONLY_OPTIONS" == *" --session"* ]]; }; then
+    err "--local cannot be combined with --client, --docker, --session or --workspace-mcp."
     exit 1
 fi
 
@@ -278,6 +273,24 @@ download_binary() {
     publish_binary "$RELEASE_STAGE/$name-$platform" "$dest"
 }
 
+# Never pass "up" to a legacy binary that might interpret it as a session.
+# Probe only verified downloads or a completed local build, before publication.
+check_local_support() {
+    [ "$START_LOCAL" = true ] || return 0
+    local help
+    if ! chmod +x "$1" || ! help="$("$1" --help 2>/dev/null)" ||
+        [[ ! "$help" =~ [[:space:]]up[[:space:]] ]] ||
+        ! help="$("$1" up --help 2>/dev/null)" ||
+        [[ ! "$help" =~ [[:space:]]--data-dir([[:space:]]|$) ]]; then
+        err "This build could not run local web setup. No binaries installed."
+        info "Use a build with ccp-server up, or install again without local setup."
+        return 1
+    fi
+    if [ -t 1 ] && [[ "$help" =~ [[:space:]]--open([[:space:]]|$) ]]; then
+        OPEN_PANEL=true
+    fi
+}
+
 prepare_stable_release() {
     if ! command -v python3 &>/dev/null; then
         err "Python 3 is required to select and verify stable releases."
@@ -330,6 +343,7 @@ PY
         stable_release_error "Stable verification failed. No binaries installed."
         return 1
     fi
+    check_local_support "$RELEASE_STAGE/ccp-server-$platform"
 }
 
 stable_release_error() {
@@ -413,6 +427,7 @@ PY
         err "Nightly verification failed. No binaries installed."
         exit 1
     fi
+    check_local_support "$RELEASE_STAGE/ccp-server-$platform" || exit 1
     # Verify every component before replacing any installed binary.
     for asset in "ccp-client" "ccp-server"; do
         if [ "$asset" = "ccp-server" ] && [ "$MODE" = "client" ]; then continue; fi
@@ -467,6 +482,7 @@ build_from_source() {
 
     mkdir -p "$INSTALL_DIR" || return 1
     if [ "$MODE" != "client" ]; then
+        check_local_support "$build_dir/target/release/server" || return 1
         publish_binary "$build_dir/target/release/server" "$INSTALL_DIR/ccp-server" || return 1
     fi
     publish_binary "$build_dir/target/release/client" "$INSTALL_DIR/ccp-client" || return 1
@@ -1314,7 +1330,7 @@ UNINSTALL_STATE_UNKNOWN=false
 uninstall_collect_state() {
     local candidate resolved
     for candidate in "${CCP_CLIENT_HOME:-$HOME/.ccp-client}" "${CCP_SERVER_DATA_DIR:-}" \
-        "${CCP_SERVER_HOME:-sessions}" "data"; do
+        "${CCP_SERVER_HOME:-sessions}" "data" "$LOCAL_DATA"; do
         if [ -z "$candidate" ] || { [ ! -e "$candidate" ] && [ ! -L "$candidate" ]; }; then continue; fi
         if resolved="$(physical_path "$candidate")" && [ -n "$resolved" ]; then
             UNINSTALL_STATE_DIRS+=("$resolved")
@@ -1537,7 +1553,8 @@ uninstall_data_notice() {
     echo "  Client state (enrollment profiles, certificates, keys, workspaces):"
     printf '    %s\n' "$client_home"
     printf '    %brm -rf %s%b\n' "$DIM" "$quoted" "$RESET"
-    echo "  Server data (database, CA and server keys): ccp-server uses"
+    printf '  Local web server data (--local): %s\n' "$LOCAL_DATA"
+    echo "  Native server data (database, CA and server keys): ccp-server uses"
     echo "  sessions/<session-slug> under the directory it was started from."
     echo "  CCP_SERVER_HOME replaces sessions, and CCP_SERVER_DATA_DIR overrides both."
     echo "  An existing ./data (older versions) or matching session directory is reused."
@@ -1571,6 +1588,57 @@ uninstall_ccp() {
     fi
     uninstall_data_notice
     [ "$UNINSTALL_FAILED" -eq 0 ]
+}
+
+# Read prompts from the controlling terminal, leaving a piped script intact.
+# An empty answer counts as yes only after an actual successful read.
+offer_local_setup() {
+    local answer
+    if [ "$MODE" != both ] || [ "$WORKSPACE_MCP" = true ] || [ "$START_LOCAL" = true ] || [ ! -t 1 ] ||
+        [[ "$INSTALL_ONLY_OPTIONS" == *" --session"* ]] ||
+        [ -e "$INSTALL_DIR/ccp-server" ] || [ -e "$INSTALL_DIR/ccp-client" ] ||
+        [ -e "$LOCAL_DATA" ]; then
+        return
+    fi
+    printf '  Start local web setup after installation? [Y/n] '
+    if read -r answer 2>/dev/null </dev/tty; then
+        case "$answer" in
+            ""|[yY]|[yY][eE][sS]) START_LOCAL=true ;;
+        esac
+    fi
+}
+
+validate_local_setup() {
+    local path platform
+    if ! platform="$(detect_platform)"; then err "$platform"; return 1; fi
+    if [[ "$HOME" != /* ]]; then
+        err "--local requires an absolute HOME directory."
+        return 1
+    fi
+    for path in "$HOME/.ccp-server" "$LOCAL_DATA"; do
+        if [ -L "$path" ] || { [ -e "$path" ] && { [ ! -d "$path" ] || [ ! -O "$path" ]; }; }; then
+            err "Local setup needs an owned directory without symlinks at $path."
+            return 1
+        fi
+    done
+}
+
+start_local_setup() {
+    local server
+    server="$(physical_path "$INSTALL_DIR/ccp-server")" || return 1
+    local args=("$server" up --data-dir "$LOCAL_DATA")
+    if [ "$OPEN_PANEL" = true ]; then args+=(--open); fi
+    step "Starting the local web panel"
+    info "Keep this terminal open. Use the address below if needed."
+    info "Press Ctrl+C to stop. To start again, run"
+    printf '   '
+    printf ' %q' "${args[@]}"
+    printf '\n\n'
+    # exec preserves Ctrl+C and the server's exit status, but skips the EXIT trap.
+    cleanup_release
+    trap - EXIT
+    umask 077
+    exec "${args[@]}"
 }
 
 # ── Main ─────────────────────────────────────────────────────────────────────
@@ -1666,21 +1734,30 @@ fi
 
 # ── Binary install ───────────────────────────────────────────────────────────
 
+offer_local_setup
+if [ "$START_LOCAL" = true ]; then
+    validate_local_setup || exit 1
+fi
+
 # Decide on the MCP bridge first, so release downloads fetch and verify its
 # archive only when it will be installed.
 INSTALL_MCP=false
 if [ "$MODE" = "client" ] || [ "$WORKSPACE_MCP" = true ]; then
     INSTALL_MCP=true
-elif [ "$MODE" = "both" ]; then
-    printf '%b>>>%b Install the MCP bridge for Claude/Cursor/Codex? [y/N] ' "$CYAN" "$RESET"
-    read -r INSTALL_MCP_ANSWER </dev/tty 2>/dev/null || INSTALL_MCP_ANSWER="n"
+elif [ "$START_LOCAL" = false ] && [ -t 1 ]; then
+    printf '  Install the MCP bridge for Claude/Cursor/Codex? [y/N] '
+    read -r INSTALL_MCP_ANSWER 2>/dev/null </dev/tty || INSTALL_MCP_ANSWER="n"
     case "$INSTALL_MCP_ANSWER" in
         [yY]|[yY][eE][sS]) INSTALL_MCP=true ;;
     esac
     echo ""
 fi
 
-step "Installing CCP ${BOLD}($MODE)${RESET}"
+if [ "$MODE" = client ]; then
+    step "Installing the CCP client"
+else
+    step "Installing the CCP server and client"
+fi
 mkdir -p "$INSTALL_DIR" || exit 1
 
 # Validate every destination before publishing the first component, for all
@@ -1719,6 +1796,10 @@ fi
 
 # The alias always executes the same installed client and follows its updates.
 install_ccp_alias
+
+if [ "$START_LOCAL" = true ]; then
+    start_local_setup || exit 1
+fi
 
 # ── MCP bridge ───────────────────────────────────────────────────────────────
 

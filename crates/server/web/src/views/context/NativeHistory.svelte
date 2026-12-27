@@ -91,10 +91,15 @@
       <div class="space-y-2">
         {#each page.items as item (item.ordinal)}
           <details class="rounded-md border" bind:open={open[item.ordinal]}>
-            <summary class="cursor-pointer px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">Record {item.ordinal} · {labels[item.source_table]}</summary>
+            <summary class="cursor-pointer px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <span class="mr-3 font-medium">Record {item.ordinal}</span> {labels[item.source_table]}
+            </summary>
             {#if open[item.ordinal]}
               <div class="space-y-2 border-t px-3 py-2">
-                <p class="text-xs break-all text-muted-foreground">Source table {item.source_table} · Original row key {item.source_key}</p>
+                <dl class="flex flex-wrap gap-x-6 gap-y-1 text-xs">
+                  <div><dt class="text-muted-foreground">Source table</dt><dd class="break-all">{item.source_table}</dd></div>
+                  <div><dt class="text-muted-foreground">Original row key</dt><dd class="break-all">{item.source_key}</dd></div>
+                </dl>
                 <div class={table.wrap}>
                   <table class={table.table}>
                     <thead class={table.head}><tr><th scope="col" class={table.headCell}>Original column</th><th scope="col" class={table.headCell}>Typed value</th></tr></thead>

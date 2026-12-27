@@ -8,7 +8,6 @@
     {value: 'light', label: 'Light', icon: Sun}, {value: 'dark', label: 'Dark', icon: Moon}, {value: 'system', label: 'System', icon: Monitor},
   ];
   // Swatches show each option's own colour, independent of the current theme.
-  // Swatches show each option's own colour, independent of the current theme.
   const accents: {value: Accent; label: string; swatch: string}[] = [
     {value: 'ink', label: 'Ink', swatch: 'bg-[oklch(0.1_0_0)] dark:bg-[oklch(0.985_0_0)]'},
     {value: 'cobalt', label: 'Cobalt', swatch: 'bg-[oklch(0.46_0.19_265)]'},
@@ -20,7 +19,7 @@
   const legend = 'mb-2 text-xs font-medium text-muted-foreground';
 </script>
 
-<Popover label="Appearance" class="w-72"
+<Popover label="Appearance" class="w-72 max-w-[calc(100vw-3rem)]"
   triggerClass="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
   {#snippet trigger()}<Palette class="size-4" />{/snippet}
   {#snippet children()}

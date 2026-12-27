@@ -1,73 +1,157 @@
 <script lang="ts">
-  // Shown when the session can no longer be used. It keeps any unsaved local work
-  // and pending write requests on screen so they can be copied before signing in again.
-  import {Copy, ArrowRight} from '@lucide/svelte';
+  import {tick} from 'svelte';
+  import {ChevronDown, CircleUserRound, Copy, LogIn} from '@lucide/svelte';
   import Button from '../lib/ui/Button.svelte';
-  import Textarea from '../lib/ui/Textarea.svelte';
-  import Field from '../lib/ui/Field.svelte';
+  import LoginView from './LoginView.svelte';
   import Secret from '../lib/ui/Secret.svelte';
+  import Textarea from '../lib/ui/Textarea.svelte';
   import RetainedAccess from './RetainedAccess.svelte';
+  import SessionRecovery from './SessionRecovery.svelte';
+  import Appearance from './Appearance.svelte';
+  import StageShader from './StageShader.svelte';
   import Logo from './Logo.svelte';
+  import Wordmark from './Wordmark.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
+  import {deletionTitle, tracked} from '../views/settings/deletion';
+  import WorkspaceAvatar from './WorkspaceAvatar.svelte';
   import DeletionTracker from '../views/DeletionTracker.svelte';
   import {app} from '../lib/app.svelte';
+  import {draftReview} from '../lib/drafts.js';
+  import {ownerKeyReminder} from '../lib/sessionRequests.js';
   import {viewLifetime} from '../lib/viewLifecycle.js';
+
   const scoped = viewLifetime(app);
-  const copyText = (value: string) => scoped().copyText(value);
-  const recovery = $derived(app.recoveryText());
-  // A create acknowledged right before the session check failed still
-  // surfaces its one-time owner key here; "Sign in again" must not drop it
-  // with no decision, so it counts as something to show and ask about too.
+  const recovery = $derived(app.canResumeDrafts ? draftReview(app.draft, app.drafts) : app.recoveryText());
   const ownerKey = $derived(app.createdWorkspace);
+  const reason = $derived(!ownerKey && app.lockMessage === ownerKeyReminder ? 'Workspace created.' : app.lockMessage);
   const accessSecret = $derived(app.accessSecret);
-  const deletionOnly = $derived(Boolean(app.deletion && (!app.pending || app.pending === app.deletion.reference)) && !recovery && !ownerKey && !accessSecret);
   const identity = $derived(app.session?.identity);
   const role = $derived(identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
-  const label = $derived(deletionOnly ? 'Return to sign in, keep deletion tracking' : (recovery || ownerKey || accessSecret) ? 'Discard local work and sign in' : 'Sign in again');
-</script>
-<div class="relative isolate flex min-h-svh flex-col items-center justify-center gap-10 overflow-hidden bg-background p-6">
-  <div class="login-dots pointer-events-none -z-10" aria-hidden="true"></div>
-  <div class="rise flex max-w-sm flex-col items-center text-center">
-    <div class="relative mb-7">
-      <div class="login-halo pointer-events-none absolute -inset-10 -z-10" aria-hidden="true"></div>
-      <Logo class="size-16 drop-shadow-[0_8px_18px_rgb(0_0_0/0.18)]" closed />
-    </div>
-    <h1 id="page-title" tabindex="-1" class="rounded-sm text-2xl font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">Session ended</h1>
-    <p role="alert" class="mt-2 text-sm text-pretty text-muted-foreground">{app.lockMessage}</p>
-    {#if app.waitingForWorkspaceCreate}
-      <p role="status" class="mt-3 text-sm text-muted-foreground">{app.accessWrites > 0 ? 'Waiting for the access action to finish.' : 'Waiting for the workspace create to finish.'}</p>
-    {/if}
-    {#if identity}
-      <p class="mt-4 text-xs text-muted-foreground">
-        Was signed in as <span class="font-medium text-foreground">{identity.principal_name}</span> · {role}
-      </p>
-    {/if}
-    {#if !recovery && !app.deletion && !ownerKey && !accessSecret}
-      <Button class="group mt-7 min-w-44" disabled={app.waitingForWorkspaceCreate} onclick={() => app.discardAndSignIn()}>
-        {label} <ArrowRight class="transition-transform duration-200 group-hover:translate-x-0.5" />
-      </Button>
-    {/if}
-  </div>
+  const workspaceId = $derived(identity?.scope.kind === 'workspace' ? identity.scope.workspace_id : undefined);
+  const workspace = $derived(app.workspace?.id === workspaceId ? app.workspace : null);
+  const deletion = $derived(tracked(scoped()));
+  const deletionOnly = $derived(Boolean(deletion && app.canSignInAgain));
+  const title = $derived.by(() => {
+    if (app.waitingForWorkspaceCreate) return 'Finishing up';
+    if (app.canResumeDrafts) return 'Resume your draft';
+    if (deletionOnly && deletion) return deletionTitle(deletion.receipt);
+    if (ownerKey) return 'Save your owner key';
+    if (accessSecret) return accessSecret.kind === 'enrollment_link' ? 'Save your link' : 'Save your key';
+    if (app.recoveryRequest) return 'Check your request';
+    return 'Sign in again';
+  });
 
-  {#if recovery || app.deletion || ownerKey || accessSecret}
-    <div class="rise rise-2 w-full max-w-2xl space-y-6 rounded-xl border bg-card/90 p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-12px_rgb(0_0_0/0.18)] backdrop-blur-sm dark:shadow-[0_0_0_1px_rgb(255_255_255/0.02),0_16px_40px_-16px_rgb(0_0_0/0.9)]">
-      <RetainedAccess />
-      {#if ownerKey}
-        <Secret title={`Workspace owner key for ${ownerKey.workspace_id}`} value={ownerKey.owner_key}
-          ondismiss={() => (app.createdWorkspace = null)} />
+  async function dismissKey() {
+    const visit = scoped();
+    app.createdWorkspace = null;
+    await tick();
+    visit.effect(() => document.getElementById('page-title')?.focus());
+  }
+
+  async function copyRecovery() {
+    const visit = scoped();
+    if (!await visit.copyText(recovery)) {
+      visit.effect(() => {
+        const field = document.getElementById('recovery');
+        if (field instanceof HTMLTextAreaElement) {
+          field.focus();
+          field.select();
+        }
+      });
+    }
+  }
+</script>
+
+{#snippet leave()}
+  <LoginView inline placeholder="Instance admin key" />
+{/snippet}
+
+{#snippet localCopy()}
+  <Textarea id="recovery" aria-label={app.recoveryRequest ? 'Local work and original request' : 'Saved draft'}
+    readonly value={recovery} rows={5}
+    class={['min-w-0 resize-none border-0! bg-transparent! px-0 leading-relaxed shadow-none!', app.recoveryRequest && 'font-mono text-xs']} />
+  <Button variant="outline" class="h-10 w-full" onclick={copyRecovery}>
+    <Copy aria-hidden="true" /> {app.canResumeDrafts ? 'Copy draft' : 'Copy local work'}
+  </Button>
+{/snippet}
+
+<div class="relative isolate flex min-h-svh flex-col bg-background">
+  <StageShader variant="tide" class="pointer-events-none absolute inset-x-0 bottom-0 -z-10" />
+  <header class="flex items-center justify-between gap-3 px-5 py-4 sm:px-9 sm:py-6">
+    <p class="min-w-0 text-sm leading-tight tracking-tight sm:text-base"><Wordmark /></p>
+    <div class="flex items-center gap-1 sm:gap-2">
+      {#if identity}
+        <Popover label="Previous session" class="w-72 max-w-[calc(100vw-5rem)]"
+          triggerClass="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground aria-expanded:bg-accent">
+          {#snippet trigger()}<CircleUserRound class="size-4" aria-hidden="true" />{/snippet}
+          {#snippet children()}
+            <div class="space-y-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+              <div class="flex items-center gap-2.5">
+                {#if workspaceId}<WorkspaceAvatar id={workspaceId} class="size-7" />{/if}
+                <div class="min-w-0">
+                  <p class="font-medium text-foreground"><bdi>{identity.principal_name}</bdi></p>
+                  <p class="text-xs">{role}{#if workspace} in <bdi>{workspace.name}</bdi>{/if}</p>
+                </div>
+              </div>
+              <p>{reason}</p>
+              <p class="font-mono text-xs">{location.host}</p>
+            </div>
+          {/snippet}
+        </Popover>
       {/if}
-      {#if recovery}
-        <div class="space-y-3">
-          <Field id="recovery" label="Unsaved local work and original write requests">
-            <Textarea id="recovery" readonly value={recovery} rows={10} class="font-mono text-xs" />
-          </Field>
-          {#if app.lockAdvice}<p class="text-sm text-muted-foreground">{app.lockAdvice}</p>{/if}
-        </div>
-      {/if}
-      <DeletionTracker />
-      <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        {#if recovery}<Button variant="outline" onclick={() => copyText(recovery)}><Copy /> Copy local work</Button>{/if}
-        <Button variant={deletionOnly ? 'default' : 'destructive'} disabled={app.waitingForWorkspaceCreate} onclick={() => app.discardAndSignIn()}>{label}</Button>
-      </div>
+      <Appearance />
     </div>
-  {/if}
+  </header>
+  <main class="mx-auto w-full max-w-[27rem] px-6 pt-[max(1.5rem,50svh-17rem)] pb-20 [overflow-wrap:anywhere]">
+    <Logo bare closed class="mx-auto mb-6 size-16 text-foreground sm:size-20" />
+    <h1 id="page-title" tabindex="-1" class="mx-auto w-fit rounded text-center text-[clamp(1.625rem,8.3vw,2.25rem)] leading-[1.12] font-medium tracking-[-0.04em] text-balance outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background">
+      {title}
+    </h1>
+
+    {#if app.waitingForWorkspaceCreate}
+      <p role="status" class="mt-3 text-center text-sm text-muted-foreground">{app.accessWrites > 0 ? 'Waiting for the access action to finish.' : 'Waiting for the workspace create to finish.'}</p>
+    {:else if app.canResumeDrafts}
+      <SessionRecovery note="Saved until you close or reload this tab." label="Review draft">
+        {#snippet action()}
+          <LoginView inline placeholder="Your original admin key" />
+        {/snippet}
+        {@render localCopy()}
+        <Button variant="ghost" class="h-11 w-full text-destructive hover:text-destructive"
+          disabled={app.waitingForWorkspaceCreate} onclick={() => app.discardAndSignIn()}>
+          Discard and sign in <LogIn aria-hidden="true" />
+        </Button>
+      </SessionRecovery>
+      <DeletionTracker />
+    {:else if deletionOnly}
+      <DeletionTracker action={leave} />
+    {:else if app.canSignInAgain}
+      <p id="key-hint" role="alert" class="mt-2 text-center text-[15px] leading-6 text-balance text-muted-foreground">{reason}</p>
+      <LoginView inline placeholder="Admin key" />
+    {:else}
+      <div class="mt-5 grid min-w-0 grid-cols-1 gap-4 text-sm">
+        <RetainedAccess />
+        {#if ownerKey}
+          <Secret title={`Workspace owner key for ${ownerKey.workspace_id}`} value={ownerKey.owner_key} ondismiss={dismissKey} plain />
+        {/if}
+        {#if recovery}
+          {#if app.lockAdvice}<p class="text-center text-balance text-muted-foreground">{app.lockAdvice}</p>{/if}
+          {#if app.recoveryRequest}
+            <details class="group">
+              <summary class="mx-auto flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 rounded outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                Original request <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+              </summary>
+              <div class="grid grid-cols-1 gap-2">{@render localCopy()}</div>
+            </details>
+          {:else}
+            {@render localCopy()}
+          {/if}
+        {/if}
+        <DeletionTracker />
+        <Button variant="ghost" class="h-11 w-full text-destructive hover:text-destructive"
+          disabled={app.waitingForWorkspaceCreate} onclick={() => app.discardAndSignIn()}>
+          Discard and sign in <LogIn aria-hidden="true" />
+        </Button>
+      </div>
+    {/if}
+  </main>
 </div>

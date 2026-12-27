@@ -37,6 +37,12 @@
   reloadView(app, () => load(after, false));
 
   async function read(revision: number) {
+    if (opened[revision]) {
+      const next = {...opened};
+      delete next[revision];
+      opened = next;
+      return;
+    }
     const snapshot = await app.read<Snapshot>(contentPath('entries/get'), {workspace_id: app.workspace?.id, entry_id: entryId, revision: exactRevision(revision)});
     opened = {...opened, [revision]: snapshot};
   }
@@ -53,11 +59,11 @@
         <Button variant="outline" size="sm" onclick={() => load(after)}><RotateCcw /> Retry</Button>
       </div>
     {:else if !page}
-      <span class="sr-only">Loading revisions</span><Delayed><div class="divide-y rounded-lg border" aria-hidden="true">{#each [0, 1, 2] as row (row)}<div class="flex items-center justify-between gap-4 px-3 py-3"><div class="space-y-1.5"><Skeleton class="h-3.5 w-28" /><Skeleton class="h-3 w-40 opacity-70" /></div><Skeleton class="h-7 w-16" /></div>{/each}</div></Delayed>
+      <span class="sr-only">Loading revisions</span><Delayed><div class="grid gap-2" aria-hidden="true">{#each [0, 1, 2] as row (row)}<div class="flex items-center justify-between gap-4 px-3 py-3"><div class="space-y-1.5"><Skeleton class="h-3.5 w-28" /><Skeleton class="h-3 w-40 opacity-70" /></div><Skeleton class="h-7 w-16" /></div>{/each}</div></Delayed>
     {:else if !page.items.length}
       <p class="text-sm text-muted-foreground">No recorded revisions on this page.</p>
     {:else}
-      <ol class="divide-y">
+      <ol class="grid gap-1">
         {#each page.items as revision (revision.revision)}
           <li class="space-y-2 py-3 first:pt-0 last:pb-0">
             <div class="flex flex-wrap items-center justify-between gap-2">
@@ -65,10 +71,13 @@
                 <span class="text-sm font-medium tabular">Revision {revision.revision}</span>
                 <Badge tone="neutral">{revision.action}</Badge>
               </div>
-              <Button variant="ghost" size="sm" busy={app.working(`revision-${revision.revision}`)}
-                onclick={() => app.run(() => read(revision.revision), `revision-${revision.revision}`)}>Read this revision</Button>
+              <Button variant="ghost" size="sm" busy={app.working(`revision-${revision.revision}`)} aria-expanded={Boolean(opened[revision.revision])}
+                onclick={() => app.run(() => read(revision.revision), `revision-${revision.revision}`)}>{opened[revision.revision] ? 'Hide revision' : 'Read this revision'}</Button>
             </div>
-            <p class="text-xs text-muted-foreground">{stamp(revision.recorded_at)} · <span class="break-all">{actorText(revision)}</span></p>
+            <p class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>{stamp(revision.recorded_at)}</span>
+              <span class="break-all">By {actorText(revision)}</span>
+            </p>
             {#if revision.agent}<p class="text-xs text-muted-foreground">Agent label (self-reported): {revision.agent}</p>{/if}
             {#if opened[revision.revision]}
               {@const content = opened[revision.revision]!.content}

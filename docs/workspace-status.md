@@ -116,14 +116,18 @@ the larger entry-mutation budget. Bearer headers on client mTLS are rejected.
 
 ## Inspect reported work in the desktop panel
 
-Choose a workspace, then **Reported work**. The view displays the registered
-client UUID/name, optional self-reported agent label, exact message, original
-report time, revision and slot ID. “Fresh at last read” and “Stale at last read”
-refer to the displayed server observation time and threshold. They are not
-present-tense liveness or completion claims. Use **Read current status messages**
-to make another observation; there is no automatic polling or contact collection.
+Choose a workspace, then **Reported work**. Search by client name, agent
+label, message, client ID or status ID. Expand a row to see the full message,
+original report time, revision and identifiers. The optional agent label
+comes from the client.
 
-Use **Next status messages** and **First status messages** for independent pages.
+**Fresh** and **Stale** describe the last server check. The time beside
+each message is relative to that check. Open the help icon to see the
+threshold. Use **Refresh** for another observation. The panel does not
+poll, collect contacts or infer whether a client is online or finished.
+
+Search and filter counts apply to the loaded page of up to 32 reports.
+Use **Next** and **First** to change pages.
 An unavailable or mismatched response is shown as unavailable, never as an empty
 workspace. Stale messages retain their last text/time until an authorized client
 updates them or a client/scoped admin explicitly clears them. Global keys can read all workspaces; scoped
@@ -131,7 +135,7 @@ keys read only their own. Archived workspaces remain readable. The human view
 publishes no client status. A matching workspace owner/admin key shows a per-message
 **Clear status message** action while the workspace is active.
 
-Reported work is separate from recorded entry revisions in **Context & history**.
+Reported work is separate from recorded entry revisions in **Context**.
 Labels and messages render as literal text. Workspace, key and tab changes retain
 the existing dirty-draft guard and current-session checks. The browser stores no
 status messages, identities or drafts in persistent browser storage.
@@ -206,8 +210,9 @@ for migration and rollback limits.
 
 ## Clear a message as a workspace administrator
 
-Workspace owners/admins can use **Clear status message** on a row in **Reported
-work**. Confirm the exact workspace, status, owning client and revision. The action
+Workspace owners/admins can expand a row in **Reported work** and choose
+**Clear status message**. Review the message and expand **Target details**
+to check the workspace, status, owning client and revision. The action
 removes current text and its agent label, keeps client ownership, and records a
 body-free administrator receipt/audit entry. Disabled or revoked authors’ stored
 messages can still be cleared by a current scoped administrator. The original
@@ -224,16 +229,17 @@ Current scope/archive failures are 403. SQL failures return sanitized 503 with n
 partial head, receipt or audit commit. API1, schema23 and profile5 are unchanged.
 
 The browser retains the original operation UUID, revision, body and session if
-its response is unconfirmed. **Check / retry exact status clear** deliberately
+its response is unconfirmed. **Retry exact clear** deliberately
 resends only that request with the original key/session; there is no automatic
 retry. An exact authorized retry returns its historical receipt even after the
 client has published a later message, without clearing that later message. Current
 authority is checked again, so archive, role loss or key revocation block replay.
 
-**Read separate status observation** does not attribute or cancel an uncertain
+**Check current status** does not attribute or cancel an uncertain
 request. Copy/forget/discard controls remove only local state and never claim
 server cancellation. Conflicts require a deliberate new decision after preserving
-or discarding the original intent. A confirmed receipt is acknowledged before
-later session/current-state reads; failed checks retain the confirmed IDs. Drafts
+or discarding the original intent. Once the clear is confirmed, the panel
+keeps the receipt and refreshes the same page. Expand **Clear confirmed**
+to see the receipt, even if the refresh fails. Drafts
 and unconfirmed requests block navigation. Reloading or explicitly discarding the
 page loses this in-memory recovery copy; no durable browser queue is provided.

@@ -3,32 +3,32 @@
   // The entry fields and the separate append note are tracked apart; the
   // recovery copy (app.draft) is recomputed from both on every change.
   import {untrack} from 'svelte';
-  import {Archive, History, DatabaseZap, RotateCcw, Send} from '@lucide/svelte';
-  import Alert from '../../lib/ui/Alert.svelte';
-  import Badge from '../../lib/ui/Badge.svelte';
+  import {Archive, ChevronDown, Copy, DatabaseZap, History, MessageSquarePlus, Pencil, Send} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Input from '../../lib/ui/Input.svelte';
   import Textarea from '../../lib/ui/Textarea.svelte';
-  import Separator from '../../lib/ui/Separator.svelte';
+  import {relative, stamp} from '../../lib/notify.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
   import {exactRevision} from '../../lib/model.js';
   import PendingWrite from './PendingWrite.svelte';
+  import LibraryMark from './LibraryMark.svelte';
   import EntryMeta from './EntryMeta.svelte';
   import EntryHistory from './EntryHistory.svelte';
   import NativeHistory from './NativeHistory.svelte';
   import {contentPath, focusId, type EntryReceipt, type HeldIntent, type Snapshot} from './content';
   import {actionOf, sendEntryWrite, startEntryWrite, type EntryChange} from './entryWrite';
+  import type {EntryDraft} from './entryDraft.js';
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
-  let {snapshot, bookId, onwritten, onreload}: {
-    snapshot: Snapshot | null; bookId: string;
+  let {snapshot, bookId, restored, onwritten, onreload, oncancel}: {
+    snapshot: Snapshot | null; bookId: string; restored?: EntryDraft;
     onwritten: (action: EntryChange['action'], receipt: EntryReceipt) => Promise<void>;
-    onreload: () => Promise<void>;
+    onreload: () => Promise<void>; oncancel?: () => void;
   } = $props();
 
   const initial = untrack(() => snapshot);
@@ -40,16 +40,18 @@
   });
   const writable = $derived(app.writable());
 
-  let name = $state('');
-  let description = $state(untrack(() => original.description));
-  let labels = $state(untrack(() => original.labels));
-  let text = $state(untrack(() => original.text));
-  let note = $state('');
-  let noteOpen = $state(false);
+  // Keep the fresh server snapshot as the baseline for edits and discards.
+  const draft = untrack(() => restored);
+  let editing = $state(!initial || Boolean(draft?.entry));
+  let name = $state(draft?.entry?.name ?? '');
+  let description = $state(draft?.entry?.description ?? untrack(() => original.description));
+  let labels = $state(draft?.entry?.labels ?? untrack(() => original.labels));
+  let text = $state(draft?.entry?.text ?? untrack(() => original.text));
+  let note = $state(draft?.append_note ?? '');
+  let noteOpen = $state(Boolean(draft?.append_note));
   let unconfirmed = $state.raw<{intent: HeldIntent; error: string} | null>(null);
   let forgotten = $state(false);
-  let historyShown = $state(0);
-  let sourceShown = $state(0);
+  let history = $state<'revisions' | 'source' | null>(null);
 
   const reader = new ReadTask(app);
   async function reloadMounted() {
@@ -68,7 +70,8 @@
   }
   reloadView(app, reloadMounted);
 
-  const frozen = $derived(!writable || app.pending !== null);
+  const frozen = $derived(!writable || app.pending !== null || app.working('entry-save') || app.working('entry-append')
+    || app.working('entry-reload') || app.working('entry-pending-retry') || app.working('entry-archive'));
   const entryChanged = $derived(entry
     ? description !== original.description || labels !== original.labels || text !== original.text
     : Boolean(name || description || labels || text));
@@ -78,12 +81,14 @@
     const hasNote = note.trim() !== '';
     if (!entryChanged && !hasNote) { app.clean(); return; }
     app.setDraft(JSON.stringify({
+      workspace_id: app.workspace?.id, book_id: bookId, entry_id: entry?.id ?? null, base_revision: entry?.revision ?? null,
       ...(entryChanged ? {entry: {name: entry?.name ?? name, description, labels, text}} : {}),
       ...(hasNote ? {append_note: note} : {}),
     }, null, 2));
   }
 
   async function write(change: EntryChange) {
+    if (forgotten && !await confirmAction({title: 'Send another write?', body: 'The earlier write may already have succeeded. Check the saved entry first to avoid a duplicate.', confirm: 'Send another write'})) return;
     const intent = await startEntryWrite(app, change);
     await send(intent);
   }
@@ -105,6 +110,7 @@
 
   function save(event: SubmitEvent) {
     event.preventDefault();
+    if (frozen || (entry && !entryChanged)) return;
     void app.run(async () => {
       if (note.trim()) throw new Error('Append or discard your separate note before saving entry edits.');
       const content = {description, labels: labels.split('\n').filter(Boolean), text};
@@ -117,7 +123,7 @@
   function append(event: SubmitEvent) {
     event.preventDefault();
     const target = entry;
-    if (!target) return;
+    if (!target || frozen || !note.trim()) return;
     void app.run(async () => {
       // A full edit and a separate append must not silently discard each other.
       if (entryChanged) throw new Error('Save or discard entry edits before appending.');
@@ -127,7 +133,7 @@
 
   function archive() {
     const target = entry;
-    if (!target) return;
+    if (!target || frozen) return;
     void app.run(async () => {
       if (!app.mayLeave()) return;
       const ok = await confirmAction({title: 'Archive this entry?', body: 'Its body and history become unavailable until it is restored.', confirm: 'Archive entry', destructive: true});
@@ -136,24 +142,47 @@
   }
 
   function discard() {
+    if (entry && !entryChanged && !forgotten && !app.pending) {
+      editing = false;
+      void focusId(app, 'entry-edit');
+      return;
+    }
     void app.run(async () => {
       if (app.pending) { notice('Resolve or explicitly forget the uncertain write first.', 'warning'); return; }
+      if (entry && editing && note.trim()) {
+        if (entryChanged && !await confirmAction({title: 'Discard entry edits?', body: 'Your separate note will stay here.', confirm: 'Discard edits', destructive: true})) return;
+        description = original.description;
+        labels = original.labels;
+        text = original.text;
+        editing = false;
+        noteOpen = true;
+        sync();
+        void focusId(app, 'entry-note');
+        return;
+      }
       if (app.dirty) {
         const ok = await confirmAction(entry
-          ? {title: 'Discard edits and reload?', body: 'Unsaved edits and any append note are discarded, then the latest revision is read.', confirm: 'Discard and reload', destructive: true}
-          : {title: 'Discard this new entry?', body: 'The unsaved entry is discarded. Nothing was sent to the server.', confirm: 'Discard', destructive: true});
+          ? {title: 'Discard edits and reload?', body: 'Replace local changes with the latest saved revision.', confirm: 'Discard and reload', destructive: true}
+          : {title: 'Discard this new entry?', body: 'This removes your draft from this tab.', confirm: 'Discard', destructive: true});
         if (!ok) return;
       }
-      // Keep the draft until the latest snapshot is successfully read.
-      if (entry) await onreload();
-      else { name = ''; description = ''; labels = ''; text = ''; note = ''; }
+      if (entry) {
+        // A successful reload can remount this pane before the await returns.
+        // Clear only the matching draft, never a later edit or another session.
+        const session = app.forSession(), submitted = app.draft;
+        await onreload();
+        if (session.isCurrent() && !session.locked && !session.pending && session.draft === submitted) session.clean();
+        return;
+      }
+      name = ''; description = ''; labels = ''; text = ''; note = '';
       forgotten = false;
       app.clean();
+      oncancel?.();
     }, 'entry-reload');
   }
 
   async function discardNote() {
-    if (app.pending) { notice('Resolve or explicitly forget the uncertain write first.', 'warning'); return; }
+    if (frozen) return;
     if (note && !(await confirmAction({title: 'Discard the append note?', body: 'The unsaved note is removed. Entry edits are kept.', confirm: 'Discard note', destructive: true}))) return;
     note = '';
     noteOpen = false;
@@ -161,16 +190,36 @@
     void focusId(app, 'entry-note-summary');
   }
 
+  async function copyBody() {
+    if (await app.copyText(original.text)) return;
+    app.effect(() => {
+      const body = document.getElementById('entry-body');
+      if (body) window.getSelection()?.selectAllChildren(body);
+    });
+  }
+
+  function edit() {
+    if (frozen) return;
+    editing = true;
+    void focusId(app, 'entry-text');
+  }
+
+  function toggleNote() {
+    if (frozen) return;
+    noteOpen = !noteOpen;
+    if (noteOpen) void focusId(app, 'entry-note');
+  }
+
   function retry() {
     const held = unconfirmed;
-    if (held) void app.run(() => send(held.intent), 'entry-pending-retry');
+    if (held && app.pending === held.intent) void app.run(() => send(held.intent), 'entry-pending-retry');
   }
 
   async function forget() {
     const held = unconfirmed;
-    if (!held) return;
+    if (!held || app.busy || app.pending !== held.intent) return;
     const ok = await confirmAction({title: 'Forget this local attempt?', body: 'It may already have completed, and forgetting does not cancel it. Copy the original request first if you need it.', confirm: 'Forget attempt', destructive: true});
-    if (!ok) return;
+    if (!ok || app.busy || app.pending !== held.intent) return;
     app.pending = null;
     unconfirmed = null;
     forgotten = true;
@@ -181,80 +230,170 @@
   }
 </script>
 
-<article class="space-y-5" aria-labelledby="context-detail-title">
-  <div class="flex flex-wrap items-start justify-between gap-3">
-    <div class="min-w-0 space-y-1">
-      <h2 id="context-detail-title" tabindex="-1" class="text-lg leading-tight font-semibold tracking-tight break-words outline-none">{entry ? entry.name : 'New entry'}</h2>
-      {#if !entry}<p class="text-sm text-muted-foreground">Created in the selected book.</p>{/if}
-    </div>
-    {#if entry}<Badge tone="outline" class="tabular">Revision {entry.revision}</Badge>{/if}
-  </div>
+{#snippet details()}
+  {#if entry}
+    <details class="group">
+      <summary class="flex min-h-8 cursor-pointer list-none items-center gap-3 rounded text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <span class="flex flex-wrap gap-x-4 gap-y-1">
+          <span class="tabular">Revision {entry.revision}</span>
+          <time class="group-open:hidden" title={stamp(entry.updated_at)} datetime={new Date(entry.updated_at * 1000).toISOString()}>Updated {relative(entry.updated_at)}</time>
+        </span>
+        <span class="ml-auto inline-flex shrink-0 items-center gap-1 font-medium">Details <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" /></span>
+      </summary>
+      <div class="pt-2"><EntryMeta {entry} /></div>
+    </details>
+  {/if}
+{/snippet}
 
-  {#if entry}<EntryMeta {entry} />{/if}
-  {#if !writable}<Alert>Read-only with this key or workspace state.</Alert>{/if}
+{#snippet actionLabel(full: string, short: string)}
+  <span class="@max-[26rem]/entry:sr-only">{full}</span>
+  <span class="@min-[26rem]/entry:hidden" aria-hidden="true">{short}</span>
+{/snippet}
+
+<article class="@container/entry min-w-0 space-y-5 [overflow-wrap:anywhere]" aria-labelledby="context-detail-title">
+  <header class="flex flex-wrap items-start justify-between gap-x-5 gap-y-4">
+    <div class="min-w-0 flex-1 basis-56">
+      <h2 id="context-detail-title" tabindex="-1" class="scroll-mt-24 text-xl leading-snug font-semibold tracking-tight outline-none">
+        {#if entry}<bdi>{entry.name}</bdi>{:else}New entry{/if}
+      </h2>
+      {#if !editing && original.description}
+        <p class="mt-1 max-w-prose text-sm leading-relaxed whitespace-pre-wrap text-muted-foreground" dir="auto">{original.description}</p>
+      {/if}
+      {#if !editing && original.labels}
+        <ul class="mt-3 flex flex-wrap gap-1.5" aria-label="Labels">
+          {#each original.labels.split('\n') as label, i (i)}
+            <li class="max-w-full rounded bg-muted px-2 py-1 text-xs font-medium"><bdi>{label}</bdi></li>
+          {/each}
+        </ul>
+      {/if}
+    </div>
+    {#if entry && writable}
+      <div class="flex flex-wrap items-center gap-2">
+        {#if !editing}
+          <Button id="entry-edit" size="sm" class="min-h-9" onclick={edit} disabled={frozen}>
+            <Pencil aria-hidden="true" /> Edit entry
+          </Button>
+        {/if}
+        <Button id="entry-note-summary" variant="ghost" size="sm" class="min-h-9" aria-expanded={noteOpen}
+          aria-controls={noteOpen ? 'entry-note-form' : undefined} onclick={toggleNote} disabled={frozen}>
+          <MessageSquarePlus aria-hidden="true" />
+          {note.trim() ? 'Unsaved note' : 'Append a note'}
+          <ChevronDown class={['size-3.5', noteOpen && 'rotate-180']} aria-hidden="true" />
+        </Button>
+      </div>
+    {/if}
+  </header>
+
   {#if unconfirmed}
     <PendingWrite id="entry-pending" intent={unconfirmed.intent} error={unconfirmed.error} onretry={retry} onforget={forget} />
   {/if}
   {#if forgotten}
-    <p id="entry-forgotten" tabindex="-1" class="rounded-md border border-warning/35 bg-warning/[0.06] px-3 py-2 text-sm outline-none">
-      Local attempt forgotten. It may still have completed. Copy your text before you discard or reload the editor.
-    </p>
+    <div id="entry-forgotten" tabindex="-1" class="space-y-2 text-sm text-warning-text outline-none">
+      <p>The write may have succeeded. Copy your changes before reloading.</p>
+      {#if entry && !editing}
+        <Button variant="outline" busy={app.working('entry-reload')} onclick={discard}>Discard edits and reload</Button>
+      {/if}
+    </div>
   {/if}
 
-  <form class="grid gap-4" onsubmit={save} oninput={sync}>
-    {#if !entry}
-      <Field id="entry-name" label="Entry name">
-        <Input id="entry-name" bind:value={name} required readonly={frozen} autocomplete="off" />
+  {#if entry && noteOpen}
+    <form id="entry-note-form" class="grid grid-cols-1 gap-3" onsubmit={append} oninput={sync}>
+      <Field id="entry-note" label="Note" hint="Appends exactly as typed. Start with a line break for a new paragraph.">
+        <Textarea id="entry-note" bind:value={note} required readonly={frozen} rows={4} aria-describedby="entry-note-hint" />
       </Field>
-    {/if}
-    <Field id="entry-description" label="Description">
-      <Input id="entry-description" bind:value={description} readonly={frozen} autocomplete="off" />
-    </Field>
-    <Field id="entry-labels" label="Labels" hint="One label per line.">
-      <Textarea id="entry-labels" bind:value={labels} readonly={frozen} rows={2} class="min-h-0" aria-describedby="entry-labels-hint" />
-    </Field>
-    <Field id="entry-text" label="Entry text">
-      <Textarea id="entry-text" bind:value={text} readonly={frozen} rows={14} class="font-mono text-[13px] leading-relaxed" />
-    </Field>
-    {#if writable}
+      {#if entryChanged}
+        <p role="status" class="text-sm text-muted-foreground">{note.trim() ? 'Discard the entry edits to append this note.' : 'Save or discard your entry edits before appending.'}</p>
+      {/if}
       <div class="flex flex-wrap justify-end gap-2">
-        <Button variant="outline" busy={app.working('entry-reload')} onclick={discard}><RotateCcw /> {entry ? 'Discard edits and reload' : 'Discard draft'}</Button>
-        <Button type="submit" busy={app.working('entry-save')}>{entry ? 'Save new revision' : 'Create entry'}</Button>
+        <Button variant="ghost" onclick={discardNote} disabled={frozen}>{note.trim() ? 'Discard note' : 'Cancel note'}</Button>
+        {#if writable}
+          <Button type="submit" busy={app.working('entry-append')} disabled={frozen || entryChanged || !note.trim()}>
+            <Send aria-hidden="true" /> Append note
+          </Button>
+        {/if}
       </div>
-    {/if}
-  </form>
+    </form>
+  {/if}
 
-  {#if entry && writable}
-    <Separator />
-    <details bind:open={noteOpen} class="group rounded-lg border">
-      <summary id="entry-note-summary" class="cursor-pointer rounded-lg px-4 py-3 text-sm font-medium outline-none select-none focus-visible:ring-2 focus-visible:ring-ring">
-        Append a note {#if note.trim()}<span class="font-normal text-muted-foreground">(unsaved)</span>{/if}
-      </summary>
-      <form class="grid gap-3 px-4 pb-4" onsubmit={append} oninput={sync}>
-        <Field id="entry-note" label="Contribution" hint="Appended as a new revision without changing the fields above.">
-          <Textarea id="entry-note" bind:value={note} required readonly={frozen} rows={4} aria-describedby="entry-note-hint" />
+  {#if editing}
+    {@render details()}
+    <form class="grid grid-cols-1 gap-4" onsubmit={save} oninput={sync}>
+      {#if !entry}
+        <Field id="entry-name" label="Entry name">
+          <Input id="entry-name" bind:value={name} required readonly={frozen} autocomplete="off" />
         </Field>
-        <div class="flex flex-wrap justify-end gap-2">
-          <Button variant="ghost" onclick={discardNote}>Discard note</Button>
-          <Button type="submit" variant="secondary" busy={app.working('entry-append')}><Send /> Append note</Button>
+      {/if}
+      <Field id="entry-text" label="Entry text">
+        <Textarea id="entry-text" bind:value={text} readonly={frozen} rows={10} class="leading-relaxed" />
+      </Field>
+      <details class="group" open={Boolean(draft?.entry && (draft.entry.labels || draft.entry.description))}>
+        <summary class="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+          Description and labels <ChevronDown class="size-4 group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div class="mt-3 grid grid-cols-1 gap-4">
+          <Field id="entry-description" label="Description">
+            <Input id="entry-description" bind:value={description} readonly={frozen} autocomplete="off" />
+          </Field>
+          <Field id="entry-labels" label="Labels" hint="One label per line.">
+            <Textarea id="entry-labels" bind:value={labels} readonly={frozen} rows={2} class="min-h-0" aria-describedby="entry-labels-hint" />
+          </Field>
         </div>
-      </form>
-    </details>
+      </details>
+      {#if note.trim()}
+        <p class="text-sm text-muted-foreground">Discard the separate note to save these edits.</p>
+      {/if}
+      {#if writable}
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <Button variant="ghost" busy={app.working('entry-reload')} disabled={frozen} onclick={discard}>
+            {#if !entry}{entryChanged ? 'Discard draft' : 'Cancel'}{:else if !entryChanged && !forgotten}Cancel{:else if note.trim()}Discard edits{:else}Discard edits and reload{/if}
+          </Button>
+          <Button type="submit" busy={app.working('entry-save')} disabled={frozen || Boolean(note.trim()) || Boolean(entry && !entryChanged)}>
+            {entry ? 'Save new revision' : 'Create entry'}
+          </Button>
+        </div>
+      {/if}
+    </form>
+  {:else if entry}
+    <section class="space-y-4 rounded-2xl bg-muted/65 px-4 py-3 @min-[28rem]/entry:px-6 @min-[28rem]/entry:py-4 dark:bg-muted/50" aria-labelledby="entry-text-title">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 id="entry-text-title" class="flex items-center gap-2 text-sm font-semibold">
+          <LibraryMark kind="entry" id={entry.id} inline /> Entry text
+        </h3>
+        {#if original.text}
+          <Button variant="ghost" size="sm" class="-mr-2 min-h-9 px-2 text-muted-foreground" onclick={copyBody}>
+            <Copy aria-hidden="true" /> Copy text
+          </Button>
+        {/if}
+      </div>
+      {#if original.text}
+        <p id="entry-body" class="max-w-prose text-base leading-7 whitespace-pre-wrap" dir="auto">{original.text}</p>
+      {:else}
+        <p class="text-sm text-muted-foreground">No entry text.</p>
+      {/if}
+      {@render details()}
+    </section>
   {/if}
 
   {#if entry}
-    <div class="flex flex-wrap items-center gap-2">
-      <Button variant="outline" size="sm" onclick={() => (historyShown += 1)}><History /> Revision history</Button>
-      <Button variant="outline" size="sm" onclick={() => (sourceShown += 1)}><DatabaseZap /> Source history</Button>
+    <div class="-mx-2 flex flex-wrap items-center gap-1">
+      <Button variant="ghost" size="sm" class="min-h-9 px-2 text-muted-foreground" aria-expanded={history === 'revisions'}
+        onclick={() => (history = history === 'revisions' ? null : 'revisions')}>
+        <History aria-hidden="true" /> {@render actionLabel('Revision history', 'History')}
+      </Button>
+      <Button variant="ghost" size="sm" class="min-h-9 px-2 text-muted-foreground" aria-expanded={history === 'source'}
+        onclick={() => (history = history === 'source' ? null : 'source')}>
+        <DatabaseZap aria-hidden="true" /> {@render actionLabel('Source history', 'Source')}
+      </Button>
       {#if writable}
-        <Button variant="ghost" size="sm" class="ml-auto text-destructive hover:text-destructive" busy={app.working('entry-archive')} onclick={archive}><Archive /> Archive entry</Button>
+        <Button variant="ghost" size="sm" class="ml-auto min-h-9 px-2 text-muted-foreground hover:text-destructive" busy={app.working('entry-archive')} disabled={frozen} onclick={archive}>
+          <Archive aria-hidden="true" /> {@render actionLabel('Archive entry', 'Archive')}
+        </Button>
       {/if}
     </div>
-    {#if historyShown}
-      {#key historyShown}<EntryHistory entryId={entry.id} />{/key}
-    {/if}
-    {#if sourceShown}
-      {#key sourceShown}<NativeHistory entryId={entry.id} />{/key}
+    {#if history}
+      <div class="[&>section]:border-0 [&>section]:p-0">
+        {#if history === 'revisions'}<EntryHistory entryId={entry.id} />{:else}<NativeHistory entryId={entry.id} />{/if}
+      </div>
     {/if}
   {/if}
 </article>

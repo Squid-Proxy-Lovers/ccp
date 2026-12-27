@@ -25,6 +25,10 @@ draft implementation separate from a production rollout.
 
 ## Prepare and start
 
+For a fresh instance, use [one-command setup](workspace-foundation.md#start-an-instance-in-one-command)
+and keep access private until you have saved both keys. The following steps
+cover the separate `workspace-serve` workflow.
+
 Complete [local administration setup](local-workspace-administration.md) and
 [instance TLS setup](instance-tls-identity.md) first. Keep a complete matching
 backup. Choose names that clients will actually verify, including `127.0.0.1`
@@ -68,6 +72,36 @@ headers is not supported; a pass-through connection must preserve the actual
 client TLS peer. Server-leaf renewal remains the separate local
 [renewal command](server-certificate-renewal.md) and requires the runtime to stop.
 There is no automatic OS/browser trust installation or server update.
+
+## First-boot setup
+
+`ccp-server up` prints an HTTPS URL ending in `/admin/setup` while setup is
+pending. **Anyone who can reach a pending server can claim it.** Restrict
+access to the intended operator until setup completes, including when
+[upgrading an unclaimed instance or publishing Docker ports](workspace-foundation.md#start-an-instance-in-one-command).
+
+Both setup endpoints require a JSON POST over HTTPS with a matching `Origin`,
+`Content-Type: application/json` and `X-CCP-CSRF: setup`. Omit the
+`Authorization` header and query string. The bodies accept only the fields shown.
+
+- `POST /api/v1/setup/claim` with `{"operator":"Alice","workspace":"Main"}`
+  creates the first owner and workspace in one transaction. The successful
+  response returns `instance_id`, `workspace_id`, `principal_id`,
+  `instance_admin_key` and `workspace_owner_key` in `data`. Save both keys'
+  `id` and `secret` fields privately. Only the first successful claim returns
+  the secrets. Sign in separately with the key for the scope you need.
+- `POST /api/v1/setup/status` with `{}` checks whether setup is still pending.
+  HTTP 200 returns `data.pending` set to `true` and `data.instance_id`.
+  This check is optional and reserves nothing. Both endpoints return HTTP 409
+  once setup has completed, including after a restart.
+
+If a claim response is lost, check status before submitting again. If setup
+completed and you lack the keys, stop the server and
+[inspect the identities and replace lost keys](local-workspace-administration.md#find-the-existing-identities).
+
+When upgrading a setup client, remove the call to `/api/v1/setup/verify` and
+the `code` field from the claim. The old verification endpoint has been removed
+and the new setup URL has no fragment. Existing owners keep their keys.
 
 ## Optional WebSocket carriers
 
@@ -129,6 +163,7 @@ inner TLS peer.
 | Listener | Method and path | Authority and result |
 | --- | --- | --- |
 | HTTPS or client mTLS | `GET /api/v1/health` | Public instance UUID and API version; the client listener still requires its TLS certificate |
+| HTTPS | `POST /api/v1/setup/status` or `/api/v1/setup/claim` | [First-boot setup](#first-boot-setup) on an unclaimed instance |
 | HTTPS or client mTLS | `GET /api/v1/software-info` | Public instance UUID, package version, native wire and workspace API contracts; no content/admin authority or database access; client listener still requires its TLS certificate |
 | HTTPS | `GET /api/v1/admin/workspaces` | Current scoped admin Bearer key; accessible workspace metadata only |
 | HTTPS | `POST /api/v1/admin/workspaces/create` or `/first-owner` | Current instance key; atomic workspace/first-owner key provisioning |

@@ -166,16 +166,7 @@ async fn browser_input_is_strict_bounded_and_failed_login_keeps_existing_session
         let value = json_reply(response, status).await;
         assert!(!value.to_string().contains("PRIVATE_KEY"));
     }
-    let response = public
-        .post(f.url(LOGIN))
-        .header("origin", origin(&f))
-        .header("x-ccp-csrf", "login")
-        .header("content-type", "application/json")
-        .body("x".repeat(64 * 1024 + 1))
-        .send()
-        .await
-        .unwrap();
-    code(&json_reply(response, 413).await, "request_too_large");
+    assert_oversized_login_rejected(&f).await;
     code(
         &json_reply(
             public
@@ -197,6 +188,38 @@ async fn browser_input_is_strict_bounded_and_failed_login_keeps_existing_session
     code(&status(&f, &cookie, 401).await, "unauthorized");
     assert!(status(&f, &replaced, 200).await["data"]["identity"].is_object());
     f.finish().await;
+}
+
+async fn assert_oversized_login_rejected(f: &Fixture) {
+    let headers = format!(
+        "POST {LOGIN} HTTP/1.1\r\nHost: {}\r\nOrigin: {}\r\nX-CCP-CSRF: login\r\nContent-Type: application/json\r\n",
+        f.startup.https_address,
+        origin(f)
+    );
+    let size = 64 * 1024 + 1;
+    // A known oversized length must return 413 before reading the body.
+    // Uploading at the same time can race the server closing the connection.
+    let mut declared = Wire::connect(f, None).await;
+    declared
+        .send(&format!("{headers}Content-Length: {size}\r\n\r\n"))
+        .await;
+    let (status, reply) = declared.response().await;
+    assert_eq!(status, 413);
+    assert_eq!(reply["api_version"], 1);
+    code(&reply, "request_too_large");
+
+    // Also send the full oversized payload without announcing its length.
+    let mut streamed = Wire::connect(f, None).await;
+    streamed
+        .send(&format!(
+            "{headers}Transfer-Encoding: chunked\r\n\r\n{size:x}\r\n{}\r\n0\r\n\r\n",
+            "x".repeat(size)
+        ))
+        .await;
+    let (status, reply) = streamed.response().await;
+    assert_eq!(status, 413);
+    assert_eq!(reply["api_version"], 1);
+    code(&reply, "request_too_large");
 }
 
 async fn mtls_ignores_browser_authority(f: &Fixture, client: &Client, cookie: &str, csrf: &str) {

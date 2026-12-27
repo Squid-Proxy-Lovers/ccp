@@ -35,14 +35,23 @@ export async function copyText(value: string, notify: typeof notice = captureNot
   }
 }
 
+// Reuse the locale formatters across rows. Keep timestamps and "now" per call.
+let dateFormat: Intl.DateTimeFormat | undefined;
+let relativeFormat: Intl.RelativeTimeFormat | undefined;
+const timeSteps: [Intl.RelativeTimeFormatUnit, number][] = [
+  ['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60],
+];
+
 export function stamp(seconds: number): string {
-  return new Date(seconds * 1000).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+  const date = new Date(seconds * 1000);
+  if (Number.isNaN(date.getTime())) return date.toString();
+  dateFormat ??= new Intl.DateTimeFormat(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+  return dateFormat.format(date);
 }
 
 export function relative(seconds: number, now = Date.now()): string {
   const delta = Math.round((seconds * 1000 - now) / 1000);
-  const format = new Intl.RelativeTimeFormat(undefined, {numeric: 'auto'});
-  const steps: [Intl.RelativeTimeFormatUnit, number][] = [['year', 31536000], ['month', 2592000], ['week', 604800], ['day', 86400], ['hour', 3600], ['minute', 60]];
-  for (const [unit, size] of steps) if (Math.abs(delta) >= size) return format.format(Math.round(delta / size), unit);
-  return format.format(delta, 'second');
+  relativeFormat ??= new Intl.RelativeTimeFormat(undefined, {numeric: 'auto'});
+  for (const [unit, size] of timeSteps) if (Math.abs(delta) >= size) return relativeFormat.format(Math.round(delta / size), unit);
+  return relativeFormat.format(delta, 'second');
 }

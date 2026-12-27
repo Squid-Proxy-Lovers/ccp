@@ -53,7 +53,7 @@ export interface Wording {
   localTitle: string; localBody: string; localLabel: string; copyLocal: string;
   rereadLocal?: string;
   discardLocal: string; discardConfirm: string;
-  discardedTitle: string; discardedBody: string; discardedNotice?: string;
+  discardedTitle: string; discardedBody: string;
   reread: string;
 }
 
@@ -67,62 +67,41 @@ export type Report = (outcome: Outcome) => void;
 export const roles = [{value: 'read', label: 'Read only'}, {value: 'read_write', label: 'Read / write'}];
 export const roleLabel = (role: string) => role === 'read_write' ? 'Read / write' : 'Read only';
 export const scopeLabel = (scope: RecoveryScope, workspace: Workspace) => scope.kind === 'instance'
-  ? 'Instance-wide · all still-authorized workspaces' : `This workspace only · ${workspace.name} (${workspace.id})`;
+  ? 'All workspaces on this instance where the client is still authorized'
+  : `Only workspace ${workspace.name} (${workspace.id})`;
 
-const READ_ACCESS = 'Read current client access and invitations';
-const UNCANCELLED = 'The server action remains uncancelled.';
+const READ_ACCESS = 'Back to access';
+
+const shared = {
+  original: 'Original request', copyOriginal: 'Copy request',
+  pendingNotice: 'Request not confirmed. CCP kept the original request and didn’t retry it.',
+  forget: 'Forget locally', forgetConfirm: 'Keep a copy first. The server request may still complete.',
+  localTitle: 'Request kept locally', localBody: 'This copy is only in this tab. The server request was not cancelled.',
+  localLabel: 'Local request', copyLocal: 'Copy request',
+  discardLocal: 'Discard local copy', discardConfirm: 'Discard this copy? The server request may still complete.',
+  discardedTitle: 'Local copy discarded', discardedBody: 'Check current access before making another change. The original request may still complete.',
+};
 
 export const wording = {
   admission: {
-    pendingTitle: 'Invitation action outcome unconfirmed',
-    pendingBody: 'This endpoint has no operation ID or safe retry. The action may have completed. Read metadata separately; a newly observed row does not prove which request created it. Secrets cannot be retrieved. Forgetting locally does not cancel delayed execution.',
-    pendingNotice: 'Invitation action unconfirmed. Original request retained; no retry sent.',
-    original: 'Original invitation action', copyOriginal: 'Copy original invitation action', observe: 'Read current invitation observation',
-    forget: 'Forget invitation action locally', forgetConfirm: 'It is not cancelled and may still complete. Keep the original endpoint and target.',
-    localTitle: 'Original invitation action retained as a local copy', localBody: UNCANCELLED,
-    localLabel: 'Local invitation action copy', copyLocal: 'Copy invitation action',
-    discardLocal: 'Discard local invitation copy', discardConfirm: 'Discard this local copy without cancelling the server request?',
-    discardedTitle: 'Local invitation copy discarded', discardedBody: 'No server cancellation or current status read is implied.',
-    discardedNotice: 'Local invitation copy discarded. Inspect current inventory before another action.',
-    reread: READ_ACCESS,
+    ...shared, pendingTitle: 'Invitation change not confirmed',
+    pendingBody: 'Check invitations first. The list can’t confirm this request or recover a secret.',
+    observe: 'Check invitations', reread: READ_ACCESS,
   },
   enrollment: {
-    pendingTitle: 'Initial-window action outcome unconfirmed',
-    pendingBody: 'No operation ID or replay receipt is available. These controls do not retry; the action may have completed. A window observation is not causal attribution. If the group secret is lost, inspect or revoke its invitation, or close the window and use individual invitations. Do not attempt to reopen it.',
-    pendingNotice: 'Initial-window action unconfirmed. No retry was sent; original request retained.',
-    original: 'Original initial-window action', copyOriginal: 'Copy original group action', observe: 'Read current initial-window observation',
-    forget: 'Forget group action locally', forgetConfirm: 'It is not cancelled and may still complete. Keep the original request.',
-    localTitle: 'Original group action retained as a local copy', localBody: UNCANCELLED,
-    localLabel: 'Local group action copy', copyLocal: 'Copy group action',
-    discardLocal: 'Discard local group copy', discardConfirm: 'Discard the local copy without cancelling the server action?',
-    discardedTitle: 'Local group work discarded', discardedBody: 'This does not cancel a server action or imply a current state read.',
-    discardedNotice: 'Local group copy discarded. Read current window state before further action.',
-    reread: READ_ACCESS,
+    ...shared, pendingTitle: 'Enrollment change not confirmed',
+    pendingBody: 'Check the current group. If you lost the link, revoke it or close group enrollment and invite clients individually. The group can’t reopen.',
+    observe: 'Check enrollment', reread: READ_ACCESS,
   },
   clientAccess: {
-    pendingTitle: 'Client access action outcome unconfirmed',
-    pendingBody: 'No operation ID or replay receipt is available; these controls do not retry. The action may have completed. Current metadata cannot prove which request created a row. Keep the original client, scope and request; secrets cannot be retrieved.',
-    pendingNotice: 'Client access action unconfirmed. Original request retained; no retry sent.',
-    original: 'Original client access action', copyOriginal: 'Copy original client access action', observe: 'Read current client access observation',
-    forget: 'Forget client access action locally', forgetConfirm: 'It is not cancelled and may still complete. Keep a copy of the original.',
-    localTitle: 'Original client access action retained as a local copy', localBody: UNCANCELLED,
-    localLabel: 'Local client access action copy', copyLocal: 'Copy client access action',
-    discardLocal: 'Discard local client access copy', discardConfirm: 'Discard this local copy without cancelling the server action?',
-    discardedTitle: 'Local client access work discarded', discardedBody: 'No server cancellation or successful metadata read is implied.',
-    reread: 'Read current workspace access',
+    ...shared, pendingTitle: 'Client access change not confirmed',
+    pendingBody: 'Check access and keep a copy of the original request. The history can’t confirm this change or recover a secret.',
+    observe: 'Check client access', reread: READ_ACCESS,
   },
   security: {
-    pendingTitle: 'Security action outcome unconfirmed',
-    pendingBody: 'This endpoint has no operation ID or safe retry. The action may have completed. A roster or key observation cannot attribute changes to this request. No secret can be retrieved. Inspect metadata before deliberately issuing another key; do not repeat a new-principal appointment by name.',
-    pendingNotice: 'Security action outcome unconfirmed. Original endpoint and target retained; no retry was sent.',
-    original: 'Original security action', copyOriginal: 'Copy original security action', observe: 'Read current security metadata',
-    forget: 'Forget security action locally', forgetConfirm: 'It is not cancelled and may still complete. Keep a copy of the original endpoint and target.',
-    localTitle: 'Original action retained as a local copy', localBody: UNCANCELLED,
-    localLabel: 'Local security action copy', copyLocal: 'Copy security action', rereadLocal: 'Discard local copy and read current team',
-    discardLocal: 'Discard local security copy', discardConfirm: 'Discard the local copy without reading the server? The original action remains uncancelled.',
-    discardedTitle: 'Local security copy discarded', discardedBody: 'The server action remains uncancelled. Read current metadata before another security action.',
-    discardedNotice: 'Local security copy discarded. Current server state has not been read.',
-    reread: 'Read current administrators & keys',
+    ...shared, pendingTitle: 'Team change not confirmed',
+    pendingBody: 'Check administrators and keys first. A secret can’t be retrieved. Appointing the same name again could create a second identity.',
+    observe: 'Check team access', rereadLocal: 'Discard and reload team', reread: 'Back to team',
   },
 } satisfies Record<string, Wording>;
 
@@ -157,11 +136,11 @@ async function send(app: ViewApp, attempt: Attempt, accept: (result: any) => boo
       operation.pending = null;
       operation.clean();
       if (createsSecret && attempt.path === '/api/v1/admin/invitations/link' && nonEmpty(result.enrollment_link)) operation.accessSecret = {
-        kind: 'enrollment_link', title: `Enrollment link · ${result.invitation_id}`,
+        kind: 'enrollment_link', title: `Enrollment link (${result.invitation_id})`,
         value: result.enrollment_link, workspace_id: attempt.workspace_id, workspace_name: result.workspace_name,
       };
       else if (createsSecret && nonEmpty(result.secret)) operation.accessSecret = {
-        title: result.key_id ? `Workspace admin key · ${result.key_id}` : `Client invitation · ${result.invitation_id}`,
+        title: result.key_id ? `Workspace admin key (${result.key_id})` : `Client invitation (${result.invitation_id})`,
         value: result.secret, workspace_id: attempt.workspace_id, workspace_name: workspaceName,
       };
       operation.effect(settleDraft);
@@ -214,8 +193,8 @@ export async function changeAdmission(app: ViewApp, report: Report, workspace: W
   if (!await stillSignedIn(operation, confirmed + (action === 'individual'
     ? ' Its one-time secret is retained below because this session could not be checked. Sign in with an authorized workspace key to inspect or revoke this invitation before deliberately issuing another.'
     : ' Sign in with an authorized workspace key to inspect current status; revocation is already confirmed.'))) return;
-  report({phase: 'done', title: 'Invitation action acknowledged', message: confirmed, reread: READ_ACCESS});
-  operation.notice(confirmed + (action === 'individual' ? ' Copy the secret privately before leaving.' : ' Existing client grants and content are preserved.'), 'success');
+  report({phase: 'done', title: action === 'individual' ? 'Invitation created' : 'Invitation revoked', message: confirmed, reread: READ_ACCESS});
+  operation.notice(action === 'individual' ? 'Copy the invitation privately before leaving.' : 'Invitation revoked. Existing access is unchanged.', 'success');
 }
 
 /** Deliberate issuance only: retain an uncertain request without retrying it. */
@@ -278,8 +257,8 @@ export async function changeEnrollment(app: ViewApp, report: Report, state: Enro
   if (!await stillSignedIn(operation, message + (opening
     ? ' Its one-time secret is retained below because the session could not be checked. Inspect or revoke this group invitation, or close the window, then use individual invitations. The group cannot be reopened.'
     : ' Sign in with a valid workspace key to inspect current state.'))) return true;
-  report({phase: 'done', title: 'Initial-window action acknowledged', message, reread: READ_ACCESS});
-  operation.notice(message + (opening ? ' Copy the secret privately before leaving.' : ' Existing client grants and individual invitations are preserved.'), 'success');
+  report({phase: 'done', title: opening ? 'Enrollment opened' : 'Enrollment closed', message, reread: READ_ACCESS});
+  operation.notice(opening ? 'Save the group invitation privately.' : 'Enrollment closed. Existing access and individual invitations are preserved.', 'success');
   return true;
 }
 
@@ -292,11 +271,11 @@ export async function readRecovery(app: ViewApp, clientId: string, scope: Recove
 }
 
 /** Targeted readmission is refused while the initial group window is open. */
-export async function readmissionBlocked(app: ViewApp, workspaceId: string): Promise<boolean> {
+export async function readmissionWindow(app: ViewApp, workspaceId: string): Promise<Enrollment | null> {
   const window = await readEnrollment(app, workspaceId);
-  if (window.phase !== 'open') return false;
+  if (window.phase !== 'open') return window;
   app.notice('Close initial group enrollment before targeted readmission. Use the Enrollment tab to manage that window.', 'warning');
-  return true;
+  return null;
 }
 
 type ClientChange = {action: 'recover' | 'readmit'; expires_at: number; role?: string} | {action: 'revoke_recovery'; invitation_id: string};
@@ -330,8 +309,8 @@ export async function changeClientAccess(app: ViewApp, report: Report, workspace
     : attempt.action === 'recover'
       ? ' Its one-time secret is retained below; inspect this exact client and scope recovery history and revoke the undelivered invitation before deliberately issuing another.'
       : ' Current metadata can be read after signing in again; existing recovered access was not revoked.'))) return true;
-  report({phase: 'done', title: 'Client access action acknowledged', message: confirmed, reread: wording.clientAccess.reread});
-  operation.notice(confirmed + (result.secret ? ' Copy the secret privately before leaving.' : ' Existing credentials and grants remain unchanged.'), 'success');
+  report({phase: 'done', title: attempt.action === 'recover' ? 'Recovery invitation created' : attempt.action === 'readmit' ? 'Readmission invitation created' : 'Recovery invitation revoked', message: confirmed, reread: wording.clientAccess.reread});
+  operation.notice(result.secret ? 'Save the invitation privately.' : 'Invitation revoked. Existing credentials and grants are unchanged.', 'success');
   return true;
 }
 
@@ -371,9 +350,9 @@ export async function changeSecurity(app: ViewApp, report: Report, action: Secur
   if (!await stillSignedIn(operation, confirmed + (result.key_id
     ? 'Its one-time secret is retained below because the session could not be checked. Sign in using a valid workspace owner key, inspect keys, issue a replacement for this principal and revoke the undelivered key. Do not repeat appointment by name.'
     : 'Read current metadata after signing in with a valid owner key.'))) return;
-  report({phase: 'done', title: 'Security action acknowledged', message: confirmed.trim(), reread: wording.security.reread,
-    note: 'This acknowledges the action; current roles and key state may have changed since. No secret is persisted by this panel.'});
-  operation.notice((confirmed + (result.key_id ? 'Copy the secret privately before leaving.' : '')).trimEnd(), 'success');
+  report({phase: 'done', title: SECURITY_DONE[action], message: confirmed.trim(), reread: wording.security.reread,
+    note: 'Refresh the team to see current access. Keys are shown only once.'});
+  operation.notice(result.key_id ? 'Save the new key privately before leaving.' : SECURITY_DONE[action] + '.', 'success');
 }
 
 

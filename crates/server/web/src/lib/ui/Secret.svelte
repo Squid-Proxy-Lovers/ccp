@@ -8,7 +8,7 @@
   import {mountedView} from '../viewLifecycle.js';
   const app = mountedView(panelApp);
   const {copyText} = app;
-  let {title, value, ondismiss}: {title: string; value: string; ondismiss?: () => void} = $props();
+  let {title, value, ondismiss, plain = false}: {title: string; value: string; ondismiss?: () => void; plain?: boolean} = $props();
   let shown = $state(false);
   let root = $state<HTMLElement | null>(null);
   let code = $state<HTMLElement | null>(null);
@@ -28,12 +28,12 @@
     });
   }
 </script>
-<section bind:this={root} tabindex="-1" class="space-y-3 rounded-lg border bg-card p-4 outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={title}>
+<section bind:this={root} tabindex="-1" class={['min-w-0 space-y-3 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring', !plain && 'border bg-card p-4']} aria-label={title}>
   <div class="flex items-start gap-3">
-    <KeyRound class="mt-0.5 size-4 text-destructive" aria-hidden="true" />
-    <div class="space-y-1">
+    <KeyRound class="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+    <div class="min-w-0 space-y-1 [overflow-wrap:anywhere]">
       <h3 class="text-sm font-medium">{title}</h3>
-      <p class="text-sm text-muted-foreground">Copy this now and store it privately. It won't be shown again.</p>
+      <p class="text-sm text-muted-foreground">Shown once. Store it privately.</p>
     </div>
   </div>
   <div class="flex items-center gap-2">

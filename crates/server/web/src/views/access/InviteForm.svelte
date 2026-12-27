@@ -1,10 +1,8 @@
 <script lang="ts">
   // One individual invitation for this workspace.
-  import Alert from '../../lib/ui/Alert.svelte';
+  import {onMount} from 'svelte';
+  import {Link2, TriangleAlert} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
-  import Card from '../../lib/ui/Card.svelte';
-  import CardContent from '../../lib/ui/CardContent.svelte';
-  import CardHeader from '../../lib/ui/CardHeader.svelte';
   import Field from '../../lib/ui/Field.svelte';
   import Select from '../../lib/ui/Select.svelte';
   import {app as panelApp} from '../../lib/app.svelte';
@@ -17,8 +15,9 @@
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
 
-  let {unused, onoutcome}: {unused: boolean; onoutcome: Report} = $props();
+  let {unused, onclose, onoutcome}: {unused: boolean; onclose: () => void; onoutcome: Report} = $props();
   const form = new FormDraft(`invite:${app.workspace?.id}`, {role: 'read', mode: 'short'});
+  onMount(() => document.getElementById('invite-role')?.focus());
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -36,30 +35,30 @@
     if (frozen) return;
     if (!await confirmAction({title: 'Discard draft?', body: 'Discard this local invitation draft?', confirm: 'Discard draft', destructive: true})) return;
     form.drop();
+    onclose();
     notice('Local invitation draft discarded.');
   }
 </script>
 
-<Card>
-  <CardHeader title="Create a client enrollment link"
-    description="One invitation for this workspace. An existing registered client reuses its identity when redeeming it. This does not select the workspace for that client." />
-  <CardContent>
-    <form class="grid max-w-xl gap-5" onsubmit={submit}>
-      <fieldset disabled={frozen} class="contents">
-      {#if unused}
-        <Alert tone="warning" title="This closes the unused initial group phase">
-          <p>Issuing an individual invitation permanently closes the unused initial group phase, even before any client redeems it. Choose group enrollment first if you need this phase.</p>
-        </Alert>
-      {/if}
-      <Field id="invite-role" label="Workspace data access">
-        <Select id="invite-role" options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
-      </Field>
-      <LinkOptions {form} prefix="invite" />
-      <div class="flex flex-wrap gap-2">
-        <Button type="submit" busy={app.working('invite-submit')}>Create enrollment link</Button>
-        {#if form.touched}<Button variant="ghost" onclick={discard}>Discard draft</Button>{/if}
+<form class="@container/invite max-w-2xl" onsubmit={submit} aria-labelledby="invite-title">
+  <fieldset disabled={frozen} class="grid min-w-0 grid-cols-1 items-start gap-5 @min-[32rem]/invite:grid-cols-2">
+    <div class="col-span-full space-y-1">
+      <h3 id="invite-title" class="font-semibold tracking-tight">Invite one client</h3>
+      <p class="text-sm leading-relaxed text-muted-foreground">The link admits <strong class="font-semibold text-foreground">one client</strong>. An existing client keeps its identity and workspace selection.</p>
+    </div>
+    {#if unused}
+      <div class="col-span-full flex items-start gap-2 text-sm leading-relaxed">
+        <TriangleAlert class="mt-0.5 size-4 shrink-0 text-warning-text" aria-hidden="true" />
+        <p>Creating this link <strong class="font-semibold">permanently closes</strong> unused group enrollment, even if nobody joins. Configure the initial group first if you need it.</p>
       </div>
-      </fieldset>
-    </form>
-  </CardContent>
-</Card>
+    {/if}
+    <Field id="invite-role" label="Workspace access">
+      <Select id="invite-role" options={roles} bind:value={() => form.get('role'), value => form.set('role', value)} />
+    </Field>
+    <LinkOptions {form} prefix="invite" />
+    <div class="col-span-full flex flex-wrap gap-2">
+      <Button type="submit" busy={app.working('invite-submit')}><Link2 aria-hidden="true" /> Create enrollment link</Button>
+      {#if form.touched}<Button variant="ghost" onclick={discard}>Discard draft</Button>{/if}
+    </div>
+  </fieldset>
+</form>
