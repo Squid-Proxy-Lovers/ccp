@@ -41,6 +41,8 @@ for shared notes, experiments and handoffs.
 
 ## Install
 
+Replace saved copies of installers from before [v0.2.3](CHANGELOG.md#023---2026-12-27).
+
 On **macOS or Linux**, open a terminal with Bash, curl and Python 3.
 
 ```bash
@@ -78,7 +80,7 @@ Download and review the file for your platform. Run the command from the same fo
 bash install.sh
 ```
 
-[install.ps1](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1) for **Windows**
+[install.ps1](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1) for **Windows**
 
 ```powershell
 .\install.ps1
@@ -170,7 +172,8 @@ A **workspace** holds your team's knowledge base. **Shelves** group related
 ## Contributing and security
 
 See [contributing](CONTRIBUTING.md) for setup and required checks. Please report
-vulnerabilities privately through [SECURITY.md](SECURITY.md).
+vulnerabilities privately through [SECURITY.md](SECURITY.md). We recognize
+researchers in the [Security Hall of Fame](HALL-OF-FAME.md).
 
 Maintained by Vipin <vipin@spl.team> and Tanush <dudcom@spl.team>. General
 contact is <oss@spl.team>. Licensed under [AGPL-3.0-or-later](LICENSE).

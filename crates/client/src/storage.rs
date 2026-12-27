@@ -32,15 +32,19 @@ pub(crate) fn load_enrollments() -> anyhow::Result<Vec<StoredEnrollment>> {
 
 pub(crate) fn select_enrollment(
     session_selector: &str,
+    endpoint: Option<&str>,
     require_write: bool,
 ) -> anyhow::Result<StoredEnrollment> {
     let enrollments = load_enrollments()?;
-    select_enrollment_from_enrollments(&enrollments, session_selector, require_write)
+    select_enrollment_from_enrollments(&enrollments, session_selector, endpoint, require_write)
 }
 
-pub(crate) fn delete_session_enrollments(session_selector: &str) -> anyhow::Result<usize> {
+pub(crate) fn delete_session_enrollments(
+    session_selector: &str,
+    endpoint: Option<&str>,
+) -> anyhow::Result<usize> {
     let base_dir = enrollments_dir()?;
-    delete_session_enrollments_from_dir(&base_dir, session_selector)
+    delete_session_enrollments_from_dir(&base_dir, session_selector, endpoint)
 }
 
 pub(crate) fn summarize_sessions(enrollments: &[StoredEnrollment]) -> Vec<SessionSummary> {
@@ -102,8 +106,10 @@ fn save_enrollment_to_dir(
         sanitize(&material.metadata.access),
         sanitize(&material.metadata.client_cn)
     ));
-    fs::create_dir_all(&directory)
-        .with_context(|| format!("failed to create {}", directory.display()))?;
+    // The directory name does not include the endpoint. Never replace another
+    // enrollment if a server supplies a colliding client common name.
+    fs::create_dir(&directory)
+        .with_context(|| format!("failed to create new enrollment at {}", directory.display()))?;
 
     fs::write(
         directory.join("metadata.json"),
@@ -175,57 +181,74 @@ fn load_enrollments_from_dir(base_dir: &Path) -> anyhow::Result<Vec<StoredEnroll
 fn delete_session_enrollments_from_dir(
     base_dir: &Path,
     session_selector: &str,
+    endpoint: Option<&str>,
 ) -> anyhow::Result<usize> {
     let enrollments = load_enrollments_from_dir(base_dir)?;
-    let matching_directories = enrollments
-        .into_iter()
-        .filter(|enrollment| enrollment_matches_selector(enrollment, session_selector))
-        .map(|enrollment| enrollment.directory)
-        .collect::<Vec<_>>();
+    let matches = matching_enrollments(&enrollments, session_selector, endpoint)?;
 
-    if matching_directories.is_empty() {
+    if matches.is_empty() {
         bail!("no saved enrollment found for session '{session_selector}'");
     }
 
-    for directory in &matching_directories {
+    for enrollment in &matches {
+        let directory = &enrollment.directory;
         fs::remove_dir_all(directory)
             .with_context(|| format!("failed to remove {}", directory.display()))?;
     }
 
-    Ok(matching_directories.len())
+    Ok(matches.len())
+}
+
+// Resolve the server before checking access, ranking credentials or removing any files.
+fn matching_enrollments<'a>(
+    enrollments: &'a [StoredEnrollment],
+    session_selector: &str,
+    endpoint: Option<&str>,
+) -> anyhow::Result<Vec<&'a StoredEnrollment>> {
+    let matches = enrollments
+        .iter()
+        .filter(|enrollment| enrollment_matches_selector(enrollment, session_selector))
+        .filter(|enrollment| endpoint.is_none_or(|url| enrollment.metadata.mtls_endpoint == url))
+        .collect::<Vec<_>>();
+
+    if endpoint.is_some() && matches.is_empty() {
+        bail!(
+            "no saved enrollment found for session '{session_selector}' at the requested endpoint"
+        );
+    }
+    if let Some(first) = matches.first()
+        && matches
+            .iter()
+            .any(|entry| entry.metadata.mtls_endpoint != first.metadata.mtls_endpoint)
+    {
+        bail!(
+            "ambiguous session '{session_selector}' matches multiple servers. \
+             Choose the exact endpoint from 'ccp-client sessions' with --endpoint \
+             or use the corresponding Rust SDK *_at method"
+        );
+    }
+    Ok(matches)
 }
 
 fn select_enrollment_from_enrollments(
     enrollments: &[StoredEnrollment],
     session_selector: &str,
+    endpoint: Option<&str>,
     require_write: bool,
 ) -> anyhow::Result<StoredEnrollment> {
-    let candidates = enrollments
-        .iter()
-        .filter(|enrollment| enrollment_matches_selector(enrollment, session_selector))
-        .filter(|enrollment| {
-            if require_write {
-                enrollment.metadata.access == "read_write" || enrollment.metadata.access == "admin"
-            } else {
-                enrollment.metadata.access == "read"
-                    || enrollment.metadata.access == "read_write"
-                    || enrollment.metadata.access == "admin"
-            }
-        })
-        .cloned()
-        .collect::<Vec<_>>();
-
-    if candidates.is_empty() {
-        if require_write {
-            bail!("no saved read_write enrollment found for session '{session_selector}'");
-        }
-        bail!("no saved enrollment found for session '{session_selector}'");
-    }
-
-    candidates
+    matching_enrollments(enrollments, session_selector, endpoint)?
         .into_iter()
+        .filter(|enrollment| match enrollment.metadata.access.as_str() {
+            "admin" | "read_write" => true,
+            "read" => !require_write,
+            _ => false,
+        })
         .max_by_key(|enrollment| enrollment.metadata.enrolled_at)
-        .context("no saved enrollment candidates remain")
+        .cloned()
+        .with_context(|| {
+            let access = if require_write { "read_write " } else { "" };
+            format!("no saved {access}enrollment found for session '{session_selector}'")
+        })
 }
 
 fn enrollment_matches_selector(enrollment: &StoredEnrollment, session_selector: &str) -> bool {
@@ -389,7 +412,7 @@ mod tests {
                 .expect("clock should be after epoch")
                 .as_nanos()
         ));
-        let material = EnrollmentMaterial {
+        let mut material = EnrollmentMaterial {
             metadata: EnrollmentMetadata {
                 session_name: "session-a".to_string(),
                 session_id: 7,
@@ -416,6 +439,16 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].metadata, material.metadata);
         assert_eq!(loaded[0].directory, stored.directory);
+
+        material.metadata.mtls_endpoint = "https://other.invalid:1338".into();
+        material.client_key_pem = "other-key".into();
+        assert!(save_enrollment_to_dir(&material, &base_dir).is_err());
+        let unchanged = load_enrollments_from_dir(&base_dir).unwrap();
+        assert_eq!(unchanged[0].metadata, stored.metadata);
+        assert_eq!(
+            fs::read_to_string(stored.directory.join("client.key")).unwrap(),
+            "key"
+        );
 
         fs::remove_dir_all(base_dir).expect("temp directory should be removable");
     }
@@ -458,15 +491,26 @@ mod tests {
         };
 
         let selected =
-            select_enrollment_from_enrollments(&[older, latest.clone()], "session-a", false)
+            select_enrollment_from_enrollments(&[older, latest.clone()], "session-a", None, false)
                 .expect("selection should work");
 
         assert_eq!(selected.metadata.client_cn, latest.metadata.client_cn);
+
+        let mut newer_read = latest.clone();
+        newer_read.metadata.access = "read".into();
+        newer_read.metadata.client_cn = "client-3".into();
+        newer_read.metadata.enrolled_at += 1;
+        let entries = [newer_read.clone(), latest.clone()];
+        for endpoint in [None, Some(latest.metadata.mtls_endpoint.as_str())] {
+            let select =
+                |write| select_enrollment_from_enrollments(&entries, "session-a", endpoint, write);
+            assert_eq!(select(false).unwrap().metadata, newer_read.metadata);
+            assert_eq!(select(true).unwrap().metadata, latest.metadata);
+        }
     }
 
-    #[test]
-    fn enrollment_selector_matches_name_and_session_id() {
-        let enrollment = StoredEnrollment {
+    fn sample_enrollment() -> StoredEnrollment {
+        StoredEnrollment {
             metadata: EnrollmentMetadata {
                 session_name: "session-a".to_string(),
                 session_id: 42,
@@ -482,11 +526,41 @@ mod tests {
                 client_cert_expires_at: 4_102_444_800,
             },
             directory: PathBuf::from("ignored"),
-        };
+        }
+    }
 
+    #[test]
+    fn enrollment_selector_matches_name_and_session_id() {
+        let enrollment = sample_enrollment();
         assert!(enrollment_matches_selector(&enrollment, "session-a"));
         assert!(enrollment_matches_selector(&enrollment, "42"));
         assert!(!enrollment_matches_selector(&enrollment, "session-b"));
+    }
+
+    #[test]
+    fn endpoint_is_resolved_before_access_and_recency_for_each_selector_kind() {
+        let mut team = sample_enrollment();
+        team.metadata.access = "read_write".into();
+        let endpoint = &team.metadata.mtls_endpoint;
+        for (name, id, selector) in [
+            ("session-a", 88, "session-a"),
+            ("session-b", 42, "42"),
+            ("42", 88, "42"),
+        ] {
+            let mut other = team.clone();
+            other.metadata.session_name = name.into();
+            other.metadata.session_id = id;
+            other.metadata.mtls_endpoint = "https://other.invalid:1338".into();
+            other.metadata.enrolled_at += 1;
+            let entries = [team.clone(), other];
+            for write in [false, true] {
+                let select =
+                    |url| select_enrollment_from_enrollments(&entries, selector, url, write);
+                assert!(select(None).unwrap_err().to_string().contains("ambiguous"));
+                assert_eq!(select(Some(endpoint)).unwrap().metadata, team.metadata);
+                assert!(select(Some("https://localhost:1338/")).is_err());
+            }
+        }
     }
 
     #[test]
@@ -543,7 +617,7 @@ mod tests {
         save_enrollment_to_dir(&session_a_write, &base_dir).expect("session-a write should save");
         save_enrollment_to_dir(&session_b, &base_dir).expect("session-b should save");
 
-        let removed = delete_session_enrollments_from_dir(&base_dir, "session-a")
+        let removed = delete_session_enrollments_from_dir(&base_dir, "session-a", None)
             .expect("delete should work");
         let remaining = load_enrollments_from_dir(&base_dir).expect("load should work");
 
@@ -574,7 +648,7 @@ mod tests {
             directory: PathBuf::from("ignored"),
         };
 
-        let selected = select_enrollment_from_enrollments(&[admin], "session-a", true)
+        let selected = select_enrollment_from_enrollments(&[admin], "session-a", None, true)
             .expect("admin enrollment should be selectable for write");
         assert_eq!(selected.metadata.access, "admin");
     }

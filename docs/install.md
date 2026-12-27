@@ -20,6 +20,7 @@ covers first-boot setup after installation.
 
 ## macOS and Linux
 
+Replace saved copies of pre-v0.2.3 installers, including uninstall scripts.
 Use a terminal with Bash, curl and Python 3. Close Claude Code and Cursor
 before installing the client so they don't overwrite the MCP settings.
 
@@ -128,8 +129,8 @@ a recent GitHub CLI with attestation verification.
 irm https://ccp.dev/install.ps1 | iex
 ```
 
-The shortcut redirects to [install.ps1 on GitHub](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1)
-at the signed v0.2.2 release tag. To inspect it first, save the file from
+The shortcut redirects to [install.ps1 on GitHub](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1)
+at the signed v0.2.3 release tag. To inspect it first, save the file from
 GitHub, review it and run `.\install.ps1` in PowerShell.
 
 It selects the latest stable release, verifies its assets against an authenticated
@@ -164,7 +165,7 @@ then replace `config` with `up -d` to start it.
 Use `docker stop ccp` and `docker start ccp` to stop and restart the same
 container. If you already have a container named `ccp`, start it directly.
 Keep the volume when upgrading. For a specific version, change the image tag
-in your downloaded file, for example to `v0.2.2`.
+in your downloaded file, for example to `v0.2.3`.
 
 Stable builds publish `:latest`, the full commit SHA and a version tag.
 Release candidates use their own tag and leave `:latest` unchanged.
@@ -175,11 +176,11 @@ start a native session. For workspace access from other hosts, see
 
 ## Build from source
 
-The following example builds the v0.2.2 tag after publication. It requires Rust 1.89+,
+The following example builds the v0.2.3 tag after publication. It requires Rust 1.89+,
 Node.js 24 and npm for the embedded panel.
 
 ```bash
-git clone --branch v0.2.2 https://github.com/squid-proxy-lovers/ccp.git
+git clone --branch v0.2.3 https://github.com/squid-proxy-lovers/ccp.git
 cd ccp
 npm ci --prefix crates/server/web --ignore-scripts
 cargo build --workspace --release --locked

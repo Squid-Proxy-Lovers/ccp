@@ -44,7 +44,7 @@ function Resolve-CcpApplication {
 
 function Resolve-CcpPython {
     $python = Resolve-CcpApplication 'python'
-    try { Invoke-CcpNative $python @('-c', 'import sys; sys.exit(sys.version_info < (3, 10))') }
+    try { Invoke-CcpNative $python @('-I', '-c', 'import sys; sys.exit(sys.version_info < (3, 10))') }
     catch {
         $message = 'Install Python 3.10 or newer with venv support and add its real interpreter to PATH.'
         $failure = [InvalidOperationException]::new($message)
