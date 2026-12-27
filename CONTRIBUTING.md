@@ -165,6 +165,10 @@ to the matching `vX.Y.Z` tag in the same change. Release tags are signed and imm
 by project policy. Keep the documented tag aligned with the source version;
 the installer fixture checks this relationship and rejects moving `main` URLs.
 
+After publishing the tag, point `ccp.dev/install.ps1` at the same GitHub file.
+When `docker/workspace.yaml` changes, update `ccp.dev/docker` to the reviewed
+manifest. Compare each redirected download byte for byte with its source.
+
 ## Documentation changes
 
 Put prerequisites before commands. Keep one canonical explanation per contract.

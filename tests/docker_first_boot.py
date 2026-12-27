@@ -13,17 +13,39 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path
 
 
 # Fixed Docker argv and generated fixture names; never invoke a shell or print secrets.
-def docker(*args: str) -> str:
+def docker(*args: str, stdin: str | None = None) -> str:
     executable = shutil.which("docker")
     if executable is None:
         raise RuntimeError("Docker is required for this integration test")
     result = subprocess.run(  # noqa: S603 -- fixed Docker argv and unique fixture names
-        [executable, *args], capture_output=True, text=True, check=True, timeout=45
+        [executable, *args], input=stdin, capture_output=True, text=True, check=True, timeout=45
     )
     return result.stdout.strip()
+
+
+def check_workspace_compose() -> None:
+    """Read the one-liner's manifest from stdin without starting a container."""
+    manifest = Path(__file__).resolve().parents[1] / "docker/workspace.yaml"
+    config = json.loads(
+        docker("compose", "-f", "-", "config", "--format", "json", stdin=manifest.read_text())
+    )
+    assert set(config["services"]) == {"workspace"}
+    service = config["services"]["workspace"]
+    assert service["image"] == "ghcr.io/squid-proxy-lovers/ccp:latest"
+    assert service["platform"] == "linux/amd64"
+    assert service["container_name"] == "ccp"
+    assert not service.get("command") and not service.get("entrypoint")
+    assert not service.get("environment") and not service.get("network_mode")
+    assert sorted(
+        (p["host_ip"], int(p["published"]), p["target"], p["protocol"]) for p in service["ports"]
+    ) == [("127.0.0.1", port, port, "tcp") for port in (8443, 8444)]
+    (mount,) = service["volumes"]
+    assert mount["type"] == "volume" and mount["target"] == "/var/lib/ccp/server"
+    assert config["volumes"][mount["source"]]["name"] == "ccp-data"
 
 
 def startup(name: str, *, fresh: bool) -> str:
@@ -79,6 +101,7 @@ def pinned_client(origin: str, pin: str) -> urllib.request.OpenerDirector:
 
 
 def run(image: str) -> None:
+    check_workspace_compose()
     suffix = uuid.uuid4().hex
     name, volume = "ccp-first-boot-" + suffix, "ccp-first-boot-data-" + suffix
     docker("volume", "create", volume)

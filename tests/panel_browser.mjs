@@ -52,6 +52,21 @@ async function pendingSetup(t) {
   return {page: await open(address), open, errors, dbPath: join(root, 'ccp.sqlite3')};
 }
 
+async function dismissWelcome(page, escape = false) {
+  const welcome = page.getByRole('dialog', {name: 'Workspace created', exact: true});
+  await welcome.waitFor();
+  assert.equal(await welcome.count(), 1);
+  assert.ok(await welcome.getByText(/sign in again with your workspace owner key/i).isVisible());
+  assert.ok(await welcome.evaluate(el => !el.textContent.includes('ccp_admin_') && !el.querySelector('input')));
+  assert.ok(await page.getByRole('button', {name: 'View keys'}).evaluate(el => el === document.activeElement));
+  if (escape) await page.keyboard.press('Escape');
+  else await button(welcome, 'View keys').click();
+  await welcome.waitFor({state: 'hidden'});
+  await page.waitForFunction(() => document.activeElement?.id === 'setup-title');
+  assert.ok(await page.getByRole('heading', {name: 'Save both keys'}).isVisible());
+  assert.equal(await page.getByRole('checkbox').isChecked(), false);
+}
+
 async function fixture(t) {
   const {page, open, errors, dbPath} = await pendingSetup(t);
   await page.locator('#setup-workspace').fill('Atlas');
@@ -59,7 +74,13 @@ async function fixture(t) {
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
   await button(page, 'Create workspace').click();
   const {data} = await (await claimed).json();
+  await dismissWelcome(page);
+  const revisit = await open('/admin/setup');
+  await revisit.getByRole('heading', {name: 'CCP is already set up'}).waitFor();
+  assert.equal(await revisit.getByRole('dialog').count(), 0);
+  await revisit.close();
   await page.getByRole('checkbox').check();
+  assert.equal(await page.getByRole('dialog', {name: 'Workspace created'}).count(), 0);
   await button(page, 'Open workspace').click();
   await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
   return {page, open, errors, account: data, dbPath};
@@ -71,6 +92,66 @@ async function navigate(page, name) {
   await button(nav, name).click();
   await button(nav, name).and(page.locator('[aria-current="page"]')).waitFor();
 }
+
+test('help opens GitHub privately without interrupting setup or joining', {timeout: 45000}, async t => {
+  const {page, open, errors} = await pendingSetup(t);
+  for (const [form, topic, input] of [
+    [page, 'server', '#setup-workspace'],
+    [await open('/join'), 'join', '#join-link'],
+  ]) {
+    const field = form.locator(input);
+    await field.fill('Keep this draft');
+    const link = form.getByRole('link', {name: /guide \(opens in a new tab\)/i});
+    assert.equal(await link.getAttribute('target'), '_blank');
+    assert.ok((await link.getAttribute('rel')).split(' ').includes('noreferrer'));
+    const href = await link.getAttribute('href');
+    const url = new URL(href);
+    assert.equal(url.origin, 'https://github.com');
+    assert.ok(url.pathname.startsWith('/Squid-Proxy-Lovers/ccp/blob/'));
+    assert.ok(url.pathname.endsWith('/getting-started/' + topic + '.md'));
+    assert.equal(url.search + url.hash, '');
+    assert.ok((await link.getAttribute('rel')).split(' ').includes('noopener'));
+    assert.equal(await form.locator('main summary').filter({hasText: /guide|how to join|after enrollment/i}).count(), 0);
+    const box = await field.boundingBox();
+    // Intercept the external navigation so the test stays offline.
+    let visited = false;
+    await form.context().route(href, route => {
+      visited = true;
+      assert.equal(route.request().headers().referer, undefined);
+      return route.fulfill({contentType: 'text/html', body: '<main>Guide</main>'});
+    });
+    const opened = form.context().waitForEvent('page');
+    await link.click();
+    const guide = await opened;
+    await guide.getByText('Guide', {exact: true}).waitFor();
+    assert.ok(visited);
+    assert.equal(guide.url(), href);
+    assert.equal(await guide.evaluate(() => window.opener === null && !document.referrer), true);
+    await guide.close();
+    assert.equal(await field.inputValue(), 'Keep this draft');
+    assert.deepEqual(await field.boundingBox(), box);
+  }
+  assert.deepEqual(errors, []);
+});
+
+test('an unconfirmed workspace never announces success or retries a claim', {timeout: 30000}, async t => {
+  const {page, errors} = await pendingSetup(t);
+  let attempts = 0;
+  await page.route('**/api/v1/setup/claim', route => {
+    attempts++;
+    return route.fulfill({json: {api_version: 1, data: {}}});
+  });
+  await page.locator('#setup-workspace').fill('Unconfirmed');
+  await page.locator('#setup-operator').fill('Sam');
+  await button(page, 'Create workspace').click();
+  await page.getByRole('heading', {name: 'Check setup status'}).waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await button(page, 'Check status').click();
+  await page.locator('#setup-workspace').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(attempts, 1);
+  assert.deepEqual(errors, []);
+});
 
 test('first workspace previews a template without claiming or publishing', {timeout: 60000}, async t => {
   const {page, dbPath, errors} = await pendingSetup(t);
@@ -98,6 +179,34 @@ test('first workspace previews a template without claiming or publishing', {time
       });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
         `${stage} overflows at ${width}px`);
+      const wordmark = page.getByText('Cephalopod Coordination Platform', {exact: true}).filter({visible: true});
+      assert.ok(await wordmark.count(), 'full product name is present');
+      // With no custom accent, the signed-out canvas, controls and mark stay neutral.
+      const colors = await page.locator('.stage-grid').evaluate(element => {
+        const style = getComputedStyle(element);
+        const ctx = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+        return ['--background', '--foreground', '--card', '--muted', '--primary', '--ring'].map(token => {
+          ctx.fillStyle = style.getPropertyValue(token).trim();
+          ctx.fillRect(0, 0, 1, 1);
+          const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+          return [token, r, g, b];
+        });
+      });
+      for (const [token, r, g, b] of colors) {
+        assert.ok(r === g && g === b, `${token} must be neutral in the default theme`);
+      }
+      if (stage === 'initial') {
+        const footer = await page.locator('footer').boundingBox();
+        assert.ok(footer && footer.height <= 44, 'setup help and sign-in stay on one line');
+      }
+      if (stage === 'picker') {
+        const choices = await page.locator('main button[aria-pressed]').all();
+        assert.equal(choices.length, 4);
+        for (const choice of choices) {
+          const bounds = await choice.boundingBox();
+          assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= height, 'picker fits the viewport');
+        }
+      }
       pending();
       if (process.env.CCP_SETUP_SHOTS) {
         assert.equal(await page.locator('#setup-owner-key, #setup-instance-key').count(), 0);
@@ -112,7 +221,22 @@ test('first workspace previews a template without claiming or publishing', {time
   await checkLayout('initial');
   await page.locator('#setup-workspace').fill('Atlas');
   await page.locator('#setup-operator').fill('Sam');
-  await page.locator('#setup-template').press('Enter');
+  const trigger = page.locator('#setup-template');
+  await trigger.press('Enter');
+  const picker = page.getByRole('heading', {name: 'Choose a template'});
+  await picker.waitFor();
+  const active = page.locator('main button[aria-pressed="true"]');
+  assert.equal(await active.getAttribute('id'), 'template-empty');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'template-empty');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'template-code-review');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Enter');
+  await picker.waitFor({state: 'hidden'});
+  assert.equal(await page.locator(':focus').getAttribute('id'), 'setup-template');
+  await trigger.press('Enter');
   for (const id of ['empty', 'code-review', 'research-handoff', 'hill-climbing']) {
     await page.locator('#template-' + id).waitFor();
   }
@@ -131,8 +255,25 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.locator('#template-runs').fill('5');
   await preview.click();
   await page.locator('#use-template').waitFor();
-  await page.locator('main details summary').first().click();
+  const draftHint = page.getByText(/Guidance remains a draft/);
+  const firstBook = page.locator('main details').first();
+  const info = firstBook.getByRole('button', {name: 'About Guidance draft'});
+  assert.ok(await info.isHidden());
+  assert.ok(await draftHint.isHidden());
+  assert.equal(await page.getByText(/Guidance stays in a draft/).count(), 0);
+  await firstBook.locator('summary').click();
   await page.getByText(/Required runs: 5/).waitFor();
+  assert.ok(await firstBook.getByText('Guidance draft', {exact: true}).isVisible());
+  assert.ok(await draftHint.isHidden());
+  await info.press('Enter');
+  assert.equal(await draftHint.count(), 1);
+  assert.ok(await draftHint.isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.keyboard.press('Escape');
+  assert.ok(await draftHint.isHidden());
+  assert.ok(await info.evaluate(el => el === document.activeElement));
+  await firstBook.locator('summary').click();
+  assert.ok(await draftHint.isHidden());
   await button(page, 'Back').click();
   assert.equal(await objective.inputValue(), 'Reduce build time');
   await button(page, 'Back').click();
@@ -142,6 +283,7 @@ test('first workspace previews a template without claiming or publishing', {time
   await page.getByText('research: investigation', {exact: true}).waitFor();
   await page.locator('#use-template').click();
   await page.locator('#setup-template').click();
+  assert.equal(await active.getAttribute('id'), 'template-research-handoff');
   await page.locator('#template-empty').click();
   await page.locator('#setup-template').getByText('Blank workspace').waitFor();
   await page.locator('#setup-template').click();
@@ -174,7 +316,29 @@ test('first workspace previews a template without claiming or publishing', {time
   const claimed = page.waitForResponse(r => r.url().endsWith('/setup/claim'));
   await button(page, 'Create workspace').click();
   assert.equal((await claimed).status(), 200);
-  await page.getByText(/Workspace created/i).first().waitFor();
+  await dismissWelcome(page, true);
+  assert.equal(await page.getByText('Shown once. Keep both keys private.').count(), 0);
+  const keyInfo = button(page, 'How to save your keys');
+  const tip = page.getByText(/Save each key separately/);
+  assert.ok(await tip.isHidden());
+  await keyInfo.press('Enter');
+  await tip.waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await tip.isHidden());
+  assert.ok(await keyInfo.evaluate(el => el === document.activeElement));
+  // Never copy test keys to the system clipboard or expose them in test output.
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {value: {writeText: async () => {}}}));
+  const ownerCopy = button(page, 'Copy workspace owner key');
+  const adminCopy = button(page, 'Copy instance admin key');
+  for (const input of ['#setup-owner-key', '#setup-instance-key']) {
+    assert.ok(await page.locator(input).evaluate(field => field.value.includes('•')));
+  }
+  await ownerCopy.click();
+  await ownerCopy.filter({hasText: 'Copied'}).waitFor();
+  await adminCopy.click();
+  await adminCopy.filter({hasText: 'Copied'}).waitFor();
+  assert.equal((await ownerCopy.innerText()).trim(), 'Copy');
+  assert.ok(await button(page, 'Open instance administration').isDisabled());
   assert.equal(claims, 1);
   assert.ok(await button(page, 'Open workspace').isDisabled());
   assert.equal(db.prepare('SELECT name FROM ccp_content_shelves').get().name, shelf.name);
@@ -183,6 +347,7 @@ test('first workspace previews a template without claiming or publishing', {time
     shelf.books.flatMap(book => book.seed_entries.map(seed => [book.name, seed.name])).sort());
   assert.equal(db.prepare('SELECT count(*) AS n FROM ccp_guidance_versions').get().n, 0);
   await page.getByRole('checkbox').check();
+  assert.equal(await page.getByRole('dialog', {name: 'Workspace created'}).count(), 0);
   await button(page, 'Open workspace').click();
   await page.getByRole('heading', {name: 'Overview', exact: true}).waitFor();
   assert.deepEqual(errors, []);

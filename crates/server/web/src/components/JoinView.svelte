@@ -2,7 +2,7 @@
   // The browser only prepares instructions. The client performs enrollment.
   import {onMount, tick, untrack} from 'svelte';
   import {ArrowRight, ChevronDown, CircleAlert, Download, Link2, X} from '@lucide/svelte';
-  import GettingStarted from './GettingStarted.svelte';
+  import GuideLink from './GuideLink.svelte';
   import StageFrame from './StageFrame.svelte';
   import WorkspaceAvatar from './WorkspaceAvatar.svelte';
   import EnrollmentLinkCard from './EnrollmentLinkCard.svelte';
@@ -91,26 +91,26 @@
         <Button type="submit" class="h-11 w-full">Get join command <ArrowRight aria-hidden="true" /></Button>
       </form>
     {/if}
-    <div class="mt-4">
-      {#if !link}
-        <details>
-          <summary class={summary}>Use the terminal directly <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" /></summary>
-          <Command command="ccp enroll" />
-          <p class="mt-2 text-sm text-muted-foreground">Paste the full link at the hidden prompt.</p>
-        </details>
-      {/if}
-      <GettingStarted topic="join" />
-    </div>
+    {#if !link}
+      <details class="mt-4">
+        <summary class={summary}>Use the terminal directly <ChevronDown class="size-3.5 group-open:rotate-180" aria-hidden="true" /></summary>
+        <Command command="ccp enroll" />
+        <p class="mt-2 text-sm text-muted-foreground">Paste the full link at the hidden prompt.</p>
+      </details>
+    {/if}
   </main>
 
-  <footer class="flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted-foreground">
+  <footer class="flex flex-wrap items-center justify-between gap-x-3 text-sm text-muted-foreground">
     <a class={action} href="https://github.com/Squid-Proxy-Lovers/ccp/releases/latest" target="_blank" rel="noreferrer noopener">
-      <Download class="size-4" aria-hidden="true" /> Download CCP
+      <Download class={['size-4', link && 'max-[23rem]:hidden']} aria-hidden="true" /> Download CCP
     </a>
-    {#if link}
-      <button type="button" class={[action, 'cursor-pointer']} onclick={() => void show(null)}>
-        <X class="size-4" aria-hidden="true" /> Clear link
-      </button>
-    {/if}
+    <div class="flex items-center gap-3 sm:gap-5">
+      <GuideLink topic="join" />
+      {#if link}
+        <button type="button" class={[action, 'cursor-pointer']} onclick={() => void show(null)}>
+          <X class="hidden size-4 min-[23rem]:block" aria-hidden="true" /> Clear link
+        </button>
+      {/if}
+    </div>
   </footer>
 </StageFrame>

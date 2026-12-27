@@ -1,4 +1,4 @@
-// Cephalopod Coordination Protocol
+// Cephalopod Coordination Platform
 // Copyright (C) 2026 Squid Proxy Lovers
 // SPDX-License-Identifier: AGPL-3.0-or-later
 use std::{
@@ -29,7 +29,6 @@ const GZIP_ASSETS: [&str; 2] = ["app.js.gz", "app.css.gz"];
 fn main() -> Result<(), Box<dyn Error>> {
     println!("cargo:rerun-if-env-changed=CCP_PANEL_DIST");
     for path in [
-        "../../getting-started",
         "web/src",
         "web/public",
         "web/index.html",

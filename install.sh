@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cephalopod Coordination Protocol installer.
+# Cephalopod Coordination Platform installer.
 #
 # curl -fsSL https://ccp.dev/install | bash
 #
@@ -62,7 +62,7 @@ banner() {
     if [ -t 1 ] && [ "$utf8" = true ] && [ "${TERM:-}" != dumb ]; then
         printf '\n%s     ▄██▄%s\n' "$CYAN" "$RESET"
         printf '%s   ▄██████▄%s     %sCCP installer%s\n' "$CYAN" "$RESET" "$BOLD" "$RESET"
-        printf '%s  ▄████████▄%s    Cephalopod Coordination Protocol\n' "$CYAN" "$RESET"
+        printf '%s  ▄████████▄%s    Cephalopod Coordination Platform\n' "$CYAN" "$RESET"
         printf '%s  ▀█ ████ █▀%s\n' "$CYAN" "$RESET"
         printf '%s   ▄██████▄%s\n' "$CYAN" "$RESET"
         printf '%s  ▀▀ ▄▀▀▄ ▀▀%s\n\n' "$CYAN" "$RESET"

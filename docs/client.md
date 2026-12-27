@@ -26,26 +26,22 @@ The installer selects the first real Python application on PATH and checks its
 minimum version. Microsoft Store aliases under `%LOCALAPPDATA%\Microsoft\WindowsApps`
 are ignored; install Python 3.10 or newer if no real interpreter is available.
 
-Check the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
-for v0.2.3 before using its installer URL. From a checkout you can also run
-`.\install.ps1` to install the current stable assets.
+Run the installer in PowerShell, or run `.\install.ps1` from a trusted checkout.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
+irm https://ccp.dev/install.ps1 | iex
 ```
 
-The versioned URL pins the bootstrap bytes to a release tag, signed and immutable
-by project policy. Fetching and running that script trusts GitHub transport and
-the repository content at that tag; the bootstrap itself is not
-attestation-verified before it runs. The script then authenticates every installed
-release component as described below.
-Review a replacement release before changing this URL. The v0.2.3 installer
-registers the native `ccp` entry by default and supports `-WorkspaceMcp`
-and `-Uninstall`.
+The shortcut points to [install.ps1 on GitHub](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1)
+at the signed v0.2.3 tag. You can download and review it there before running
+`.\install.ps1`. The installer verifies the release components. Its own
+download relies on the source you choose.
 
-This selects the latest stable release from the official GitHub repository.
-To select the latest published nightly, or pin a dated nightly, invoke the same
-script with parameters:
+By default the script installs the latest stable release and registers the
+native `ccp` entry. It also supports `-WorkspaceMcp` and `-Uninstall`.
+
+To select the latest published nightly or pin a dated nightly, use the same
+script with parameters.
 
 ```powershell
 $installer = irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1
@@ -262,7 +258,7 @@ For multiple server sessions, enroll separately with each server endpoint. The
 
 Commands below follow `ccp-client`. Replace values in angle brackets when using
 the reference. Run `ccp-client COMMAND --help` for arguments and defaults.
-The [quick start](../README.md#quick-start) is a complete create/append/search example.
+For workspace setup and enrollment, see the [quick start](../README.md#quick-start).
 
 ### Read and discover
 
