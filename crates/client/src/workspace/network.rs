@@ -123,6 +123,10 @@ impl std::fmt::Display for Refusal {
 }
 impl std::error::Error for Refusal {}
 
+pub(super) fn refusal_status(error: &anyhow::Error) -> Option<u16> {
+    error.downcast_ref::<Refusal>().map(|e| e.status)
+}
+
 pub(super) fn content_conflict(error: &anyhow::Error) -> bool {
     error
         .downcast_ref::<Refusal>()

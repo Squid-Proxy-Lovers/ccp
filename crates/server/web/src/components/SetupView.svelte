@@ -2,6 +2,7 @@
   // First-run setup. Only an explicit submission can claim the server.
   import {onMount, tick} from 'svelte';
   import {ArrowRight, ChevronDown, CircleAlert, LogIn, Server} from '@lucide/svelte';
+  import GettingStarted from './GettingStarted.svelte';
   import StageFrame from './StageFrame.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Input from '../lib/ui/Input.svelte';
@@ -142,6 +143,7 @@
           {busy ? 'Creating…' : 'Create workspace'} {#if !busy}<ArrowRight aria-hidden="true" />{/if}
         </Button>
       </form>
+      <GettingStarted topic="server" />
     {:else if step === 'keys' && keys}
       <p class="mt-3 text-muted-foreground">Shown once. Keep both keys private.</p>
       <div class="mt-7 grid grid-cols-1 gap-5">

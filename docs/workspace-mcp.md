@@ -377,6 +377,41 @@ explains response validation, bounded snapshots and renewal; creation and durabl
 entry writes and outcome controls are described below. The creation tools
 prepare shelves and books.
 
+## Preview and apply workspace templates
+
+Call `workspace_templates` with `{}` to list built-ins and their variables
+offline, or supply the optional string `name` to inspect one complete manifest.
+Neither call needs a profile.
+
+```json
+{"name": "code-review"}
+```
+
+Call `workspace_apply_template` with a configured `profile` alias and a
+`request` object. Supply a canonical, non-nil `workspace_id` UUID and exactly
+one of `name` (built-in string) or `manifest` (inline version 1 object).
+Optional fields are `variables` (string values keyed by variable name),
+`shelf_name` (string override for a single shelf) and `dry_run` (boolean,
+default false). Replace the example UUID and preview first.
+
+```json
+{
+  "profile": "office",
+  "request": {
+    "workspace_id": "00000000-0000-4000-8000-000000000002",
+    "name": "code-review",
+    "variables": {"scope": "release candidate"},
+    "dry_run": true
+  }
+}
+```
+
+The offline preview cannot check permissions or existing content. Set
+`dry_run` to false to create missing items with a read/write profile.
+Repeat the same request on the same profile to resume an interrupted write.
+Guidance stays in a draft entry for owner review. See the
+[template reference](../templates/README.md) for manifests and step outcomes.
+
 ## Create shelves and books
 
 The two creation tools take `profile` and a typed `request`. Every write names its

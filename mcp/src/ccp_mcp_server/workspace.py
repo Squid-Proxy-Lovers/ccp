@@ -22,6 +22,7 @@ from .workspace_guidance import WorkspaceGuidanceTools
 from .workspace_native import WorkspaceNativeTools
 from .workspace_runtime import WorkspaceRuntime
 from .workspace_status import WorkspaceStatusTools
+from .workspace_template import WorkspaceTemplateTools
 from .workspace_validation import WorkspaceValidationMiddleware
 from .workspace_values import canonical_uuid, object_result
 from .workspace_write import WorkspaceWriteTools
@@ -173,6 +174,9 @@ def build_server(runtime: WorkspaceRuntime) -> FastMCP:
     writes = WorkspaceWriteTools(runtime)
     mcp.tool(writes.workspace_create_shelf)
     mcp.tool(writes.workspace_create_book)
+    templates = WorkspaceTemplateTools(runtime)
+    mcp.tool(templates.workspace_templates)
+    mcp.tool(templates.workspace_apply_template)
     entries = WorkspaceEntryTools(runtime)
     mcp.tool(entries.workspace_mutate_entry)
     mcp.tool(entries.workspace_entry_pending)

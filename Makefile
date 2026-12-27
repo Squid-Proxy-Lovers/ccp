@@ -72,6 +72,7 @@ integration: build ## Run real CLI assertions against an isolated TLS server.
 mcp-smoke: build ## Exercise real FastMCP tools through the CLI and TLS server.
 	$(PYTHON) tests/mcp_smoke.py
 	$(PYTHON) tests/workspace_mcp_smoke.py
+	$(PYTHON) tests/getting_started_smoke.py
 
 compat: build ## Check TLS enrollment, client requests, and persistence reopening.
 	$(PYTHON) tests/dependency_compat.py --server target/release/server --client target/release/client

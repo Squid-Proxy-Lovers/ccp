@@ -1,0 +1,64 @@
+{
+  "name": "code-review",
+  "version": 1,
+  "description": "Split a review by dimension and verify findings before reporting.",
+  "variables": [{"name": "scope", "default": "current changes"}],
+  "labels": ["severity:<level>", "area:<x>", "verdict:confirmed", "verdict:false-positive"],
+  "shelves": [
+    {
+      "name": "code-review: {{scope}}",
+      "description": "Parallel review of {{scope}} with a shared verification pass.",
+      "books": [
+        {
+          "name": "security",
+          "description": "Check access boundaries and handling of sensitive data.",
+          "seed_entries": [{
+            "name": "Security expectations",
+            "text": "Describe the intended permissions and data handling rules for {{scope}}. Cite the relevant code and tests. Keep sensitive values out of review notes."
+          }]
+        },
+        {
+          "name": "correctness",
+          "description": "Check behavior against requirements.",
+          "seed_entries": [{
+            "name": "Behavior checklist",
+            "text": "For each discrepancy record the input, expected result, observed result, file and line, and the smallest regression test."
+          }]
+        },
+        {
+          "name": "architecture",
+          "description": "Review design boundaries and compatibility.",
+          "seed_entries": [{
+            "name": "Design notes",
+            "text": "Identify the affected contract, callers and migration path. Explain the cost of a change and the smallest practical improvement."
+          }]
+        },
+        {
+          "name": "tests",
+          "description": "Assess coverage and reliability.",
+          "seed_entries": [{
+            "name": "Test gaps",
+            "text": "Link an uncovered requirement to its test suite. State the missing assertion, fixture and failure it should detect."
+          }]
+        },
+        {
+          "name": "perf",
+          "description": "Evaluate resource usage and latency.",
+          "seed_entries": [{
+            "name": "Measurement format",
+            "text": "Record the workload, environment, baseline, repeated measurements, variability and resource cost. Flag estimates for verification."
+          }]
+        },
+        {
+          "name": "report",
+          "description": "Verify findings and consolidate the final review.",
+          "seed_entries": [{
+            "name": "Verification queue",
+            "text": "Link source findings, group duplicates and record an independent check for each. Explain false positives. Sort confirmed items by severity with an owner and next step."
+          }]
+        }
+      ]
+    }
+  ],
+  "guidance": "For {{scope}}, announce your review dimension by status. Record one finding per entry with file, line, impact, evidence, severity and area. Have a second reviewer verify findings and mark verdict:confirmed or verdict:false-positive. Consolidate confirmed findings in report."
+}

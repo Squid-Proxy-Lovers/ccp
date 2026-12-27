@@ -8,9 +8,10 @@ use anyhow::{Context, bail};
 use protocol::{
     AppendMetadata, ClientRequest, ConflictPolicy, ServerResponse, TransferBundle, TransferSelector,
 };
+use serde_json::Value;
 
 use crate::enrollment_structs::StoredEnrollment;
-use crate::transport_helpers::{connect_mtls, error_response_to_anyhow, response_to_json_string};
+use crate::transport_helpers::{connect_mtls, error_response_to_anyhow, response_to_json};
 
 pub(crate) async fn perform_request(
     enrollment: &StoredEnrollment,
@@ -26,7 +27,7 @@ pub(crate) async fn perform_get(
     name: Option<&str>,
     shelf_name: Option<&str>,
     book_name: Option<&str>,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Value> {
     let request = match action {
         "list" => ClientRequest::List {
             session_id: enrollment.metadata.session_id,
@@ -46,14 +47,14 @@ pub(crate) async fn perform_get(
         _ => bail!("unsupported action: {action}"),
     };
 
-    response_to_json_string(perform_request(enrollment, request).await?)
+    response_to_json(perform_request(enrollment, request).await?)
 }
 
 pub(crate) async fn perform_search(
     enrollment: &StoredEnrollment,
     action: &str,
     query: &str,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Value> {
     let request = match action {
         "search_entries" => ClientRequest::SearchEntries {
             session_id: enrollment.metadata.session_id,
@@ -77,15 +78,15 @@ pub(crate) async fn perform_search(
         },
         _ => bail!("unsupported search action: {action}"),
     };
-    response_to_json_string(perform_request(enrollment, request).await?)
+    response_to_json(perform_request(enrollment, request).await?)
 }
 
 pub(crate) async fn perform_add_shelf(
     enrollment: &StoredEnrollment,
     shelf_name: &str,
     description: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::AddShelf {
@@ -103,8 +104,8 @@ pub(crate) async fn perform_add_book(
     shelf_name: &str,
     book_name: &str,
     description: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::AddBook {
@@ -126,8 +127,8 @@ pub(crate) async fn perform_add_entry(
     context: &str,
     shelf_name: &str,
     book_name: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::AddEntry {
@@ -151,8 +152,8 @@ pub(crate) async fn perform_append(
     metadata: AppendMetadata,
     shelf_name: Option<&str>,
     book_name: Option<&str>,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::Append {
@@ -173,8 +174,8 @@ pub(crate) async fn perform_delete(
     entry_name: &str,
     shelf_name: Option<&str>,
     book_name: Option<&str>,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::Delete {
@@ -191,8 +192,8 @@ pub(crate) async fn perform_delete(
 pub(crate) async fn perform_delete_shelf(
     enrollment: &StoredEnrollment,
     shelf_name: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::DeleteShelf {
@@ -207,8 +208,8 @@ pub(crate) async fn perform_delete_shelf(
 pub(crate) async fn perform_restore(
     enrollment: &StoredEnrollment,
     entry_key: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::RestoreDeleted {
@@ -234,10 +235,7 @@ pub(crate) async fn perform_export(
     .await?
     {
         ServerResponse::ExportedBundle(bundle) => Ok(bundle),
-        ServerResponse::Error(error) => {
-            error_response_to_anyhow(error)?;
-            bail!("server returned an error response without details")
-        }
+        ServerResponse::Error(error) => Err(error_response_to_anyhow(error)),
         other => bail!("unexpected server response for export: {other:?}"),
     }
 }
@@ -246,14 +244,14 @@ pub(crate) async fn perform_import(
     enrollment: &StoredEnrollment,
     bundle_path: &Path,
     policy: ConflictPolicy,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Value> {
     let bytes = std::fs::read(bundle_path)
         .with_context(|| format!("failed to read {}", bundle_path.display()))?;
 
     let bundle: TransferBundle = serde_json::from_slice(&bytes)
         .with_context(|| format!("failed to parse bundle from {}", bundle_path.display()))?;
 
-    response_to_json_string(
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::ImportBundle {
@@ -269,8 +267,8 @@ pub(crate) async fn perform_import(
 pub(crate) async fn perform_revoke_cert(
     enrollment: &StoredEnrollment,
     client_common_name: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::RevokeClientCert {
@@ -282,8 +280,8 @@ pub(crate) async fn perform_revoke_cert(
     )
 }
 
-pub(crate) async fn perform_brief_me(enrollment: &StoredEnrollment) -> anyhow::Result<String> {
-    response_to_json_string(
+pub(crate) async fn perform_brief_me(enrollment: &StoredEnrollment) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::BriefMe {
@@ -300,8 +298,8 @@ pub(crate) async fn perform_get_entry_at(
     shelf_name: Option<&str>,
     book_name: Option<&str>,
     at_timestamp: &str,
-) -> anyhow::Result<String> {
-    response_to_json_string(
+) -> anyhow::Result<Value> {
+    response_to_json(
         perform_request(
             enrollment,
             ClientRequest::GetEntryAt {

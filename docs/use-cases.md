@@ -5,6 +5,10 @@ Each scenario below uses the current shelf/book/entry model.
 
 [Documentation index](README.md) · [Client commands](client.md#cli-reference)
 
+To start with a prepared layout, preview a [workspace template](../templates/README.md).
+Use `code-review` for parallel reviews, `research-handoff` for ongoing investigations
+or `hill-climbing` to compare repeated experiments against a single objective.
+
 ## CTF collaboration
 
 Give each challenge or research topic a shelf and group related findings in books.

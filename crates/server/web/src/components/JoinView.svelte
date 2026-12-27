@@ -2,6 +2,7 @@
   // The browser only prepares instructions. The client performs enrollment.
   import {onMount, tick, untrack} from 'svelte';
   import {ArrowRight, ChevronDown, CircleAlert, Download, Link2, X} from '@lucide/svelte';
+  import GettingStarted from './GettingStarted.svelte';
   import StageFrame from './StageFrame.svelte';
   import WorkspaceAvatar from './WorkspaceAvatar.svelte';
   import EnrollmentLinkCard from './EnrollmentLinkCard.svelte';
@@ -95,6 +96,7 @@
         <p class="mt-2 text-sm text-muted-foreground">Paste the full link at the hidden prompt.</p>
       </details>
     {/if}
+    <GettingStarted topic="join" />
   </main>
 
   <footer class="flex flex-wrap items-center justify-between gap-x-4 text-sm text-muted-foreground">

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Explicit, private workspace profiles, separate from native session storage.
+pub(crate) mod admin;
 pub(crate) mod cli;
 pub mod content;
 mod crypto;

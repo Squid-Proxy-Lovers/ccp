@@ -12,6 +12,7 @@ mod lifecycle;
 mod mutation;
 mod native;
 mod shelves;
+mod template;
 
 struct Records {
     shelf: String,

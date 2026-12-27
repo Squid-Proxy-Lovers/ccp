@@ -41,6 +41,7 @@ from workspace_guidance_tests import WorkspaceGuidanceTests as WorkspaceGuidance
 from workspace_native_tests import WorkspaceNativeTests as WorkspaceNativeTests
 from workspace_reload_tests import WorkspaceReloadTests as WorkspaceReloadTests
 from workspace_status_tests import WorkspaceStatusTests as WorkspaceStatusTests
+from workspace_template_tests import WorkspaceTemplateTests as WorkspaceTemplateTests
 
 
 class WorkspaceConfigurationTests(unittest.TestCase):
@@ -328,7 +329,7 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
         with WorkspaceRuntime(self.config()) as runtime:
             async with Client(build_server(runtime)) as client:
                 tools = await client.list_tools()
-                self.assertEqual(len(tools), 32)
+                self.assertEqual(len(tools), 34)
                 self.assertTrue(
                     {
                         "workspace_profiles",
@@ -340,6 +341,8 @@ class WorkspaceSessionTests(unittest.IsolatedAsyncioTestCase):
                         "workspace_resolve",
                         "workspace_target",
                         "workspace_guidance",
+                        "workspace_templates",
+                        "workspace_apply_template",
                         "workspace_status_messages",
                         "workspace_status_message",
                         "workspace_update_status",
