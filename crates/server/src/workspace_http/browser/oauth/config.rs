@@ -6,14 +6,20 @@ use super::*;
 
 pub(super) fn providers(store: &AccessStore<'_>, origin: &str) -> Result<Reply, Error> {
     let mut enabled = Vec::new();
+    let mut signup = false;
     for provider in ALL {
-        if store
-            .oauth_registration(provider)
-            .map_err(unavailable)?
-            .is_some_and(|reg| reg.enabled && reg.origin == origin)
+        if let Some(reg) = store.oauth_registration(provider).map_err(unavailable)?
+            && reg.enabled
+            && reg.origin == origin
         {
+            if provider == Provider::Discord {
+                signup = store.discord_signup(reg.id).map_err(unavailable)?.is_some();
+            }
             enabled.push(provider);
         }
+    }
+    if signup {
+        return response::success(json!({"providers":enabled,"discord_signup":true}));
     }
     response::success(json!({"providers":enabled}))
 }
@@ -40,7 +46,23 @@ pub(super) fn account(
         if !instance && !available && link.is_none() {
             continue;
         }
+        let signup = if provider == Provider::Discord
+            && available
+            && !reg.tenant.is_empty()
+            && session.link.is_none()
+            && (instance || (key.is_owner && !key.key_restricted))
+        {
+            let current = store.discord_signup(reg.id).map_err(unavailable)?;
+            let here = current.is_some_and(|(id, _)| key.scope == AdminKeyScope::Workspace(id));
+            Some(
+                json!({"provider_id":reg.id.to_string(),"open":current.is_some(),
+                "invitation":current.filter(|_|here).map(|(_,id)|id.to_string())}),
+            )
+        } else {
+            None
+        };
         providers.push(json!({
+            "signup":signup,
             "provider":provider,"tenant":reg.tenant,"enabled":reg.enabled,
             "available":available,"link":link,
             "configuration":instance.then(||json!({
@@ -174,5 +196,47 @@ pub(super) fn change(
         }
         _ => return Err(Error::NotFound),
     }
+    response::success(json!({"changed":true}))
+}
+
+/// Only a direct workspace owner may open their own workspace. Instance
+/// configuration alone must never opt other people's workspaces into signup.
+pub(super) fn signup(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    input: &Input,
+    now: i64,
+) -> Result<Reply, Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Signup {
+        provider_id: String,
+        workspace_id: String,
+        tenant: String,
+        close: Option<String>,
+    }
+    let key = direct(state, store, input, now, false)?;
+    let identity = handlers::identity(store, key, now)?;
+    let AdminKeyScope::Workspace(workspace) = identity.scope else {
+        return Err(Error::Forbidden);
+    };
+    if !identity.is_owner || identity.key_restricted {
+        return Err(Error::Forbidden);
+    }
+    let data: Signup = dispatch::decode(&input.body)?;
+    let reg = registration(store, Provider::Discord)?;
+    if reg.origin != input.target_origin
+        || reg.tenant.is_empty()
+        || !reg.enabled
+        || reg.id != dispatch::id(&data.provider_id)?
+        || workspace != dispatch::id(&data.workspace_id)?
+        || reg.tenant != data.tenant
+    {
+        return Err(Error::Conflict);
+    }
+    let close = data.close.as_deref().map(dispatch::id).transpose()?;
+    store
+        .set_discord_signup(key, workspace, &reg, close, now)
+        .map_err(|e| response::operation(e, Error::Conflict))?;
     response::success(json!({"changed":true}))
 }

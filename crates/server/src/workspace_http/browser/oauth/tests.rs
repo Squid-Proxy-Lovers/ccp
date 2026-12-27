@@ -10,6 +10,7 @@ use serde_json::Value;
 mod doubles;
 mod harness;
 mod roles;
+mod signup;
 
 #[tokio::test]
 async fn discord_disabled_setup_test_explicit_link_login_logout_and_removal() {
@@ -356,6 +357,7 @@ fn minimal_discord_scope_and_expired_flow() {
         browser: None,
         deadline: Instant::now(),
         phase: Phase::Started {
+            signup: None,
             state: "state".into(),
             proof: "proof".into(),
         },
@@ -374,7 +376,7 @@ fn a_full_set_of_provider_sessions_leaves_room_for_direct_recovery() {
     let origin = "https://panel.example";
     let mut issued = 0;
     while sessions
-        .issue_bound(key, None, origin, None, now, link)
+        .issue_bound(key, None, origin, None, now, link.map(|l| (l, None)))
         .is_ok()
     {
         issued += 1;

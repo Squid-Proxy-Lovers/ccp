@@ -98,7 +98,9 @@ impl AccessStore<'_> {
              FROM ccp_admin_keys k JOIN ccp_admin_principals p ON p.id=k.admin_id
              JOIN ccp_workspaces w ON w.id=k.workspace_id
              LEFT JOIN ccp_workspace_key_permissions lim ON lim.key_id=k.id
-             WHERE k.workspace_id=?1 AND (?2 IS NULL OR k.id>?2) ORDER BY k.id LIMIT ?3",
+             WHERE k.workspace_id=?1 AND (?2 IS NULL OR k.id>?2)
+             AND NOT EXISTS(SELECT 1 FROM ccp_discord_members m WHERE m.key_id=k.id)
+             ORDER BY k.id LIMIT ?3",
             )?
             .query_map(
                 params![

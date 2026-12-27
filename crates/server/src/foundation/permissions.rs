@@ -57,6 +57,10 @@ fn validated<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Vec<String>, D::
 }
 
 impl Permissions {
+    pub(super) fn read_only() -> Self {
+        Self(Vec::new())
+    }
+
     pub(super) fn decode(json: Option<String>) -> anyhow::Result<Option<Self>> {
         json.map(|s| serde_json::from_str(&s))
             .transpose()

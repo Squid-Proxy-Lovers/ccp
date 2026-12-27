@@ -87,10 +87,14 @@ struct Http {
 
 impl Http {
     async fn fetch<T: DeserializeOwned>(&self, request: RequestBuilder) -> Result<T, Error> {
+        decode(&self.bytes(request).await?)
+    }
+
+    async fn bytes(&self, request: RequestBuilder) -> Result<Vec<u8>, Error> {
         let request = request.build().map_err(unavailable)?;
         #[cfg(test)]
         if let Some(mock) = &self.mock {
-            return decode(&mock(request)?);
+            return mock(request);
         }
         let mut response = self.client.execute(request).await.map_err(unavailable)?;
         if !response.status().is_success() {
@@ -103,7 +107,7 @@ impl Http {
             }
             data.extend_from_slice(&chunk);
         }
-        decode(&data)
+        Ok(data)
     }
 }
 
@@ -127,7 +131,7 @@ pub(super) fn verify(
     config: &Registration,
     code: &str,
     proof: &str,
-) -> Result<(String, Vec<String>), Error> {
+) -> Result<Verified, Error> {
     let _permit = state
         .browser_sessions
         .flows
@@ -165,7 +169,7 @@ async fn exchange(
     secret: &str,
     code: &str,
     proof: &str,
-) -> Result<(String, Vec<String>), Error> {
+) -> Result<Verified, Error> {
     let redirect = callback(config);
     let mut form = vec![
         ("grant_type", "authorization_code"),
@@ -194,27 +198,32 @@ async fn exchange(
         Provider::Discord => discord(http, config, &token.access_token).await,
         Provider::Slack => slack::verify(http, config, proof, &token)
             .await
-            .map(|subject| (subject, vec![])),
+            .map(|subject| Verified {
+                subject,
+                roles: vec![],
+                profile: None,
+            }),
     }
 }
 
 #[derive(Deserialize)]
 struct User {
     id: String,
+    username: Option<String>,
+    global_name: Option<String>,
+    avatar: Option<String>,
 }
 #[derive(Deserialize)]
 struct Member {
     #[serde(default)]
     pending: bool,
     user: Option<User>,
+    nick: Option<String>,
+    avatar: Option<String>,
     roles: Vec<String>,
 }
 
-async fn discord(
-    http: &Http,
-    config: &Registration,
-    token: &str,
-) -> Result<(String, Vec<String>), Error> {
+async fn discord(http: &Http, config: &Registration, token: &str) -> Result<Verified, Error> {
     let user: User = http
         .fetch(
             http.client
@@ -225,6 +234,9 @@ async fn discord(
     if !snowflake(&user.id) {
         return Err(Error::Forbidden);
     }
+    let mut name = user.global_name.or(user.username);
+    let mut avatar = user.avatar.map(|h| (false, h));
+    let mut roles = Vec::new();
     if !config.tenant.is_empty() {
         let url = format!(
             "https://discord.com/api/v10/users/@me/guilds/{}/member",
@@ -233,15 +245,67 @@ async fn discord(
         let Member {
             pending,
             user: member,
-            roles,
+            roles: assigned,
+            nick,
+            avatar: custom,
         } = http.fetch(http.client.get(url).bearer_auth(token)).await?;
         if pending
-            || !roles.iter().all(|id| snowflake(id))
+            || !assigned.iter().all(|id| snowflake(id))
             || member.is_some_and(|member| member.id != user.id)
         {
             return Err(Error::Forbidden);
         }
-        return Ok((user.id, roles));
+        roles = assigned;
+        name = nick.or(name);
+        if let Some(hash) = custom {
+            avatar = Some((true, hash));
+        }
     }
-    Ok((user.id, vec![]))
+    let name = name
+        .filter(|name| crate::foundation::validate_name(name).is_ok())
+        .unwrap_or_else(|| format!("Discord {}", user.id));
+    let picture = if let Some((guild, hash)) = avatar {
+        discord_avatar(http, &user.id, &config.tenant, guild, &hash).await
+    } else {
+        None
+    };
+    Ok(Verified {
+        subject: user.id,
+        roles,
+        profile: Some(Profile {
+            name: name.trim().to_owned(),
+            avatar: picture.is_some(),
+            picture,
+            member: false,
+        }),
+    })
+}
+
+// Fetch only a fixed-size Discord CDN image. No bearer, referring page or
+// browser address reaches the CDN. A missing picture falls back to initials.
+async fn discord_avatar(
+    http: &Http,
+    id: &str,
+    tenant: &str,
+    guild: bool,
+    hash: &str,
+) -> Option<hyper::body::Bytes> {
+    let digits = hash.strip_prefix("a_").unwrap_or(hash);
+    if digits.len() != 32 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let path = if guild {
+        format!("guilds/{tenant}/users/{id}/avatars")
+    } else {
+        format!("avatars/{id}")
+    };
+    let url = format!("https://cdn.discordapp.com/{path}/{hash}.png?size=64");
+    let data = tokio::time::timeout(Duration::from_secs(2), http.bytes(http.client.get(url)))
+        .await
+        .ok()?
+        .ok()?;
+    if data.len() > MAX_RESPONSE || !data.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    Some(data.into())
 }

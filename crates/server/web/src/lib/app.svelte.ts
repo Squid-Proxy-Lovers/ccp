@@ -535,14 +535,14 @@ export class App {
           await this.login(key);
         } else if (returning === '#oauth-login') {
           try { await this.activate(await wire(oauthPath + 'finish', '{}', 'login')); }
-          catch { notice('Sign-in could not be confirmed. Use your key or try again.', 'warning'); }
+          catch { notice('Sign-in could not be confirmed. Try again or ask the workspace owner about access.', 'warning'); }
         } else {
           try { await this.activate(await wire('/api/v1/admin/session')); }
           catch (error) { if ((error as {status?: number}).status !== 401) notice((error as Error).message, 'destructive'); }
           if (returning === '#oauth-denied' || (returning === '#oauth-account' && !this.session)) {
             notice(this.session
               ? 'Connection canceled or unavailable. Check the provider setup and your membership.'
-              : 'Sign-in canceled or unavailable. Check membership and link your account with an admin key first.', 'warning');
+              : 'Sign-in canceled or unavailable. Check your membership and roles, or ask the workspace owner about access.', 'warning');
           } else if (returning === '#oauth-account') {
             await reviewProvider(this.forSession());
           }

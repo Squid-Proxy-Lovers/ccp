@@ -115,7 +115,18 @@ impl Double {
             }
             "https://discord.com/api/v10/users/@me" => {
                 assert!(request.headers()["authorization"] == "Bearer local-access");
-                json!({"id":"112233","username":"operator"})
+                json!({"id":"112233","username":"operator","global_name":"Reef",
+                    "avatar":if matches!(fault,"portrait"|"broken") {Some("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")} else {None}})
+            }
+            "https://cdn.discordapp.com/avatars/112233/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png?size=64"
+            | "https://cdn.discordapp.com/guilds/9988/users/112233/avatars/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.png?size=64" =>
+            {
+                assert!(!request.headers().contains_key("authorization"));
+                if fault == "broken" {
+                    return Err(Error::Unavailable);
+                }
+                assert!(url.contains("guilds/9988/"));
+                return Ok(b"\x89PNG\r\n\x1a\n".to_vec());
             }
             "https://discord.com/api/v10/users/@me/guilds/9988/member" => {
                 assert!(request.headers()["authorization"] == "Bearer local-access");
@@ -129,7 +140,9 @@ impl Double {
                     "bad-role" => vec!["202", "nan"],
                     _ => vec![],
                 };
-                json!({"roles":roles,"user":{"id":"112233"},"pending":fault=="pending"})
+                json!({"roles":roles,"user":{"id":"112233"},"pending":fault=="pending",
+                    "nick":if fault=="portrait" {Some("Squid")} else {None},
+                    "avatar":if fault=="portrait" {Some("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")} else {None}})
             }
             _ => panic!("unexpected provider request"),
         };

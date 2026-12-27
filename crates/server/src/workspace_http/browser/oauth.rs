@@ -52,15 +52,33 @@ enum Intent {
     Test,
 }
 
+#[derive(Clone, Serialize)]
+pub(super) struct Profile {
+    name: String,
+    avatar: bool,
+    member: bool,
+    #[serde(skip)]
+    picture: Option<hyper::body::Bytes>,
+}
+
+struct Verified {
+    subject: String,
+    roles: Vec<String>,
+    profile: Option<Profile>,
+}
+
 enum Phase {
     Started {
         state: String,
         proof: String,
+        signup: Option<Uuid>,
     },
     Verified {
         subject: String,
         link: Option<Uuid>,
+        signup: Option<Uuid>,
         roles: Vec<String>,
+        profile: Option<Profile>,
     },
     Reviewed {
         subject: String,
@@ -187,6 +205,21 @@ pub(super) fn route(
         return match action {
             "providers" => config::providers(store, &input.target_origin),
             "account" => config::account(state, store, input, now),
+            "avatar" => {
+                let session = resolve(state, store, input)?;
+                handlers::identity(store, session.key_id, now)?;
+                let png = session
+                    .profile
+                    .and_then(|p| p.picture)
+                    .ok_or(Error::NotFound)?;
+                hyper::Response::builder()
+                    .header("content-type", "image/png")
+                    .header("cache-control", "private, no-store")
+                    .header("x-content-type-options", "nosniff")
+                    .header("cross-origin-resource-policy", "same-origin")
+                    .body(http_body_util::Full::new(png))
+                    .map_err(unavailable)
+            }
             _ => Err(Error::NotFound),
         };
     }
@@ -200,6 +233,7 @@ pub(super) fn route(
         "start" => exchange::start(state, store, input, now),
         "finish" => exchange::finish(state, store, input, now),
         "link" => exchange::link(state, store, input, now),
+        "signup" => config::signup(state, store, input, now),
         "roles" | "unlink" | "configure" | "enable" | "remove" => {
             config::change(state, store, input, now, action)
         }

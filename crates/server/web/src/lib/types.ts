@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 export interface Scope { kind: 'instance' | 'workspace'; workspace_id?: string; role?: string }
 export interface Session {
+  discord?: {name: string; avatar: boolean; member: boolean};
   manager?: 'local' | 'connector';
   manager_chat?: boolean;
   manager_chat_model?: string;

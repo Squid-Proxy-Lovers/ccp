@@ -26,7 +26,7 @@
   const reason = $derived(!ownerKey && app.lockMessage === ownerKeyReminder ? 'Workspace created.' : app.lockMessage);
   const accessSecret = $derived(app.accessSecret);
   const identity = $derived(app.session?.identity);
-  const role = $derived(identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
+  const role = $derived(app.session?.discord?.member ? 'Workspace member' : identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
   const workspaceId = $derived(identity?.scope.kind === 'workspace' ? identity.scope.workspace_id : undefined);
   const workspace = $derived(app.workspace?.id === workspaceId ? app.workspace : null);
   const deletion = $derived(tracked(scoped()));
@@ -126,7 +126,11 @@
       <DeletionTracker action={leave} />
     {:else if app.canSignInAgain}
       <p id="key-hint" role="alert" class="mt-2 text-center text-[15px] leading-6 text-balance text-muted-foreground">{reason}</p>
-      <LoginView inline placeholder="Admin key" />
+      {#if app.session?.discord}
+        <Button class="mt-6 h-11 w-full" onclick={() => app.discardAndSignIn()}>Return to sign in <LogIn aria-hidden="true" /></Button>
+      {:else}
+        <LoginView inline placeholder="Admin key" />
+      {/if}
     {:else}
       <div class="mt-6 grid min-w-0 grid-cols-1 gap-4 text-sm">
         <RetainedAccess />

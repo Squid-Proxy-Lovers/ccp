@@ -4,7 +4,7 @@
 
 use super::*;
 
-fn settings(id: &Value) -> Value {
+pub(super) fn settings(id: &Value) -> Value {
     json!({"id":id,"tenant":"9988","revision":null,"policy":{
         "minutes":15,
         "login":{"mode":"any","require":["202","404"],"block":["303"]},

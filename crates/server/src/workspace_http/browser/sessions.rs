@@ -17,7 +17,12 @@ const TOTAL: usize = 1024;
 const PER_KEY: usize = 32;
 const PER_WORKSPACE: usize = 128;
 const INSTANCE_RESERVE: usize = 64;
+pub(super) type ProviderSession = (
+    crate::foundation::oauth::LinkedAccess,
+    Option<oauth::Profile>,
+);
 struct Record {
+    profile: Option<oauth::Profile>,
     link: Option<crate::foundation::oauth::LinkedAccess>,
     key_id: Uuid,
     // A quota partition only; current scope always comes from the live key.
@@ -35,6 +40,7 @@ pub(in crate::workspace_http) struct Sessions {
     records: Mutex<HashMap<[u8; 32], Record>>,
 }
 pub(super) struct Resolved {
+    pub profile: Option<oauth::Profile>,
     pub link: Option<crate::foundation::oauth::LinkedAccess>,
     pub key_id: Uuid,
     pub expires_at: i64,
@@ -81,8 +87,10 @@ impl Sessions {
         origin: &str,
         previous: Option<&str>,
         now: i64,
-        link: Option<crate::foundation::oauth::LinkedAccess>,
+        provider: Option<ProviderSession>,
     ) -> Result<Issued, Error> {
+        let (link, profile) = provider.unzip();
+        let profile = profile.flatten();
         let age = link.map_or(MAX_AGE, |access| {
             OAUTH_AGE.min(u64::from(access.minutes) * 60)
         });
@@ -130,6 +138,7 @@ impl Sessions {
         records.insert(
             digest,
             Record {
+                profile: profile.clone(),
                 link,
                 key_id,
                 workspace,
@@ -142,6 +151,7 @@ impl Sessions {
             age,
             token,
             session: Resolved {
+                profile,
                 link,
                 key_id,
                 expires_at,
@@ -173,6 +183,7 @@ impl Sessions {
             .filter(|r| r.origin == origin)
             .ok_or(Error::Unauthorized)?;
         Ok(Resolved {
+            profile: record.profile.clone(),
             link: record.link,
             key_id: record.key_id,
             expires_at: record.expires_at,
