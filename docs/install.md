@@ -121,17 +121,17 @@ your network relies on glibc Name Service Switch (NSS) modules, use
 
 ## Windows client
 
-On x86_64 Windows, use PowerShell 5.1+, Python 3.10+ (`python` on PATH), and a
-recent GitHub CLI with attestation verification. Check that v0.2.2 appears in
-the [release list](https://github.com/Squid-Proxy-Lovers/ccp/releases)
-before using this URL. You can also run `.\install.ps1` from this checkout
-to install the latest stable assets.
+On Windows x64, use PowerShell 5.1+, Python 3.10+ (`python` on PATH) and
+a recent GitHub CLI with attestation verification.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
+irm https://ccp.dev/install.ps1 | iex
 ```
 
-The bootstrap is pinned to the v0.2.2 tag, signed and immutable by project policy.
+The shortcut redirects to [install.ps1 on GitHub](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1)
+at the signed v0.2.2 release tag. To inspect it first, save the file from
+GitHub, review it and run `.\install.ps1` in PowerShell.
+
 It selects the latest stable release, verifies its assets against an authenticated
 manifest, installs under `%LOCALAPPDATA%\ccp\bin`, updates the user PATH and
 configures MCP with backups. The server is not supported on Windows. See the
@@ -145,18 +145,33 @@ for profile permissions and how to keep managed entries current on upgrades.
 
 ## Docker server
 
+With Docker Compose v2 or later, start a local workspace server.
+
 ```bash
-docker run --name ccp -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
-  -v ccp-data:/var/lib/ccp/server ghcr.io/squid-proxy-lovers/ccp:latest
+curl -fsSL https://ccp.dev/docker | docker compose -f - up -d
+docker logs ccp
 ```
 
-To pin v0.2.2 after publication, use `ghcr.io/squid-proxy-lovers/ccp:v0.2.2`.
+Open the private setup link in the logs. The [Compose file](../docker/workspace.yaml)
+runs the stable `ghcr.io/squid-proxy-lovers/ccp:latest` image, publishes ports
+8443 and 8444 on loopback and keeps the database and keys in `ccp-data`.
+The published image targets Linux AMD64. ARM hosts need AMD64 emulation.
 
-The default command starts browser setup. Keep the volume and read the setup
-link in the container log. Stable builds publish `:latest` and the full commit
-SHA. The workflow also publishes version tags for stable releases after
-v0.2.0. Release candidates use their own tag, such as `:v0.2.0-rc.2`, and
-leave `:latest` unchanged. See [Docker and remote names](workspace-foundation.md#docker).
+To inspect the configuration first, download [workspace.yaml](../docker/workspace.yaml?raw=true)
+from GitHub. Run `docker compose -f workspace.yaml config` in the download folder,
+then replace `config` with `up -d` to start it.
+
+Use `docker stop ccp` and `docker start ccp` to stop and restart the same
+container. If you already have a container named `ccp`, start it directly.
+Keep the volume when upgrading. For a specific version, change the image tag
+in your downloaded file, for example to `v0.2.2`.
+
+Stable builds publish `:latest`, the full commit SHA and a version tag.
+Release candidates use their own tag and leave `:latest` unchanged.
+
+The repository's top-level `docker-compose.yml` and `install.sh --docker`
+start a native session. For workspace access from other hosts, see
+[Docker and remote names](workspace-foundation.md#docker).
 
 ## Build from source
 

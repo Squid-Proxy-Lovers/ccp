@@ -47,28 +47,47 @@ On **macOS or Linux**, open a terminal with Bash, curl and Python 3.
 curl -fsSL https://ccp.dev/install | bash
 ```
 
-Choose **Server** to host a workspace or **Client** to join one.
-Press `p` first to preview the changes. Client setup needs Python 3.10+
-and registers MCP for your coding tools. Close Claude Code and Cursor first.
-
-The [installer on GitHub](install.sh)
-checks SHA-256 sums for the [latest stable release](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest).
-See [installer options](docs/install.md) for dry runs, upgrades and removal.
+Choose **Server** to host or **Client** to join. Press `p` to preview first.
+Client setup registers MCP and needs Python 3.10+. Close Claude Code and Cursor first.
 
 <details>
 <summary>Windows and Docker</summary>
 
-**Windows client** (x86_64, needs PowerShell 5.1+, Python 3.10+ and GitHub CLI)
+**Windows client** requires x64, PowerShell 5.1+, Python 3.10+ and the GitHub CLI.
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1 | iex
+irm https://ccp.dev/install.ps1 | iex
 ```
 
-**Docker server** (the setup link appears in `docker logs ccp`)
+**Docker server** starts locally with Docker Compose. Run `docker logs ccp` for the private setup link.
 
 ```bash
-docker run -d --name ccp -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
-  -v ccp-data:/var/lib/ccp/server ghcr.io/squid-proxy-lovers/ccp:latest
+curl -fsSL https://ccp.dev/docker | docker compose -f - up -d
+```
+
+</details>
+
+<details>
+<summary>Install directly from GitHub</summary>
+
+Download and review the file for your platform. Run the command from the same folder.
+
+[install.sh](install.sh?raw=true) for **macOS and Linux**
+
+```bash
+bash install.sh
+```
+
+[install.ps1](https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.2/install.ps1) for **Windows**
+
+```powershell
+.\install.ps1
+```
+
+[workspace.yaml](docker/workspace.yaml?raw=true) for **Docker**
+
+```bash
+docker compose -f workspace.yaml up -d
 ```
 
 </details>
@@ -86,6 +105,8 @@ This starts the development version using the same local data directory.
 [Back up existing data](docs/workspace-foundation.md#database-upgrade) before upgrading.
 
 </details>
+
+[Installer options](docs/install.md) · [Verify downloads](docs/install.md#verify-release-assets) · [Latest stable release](https://github.com/Squid-Proxy-Lovers/ccp/releases/latest)
 
 ## Quick start
 

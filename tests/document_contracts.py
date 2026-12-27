@@ -187,6 +187,23 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("--server --dry-run", setup)
         self.assertIn("--client --workspace-mcp --dry-run", setup)
 
+    def test_short_install_commands_and_direct_downloads(self):
+        readme = self.pages[ROOT / "README.md"]
+        examples = {t.content.strip() for t in readme if t.type == "fence"}
+        install = (ROOT / "docs/install.md").read_text().splitlines()
+        docker = "curl -fsSL https://ccp.dev/docker | docker compose -f - up -d"
+        windows = "irm https://ccp.dev/install.ps1 | iex"
+        for command in ("curl -fsSL https://ccp.dev/install | bash", windows, docker):
+            self.assertIn(command, examples)
+            self.assertIn(command, install)
+        self.assertIn(docker, (ROOT / "Dockerfile").read_text())
+        self.assertIn(windows, (ROOT / "docs/client.md").read_text())
+        downloads = set(destinations(readme))
+        self.assertIn("install.sh?raw=true", downloads)
+        self.assertIn("docker/workspace.yaml?raw=true", downloads)
+        source = "https://raw.githubusercontent.com/squid-proxy-lovers/ccp/"
+        self.assertTrue(any(u.startswith(source) and u.endswith("/install.ps1") for u in downloads))
+
     def test_agent_playbook_links_work_outside_a_checkout(self):
         path = ROOT / "getting-started/PLAYBOOK.md"
         targets = set()
