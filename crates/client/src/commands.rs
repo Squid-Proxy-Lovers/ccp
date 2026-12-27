@@ -48,7 +48,8 @@ const CLIENT_INPUT_FORMATS: &str = r#"Input formats:
   client brief-me <session>
   client get-entry-at <session> <entry-name> --at <timestamp> [--shelf <name>] [--book <name>]
 
-<session> can be a session name or session id discovered via `client sessions`."#;
+<session> can be a session name or session id discovered via `client sessions`.
+If it matches multiple servers, pass --endpoint <url> with the exact listed mTLS endpoint."#;
 
 #[derive(Parser)]
 #[command(name = "client")]
@@ -117,12 +118,23 @@ struct EnrollArgs {
 struct SessionSelectorArgs {
     #[arg(value_name = "session")]
     session: String,
+    /// Exact mTLS endpoint from `client sessions`. Required for ambiguous sessions.
+    #[arg(long, value_name = "url")]
+    endpoint: Option<String>,
+}
+
+impl SessionSelectorArgs {
+    fn select(&self, require_write: bool) -> anyhow::Result<StoredEnrollment> {
+        let enrollment = select_enrollment(&self.session, self.endpoint.as_deref(), require_write)?;
+        check_cert_timeout(&enrollment);
+        Ok(enrollment)
+    }
 }
 
 #[derive(Args)]
 struct EntryArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "entry-name")]
     entry_name: String,
     #[arg(long, value_name = "name")]
@@ -133,32 +145,32 @@ struct EntryArgs {
 
 #[derive(Args)]
 struct SearchArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(required = true, value_name = "query")]
     query: Vec<String>,
 }
 
 #[derive(Args)]
 struct SearchDeletedArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "query")]
     query: Vec<String>,
 }
 
 #[derive(Args)]
 struct DeleteShelfArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "shelf-name")]
     shelf_name: String,
 }
 
 #[derive(Args)]
 struct AddShelfArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "shelf-name")]
     shelf_name: String,
     #[arg(value_name = "shelf-description")]
@@ -167,8 +179,8 @@ struct AddShelfArgs {
 
 #[derive(Args)]
 struct AddBookArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(long, value_name = "name")]
     shelf: String,
     #[arg(value_name = "book-name")]
@@ -179,8 +191,8 @@ struct AddBookArgs {
 
 #[derive(Args)]
 struct AddEntryArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(long, value_name = "name")]
     shelf: String,
     #[arg(long, value_name = "name")]
@@ -197,8 +209,8 @@ struct AddEntryArgs {
 
 #[derive(Args)]
 struct AppendArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "entry-name")]
     entry_name: String,
     #[arg(long, value_name = "name")]
@@ -211,16 +223,16 @@ struct AppendArgs {
 
 #[derive(Args)]
 struct RestoreArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "entry-key")]
     entry_key: String,
 }
 
 #[derive(Args)]
 struct ExportArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(long, value_name = "path")]
     output: Option<PathBuf>,
     /// Export only entries in this shelf (enables scoped export).
@@ -239,8 +251,8 @@ struct ExportArgs {
 
 #[derive(Args)]
 struct ImportArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "bundle-path")]
     bundle_path: PathBuf,
     /// Conflict resolution policy: error (default), overwrite, skip, merge-history.
@@ -253,16 +265,16 @@ struct ImportArgs {
 
 #[derive(Args)]
 struct RevokeCertArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "client-common-name")]
     client_common_name: String,
 }
 
 #[derive(Args)]
 struct GetEntryAtArgs {
-    #[arg(value_name = "session")]
-    session: String,
+    #[command(flatten)]
+    target: SessionSelectorArgs,
     #[arg(value_name = "entry-name")]
     entry_name: String,
     #[arg(long, value_name = "timestamp")]
@@ -290,8 +302,6 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 )]
 async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
     match command {
-        // authentication command, send redeem url and token to the server
-        // save the enrollment to the filesystem (~/.ccp/enrollments/<session-name>/<session-id>/enrollment.json)
         NativeCommand::Enroll(args) => match (args.redeem_url, args.token) {
             (Some(url), Some(token)) => enroll(&url, &token).await?,
             (None, None) => {
@@ -304,9 +314,9 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
         // list all sessions and their details
         NativeCommand::Sessions => list_sessions()?,
 
-        // delete a session and all its enrollments
+        // Forget local enrollments on the selected server.
         NativeCommand::DeleteSession(args) => {
-            let removed = delete_session_enrollments(&args.session)?;
+            let removed = delete_session_enrollments(&args.session, args.endpoint.as_deref())?;
             println!(
                 "Removed {removed} saved enrollment(s) for session '{}'.",
                 args.session
@@ -315,15 +325,13 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
 
         // list all entries in a session
         NativeCommand::List(args) => {
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.select(false)?;
             print_json(&perform_get(&enrollment, "list", None, None, None).await?)?;
         }
 
         // get a specific entry in a session
         NativeCommand::Get(args) => {
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(
                 &perform_get(
                     &enrollment,
@@ -341,44 +349,38 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
         // search for entries in a session
         NativeCommand::SearchEntries(args) => {
             let query = args.query.join(" ");
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(&perform_search(&enrollment, "search_entries", &query).await?)?;
         }
 
         // search for shelves in a session
         NativeCommand::SearchShelves(args) => {
             let query = args.query.join(" ");
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(&perform_search(&enrollment, "search_shelves", &query).await?)?;
         }
         // search for books in a session
         NativeCommand::SearchBooks(args) => {
             let query = args.query.join(" ");
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(&perform_search(&enrollment, "search_books", &query).await?)?;
         }
         // search for context in a session
         NativeCommand::SearchContext(args) => {
             let query = args.query.join(" ");
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(&perform_search(&enrollment, "search_context", &query).await?)?;
         }
         // search for deleted entries in a session
         NativeCommand::SearchDeleted(args) => {
             let query = args.query.join(" ");
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(&perform_search(&enrollment, "search_deleted", &query).await?)?;
         }
 
         NativeCommand::AddShelf(args) => {
             let shelf_description = args.shelf_description.join(" ");
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(
                 &perform_add_shelf(&enrollment, &args.shelf_name, &shelf_description).await?,
             )?;
@@ -386,8 +388,7 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
 
         NativeCommand::AddBook(args) => {
             let book_description = args.book_description.join(" ");
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(
                 &perform_add_book(&enrollment, &args.shelf, &args.book_name, &book_description)
                     .await?,
@@ -397,8 +398,7 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
         NativeCommand::AddEntry(args) => {
             let entry_data = args.entry_data.join(" ");
             let labels = args.labels.as_deref().map(parse_labels).unwrap_or_default();
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(
                 &perform_add_entry(
                     &enrollment,
@@ -416,8 +416,7 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
         // append content to an entry
         NativeCommand::Append(args) => {
             let content = args.content.join(" ");
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             let metadata = append_metadata_from_env();
             print_json(
                 &perform_append(
@@ -434,8 +433,7 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
 
         // Archive the entry without destroying it.
         NativeCommand::Delete(args) => {
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(
                 &perform_delete(
                     &enrollment,
@@ -448,21 +446,18 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
         }
 
         NativeCommand::DeleteShelf(args) => {
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(&perform_delete_shelf(&enrollment, &args.shelf_name).await?)?;
         }
 
         NativeCommand::Restore(args) => {
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(&perform_restore(&enrollment, &args.entry_key).await?)?;
         }
 
         // get the history of an entry
         NativeCommand::History(args) => {
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(
                 &perform_get(
                     &enrollment,
@@ -484,8 +479,7 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
                 bail!("--entry requires both --shelf and --book");
             }
 
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
 
             let scope = match (&args.shelf, &args.book) {
                 (None, _) => TransferScope::Session,
@@ -545,27 +539,23 @@ async fn run_native(command: NativeCommand) -> anyhow::Result<()> {
                     ),
                 }
             };
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(&perform_import(&enrollment, &args.bundle_path, policy).await?)?;
         }
 
         // revoke a client certificate
         NativeCommand::RevokeCert(args) => {
-            let enrollment = select_enrollment(&args.session, true)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(true)?;
             print_json(&perform_revoke_cert(&enrollment, &args.client_common_name).await?)?;
         }
 
         NativeCommand::BriefMe(args) => {
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.select(false)?;
             print_json(&perform_brief_me(&enrollment).await?)?;
         }
 
         NativeCommand::GetEntryAt(args) => {
-            let enrollment = select_enrollment(&args.session, false)?;
-            check_cert_timeout(&enrollment);
+            let enrollment = args.target.select(false)?;
             print_json(
                 &perform_get_entry_at(
                     &enrollment,

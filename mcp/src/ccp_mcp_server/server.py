@@ -9,6 +9,7 @@ import os
 import shutil
 import sqlite3
 import subprocess
+import sys
 import time
 from contextlib import closing
 from dataclasses import dataclass
@@ -27,8 +28,6 @@ DEFAULT_CLIENT_MANIFEST = REPO_ROOT / "Cargo.toml"
 DEFAULT_CLIENT_BINARY = REPO_ROOT / "target" / "release" / "client"
 DEFAULT_SERVER_MANIFEST = REPO_ROOT / "Cargo.toml"
 DEFAULT_SERVER_BINARY = REPO_ROOT / "target" / "release" / "server"
-DEFAULT_CLIENT_HOME = Path.home() / ".ccp-client"
-DEFAULT_SERVER_HOME = Path.home() / ".ccp-mcp"
 ENROLLMENTS_DIR_NAME = "enrollments"
 SERVER_RUNTIME_DIR_NAME = "servers"
 SERVER_RUNTIME_METADATA_NAME = "runtime.json"
@@ -159,19 +158,22 @@ def _run_client(*args: str, env_overrides: dict[str, str] | None = None) -> str:
     return process.stdout.strip()
 
 
-def _run_client_json(*args: str, env_overrides: dict[str, str] | None = None) -> Any:
-    output = _run_client(*args, env_overrides=env_overrides)
-    if not output:
-        return {}
-    return json.loads(output)
-
-
 def _client_home() -> Path:
-    return Path(os.environ.get("CCP_CLIENT_HOME", DEFAULT_CLIENT_HOME))
+    # Match storage::client_home_dir, including HOME precedence on Windows.
+    override = os.environ.get("CCP_CLIENT_HOME")
+    if override is not None:
+        return Path(override)
+    home = os.environ.get("HOME")
+    if home is None and sys.platform == "win32":
+        home = os.environ.get("USERPROFILE")
+    if home is None:
+        raise CCPClientError("Unable to determine client home directory. Set CCP_CLIENT_HOME")
+    return Path(home) / ".ccp-client"
 
 
 def _server_home() -> Path:
-    return Path(os.environ.get("CCP_SERVER_HOME", DEFAULT_SERVER_HOME))
+    override = os.environ.get("CCP_SERVER_HOME")
+    return Path(override) if override is not None else Path.home() / ".ccp-mcp"
 
 
 def _enrollments_dir() -> Path:
@@ -401,21 +403,55 @@ def _load_session_summaries() -> list[dict[str, Any]]:
     return list(grouped.values())
 
 
-def _session_warning_for_selector(session: str) -> str | None:
-    for summary in _load_session_summaries():
-        if session in {summary["session_name"], str(summary["session_id"])}:
-            warning = summary.get("cert_warning")
-            if isinstance(warning, str) and warning:
-                return warning
-    return None
+def _session_target(session: str, endpoint: str | None) -> tuple[list[str], str | None]:
+    # Check before spawning even when CCP_CLIENT_BIN points to an older client.
+    # Capture the warning now so a later enrollment cannot change a write receipt.
+    matches = [
+        summary
+        for summary in _load_session_summaries()
+        if session in {summary["session_name"], str(summary["session_id"])}
+        and (endpoint is None or endpoint == summary["endpoint"])
+    ]
+    if len({summary["endpoint"] for summary in matches}) > 1:
+        raise CCPClientError(
+            "ambiguous session matches multiple servers. Pass the exact endpoint from sessions"
+        )
+    if endpoint is not None and not matches:
+        raise CCPClientError("no saved enrollment for this session at the requested endpoint")
+    flags = [f"--endpoint={endpoint}"] if endpoint is not None else []
+    for summary in matches:
+        warning = summary.get("cert_warning")
+        if isinstance(warning, str) and warning:
+            return flags, warning
+    return flags, None
 
 
-def _attach_session_warning(session: str, payload: dict[str, Any]) -> dict[str, Any]:
-    warning = _session_warning_for_selector(session)
-    if warning:
-        payload = dict(payload)
-        payload["ccp_certificate_warning"] = warning
-    return payload
+def _run_client_json(
+    command: str,
+    session: str,
+    endpoint: str | None,
+    *values: str,
+    options: list[str] | None = None,
+    env_overrides: dict[str, str] | None = None,
+) -> Any:
+    flags, warning = _session_target(session, endpoint)
+    # Keep positional tool inputs separate from routing options.
+    output = _run_client(
+        command, *flags, *(options or []), "--", session, *values, env_overrides=env_overrides
+    )
+    data = json.loads(output) if output else {}
+    if isinstance(data, dict) and warning:
+        data["ccp_certificate_warning"] = warning
+    return data
+
+
+def _location_options(shelf: str | None, book: str | None) -> list[str]:
+    options = []
+    if shelf is not None:
+        options.append(f"--shelf={shelf}")
+    if book is not None:
+        options.append(f"--book={book}")
+    return options
 
 
 def _parse_enroll_output(output: str) -> dict[str, Any]:
@@ -489,63 +525,62 @@ def running_servers() -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-def list_entries(session: str) -> list[dict[str, Any]]:
+def list_entries(session: str, endpoint: str | None = None) -> list[dict[str, Any]]:
     """List message entries for a session, including shelf and book metadata."""
 
-    data = _run_client_json("list", session)
+    data = _run_client_json("list", session, endpoint)
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for list")
 
 
 @mcp.tool()
-def find_entries(session: str, query: str) -> list[dict[str, Any]]:
+def find_entries(session: str, query: str, endpoint: str | None = None) -> list[dict[str, Any]]:
     """Search entry names and descriptions for keywords."""
 
-    data = _run_client_json("search-entries", session, query)
+    data = _run_client_json("search-entries", session, endpoint, query)
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for search-entries")
 
 
 @mcp.tool()
-def find_shelves(session: str, query: str) -> list[dict[str, Any]]:
+def find_shelves(session: str, query: str, endpoint: str | None = None) -> list[dict[str, Any]]:
     """Search shelf names and descriptions for keywords."""
 
-    data = _run_client_json("search-shelves", session, query)
+    data = _run_client_json("search-shelves", session, endpoint, query)
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for search-shelves")
 
 
 @mcp.tool()
-def find_books(session: str, query: str) -> list[dict[str, Any]]:
+def find_books(session: str, query: str, endpoint: str | None = None) -> list[dict[str, Any]]:
     """Search book names and descriptions for keywords."""
 
-    data = _run_client_json("search-books", session, query)
+    data = _run_client_json("search-books", session, endpoint, query)
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for search-books")
 
 
 @mcp.tool()
-def search_context(session: str, query: str) -> list[dict[str, Any]]:
+def search_context(session: str, query: str, endpoint: str | None = None) -> list[dict[str, Any]]:
     """Search entry context for keywords and return snippets."""
 
-    data = _run_client_json("search-context", session, query)
+    data = _run_client_json("search-context", session, endpoint, query)
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for search-context")
 
 
 @mcp.tool()
-def search_deleted_entries(session: str, query: str = "") -> list[dict[str, Any]]:
+def search_deleted_entries(
+    session: str, query: str = "", endpoint: str | None = None
+) -> list[dict[str, Any]]:
     """Search deleted entries by name and description, or list them all with an empty query."""
 
-    args = ["search-deleted", session]
-    if query:
-        args.append(query)
-    data = _run_client_json(*args)
+    data = _run_client_json("search-deleted", session, endpoint, *([query] if query else []))
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for search-deleted")
@@ -557,27 +592,27 @@ def get_entry(
     entry_name: str,
     shelf_name: str | None = None,
     book_name: str | None = None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Fetch a full message entry, including context, by session and chapter path."""
 
-    args = ["get", session, entry_name]
-    if shelf_name is not None:
-        args.extend(["--shelf", shelf_name])
-    if book_name is not None:
-        args.extend(["--book", book_name])
-    data = _run_client_json(*args)
+    data = _run_client_json(
+        "get", session, endpoint, entry_name, options=_location_options(shelf_name, book_name)
+    )
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for get")
 
 
 @mcp.tool()
-def add_shelf(session: str, shelf_name: str, shelf_description: str) -> dict[str, Any]:
+def add_shelf(
+    session: str, shelf_name: str, shelf_description: str, endpoint: str | None = None
+) -> dict[str, Any]:
     """Create or describe a shelf in a session using a read_write enrollment."""
 
-    data = _run_client_json("add-shelf", session, shelf_name, shelf_description)
+    data = _run_client_json("add-shelf", session, endpoint, shelf_name, shelf_description)
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for add-shelf")
 
 
@@ -587,19 +622,20 @@ def add_book(
     shelf_name: str,
     book_name: str,
     book_description: str,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Create or describe a book in an existing shelf using a read_write enrollment."""
 
     data = _run_client_json(
         "add-book",
         session,
-        "--shelf",
-        shelf_name,
+        endpoint,
         book_name,
         book_description,
+        options=[f"--shelf={shelf_name}"],
     )
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for add-book")
 
 
@@ -613,25 +649,18 @@ def add_entry(  # noqa: PLR0913
     entry_description: str,
     entry_data: str,
     labels: list[str] | None = None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Create a new entry in an existing shelf/book using a read_write enrollment."""
 
-    args = [
-        "add-entry",
-        session,
-        "--shelf",
-        shelf_name,
-        "--book",
-        book_name,
-        entry_name,
-        entry_description,
-        entry_data,
-    ]
+    options = _location_options(shelf_name, book_name)
     if labels:
-        args.extend(["--labels", ",".join(labels)])
-    data = _run_client_json(*args)
+        options.append(f"--labels={','.join(labels)}")
+    data = _run_client_json(
+        "add-entry", session, endpoint, entry_name, entry_description, entry_data, options=options
+    )
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for add-entry")
 
 
@@ -646,6 +675,7 @@ def append_entry(  # noqa: PLR0913
     reason: str | None = None,
     shelf_name: str | None = None,
     book_name: str | None = None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Append content to an existing chapter using a read_write enrollment."""
 
@@ -661,14 +691,14 @@ def append_entry(  # noqa: PLR0913
     data = _run_client_json(
         "append",
         session,
+        endpoint,
         entry_name,
         content,
-        *(["--shelf", shelf_name] if shelf_name is not None else []),
-        *(["--book", book_name] if book_name is not None else []),
+        options=_location_options(shelf_name, book_name),
         env_overrides=env_overrides or None,
     )
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for append")
 
 
@@ -678,15 +708,13 @@ def get_history(
     entry_name: str,
     shelf_name: str | None = None,
     book_name: str | None = None,
+    endpoint: str | None = None,
 ) -> list[dict[str, Any]]:
     """Return the append history for a specific chapter."""
 
-    args = ["history", session, entry_name]
-    if shelf_name is not None:
-        args.extend(["--shelf", shelf_name])
-    if book_name is not None:
-        args.extend(["--book", book_name])
-    data = _run_client_json(*args)
+    data = _run_client_json(
+        "history", session, endpoint, entry_name, options=_location_options(shelf_name, book_name)
+    )
     if isinstance(data, list):
         return data
     raise CCPClientError("client returned a non-list payload for history")
@@ -701,6 +729,7 @@ def export_bundle(  # noqa: PLR0913
     book: str | None = None,
     entries: list[str] | None = None,
     no_history: bool = False,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Export a session, shelf, book, or named entries as a JSON bundle.
 
@@ -711,23 +740,21 @@ def export_bundle(  # noqa: PLR0913
     - shelf + book + entries: specific named entries
     """
 
-    args = ["export", session]
-    if shelf is not None:
-        args.extend(["--shelf", shelf])
-    if book is not None:
-        args.extend(["--book", book])
+    flags, warning = _session_target(session, endpoint)
+    options = _location_options(shelf, book)
     if entries:
-        for entry in entries:
-            args.extend(["--entry", entry])
+        options.extend(f"--entry={entry}" for entry in entries)
     if no_history:
-        args.append("--no-history")
+        options.append("--no-history")
     if output_path is not None:
-        args.extend(["--output", output_path])
-        written_path = _run_client(*args).strip()
-        return _attach_session_warning(session, {"written_path": written_path})
-
-    output = _run_client(*args)
-    return _attach_session_warning(session, json.loads(output))
+        options.append(f"--output={output_path}")
+    output = _run_client("export", *flags, *options, "--", session)
+    result = {"written_path": output} if output_path is not None else json.loads(output)
+    if not isinstance(result, dict):
+        raise CCPClientError("client returned a non-object payload for export")
+    if warning:
+        result["ccp_certificate_warning"] = warning
+    return result
 
 
 @mcp.tool()
@@ -758,7 +785,7 @@ def server_health(session: str) -> dict[str, Any]:
 
 
 @mcp.tool()
-def brief_me(session: str) -> dict[str, Any]:
+def brief_me(session: str, endpoint: str | None = None) -> dict[str, Any]:
     """Get a quick overview of a session in one call.
 
     Returns session structure (shelves, books, entry counts), the 10 most
@@ -766,19 +793,21 @@ def brief_me(session: str) -> dict[str, Any]:
     starting work on a session to understand what's already there.
     """
 
-    data = _run_client_json("brief-me", session)
+    data = _run_client_json("brief-me", session, endpoint)
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for brief-me")
 
 
+# PLR0913: each parameter is part of the published MCP tool schema.
 @mcp.tool()
-def get_entry_at(
+def get_entry_at(  # noqa: PLR0913
     session: str,
     entry_name: str,
     at_timestamp: str,
     shelf_name: str | None = None,
     book_name: str | None = None,
+    endpoint: str | None = None,
 ) -> dict[str, Any]:
     """Get an entry's content as it was at a specific point in time.
 
@@ -786,14 +815,11 @@ def get_entry_at(
     Useful for understanding what was known at a particular moment.
     """
 
-    args = ["get-entry-at", session, entry_name, "--at", at_timestamp]
-    if shelf_name:
-        args.extend(["--shelf", shelf_name])
-    if book_name:
-        args.extend(["--book", book_name])
-    data = _run_client_json(*args)
+    options = _location_options(shelf_name or None, book_name or None)
+    options.append(f"--at={at_timestamp}")
+    data = _run_client_json("get-entry-at", session, endpoint, entry_name, options=options)
     if isinstance(data, dict):
-        return _attach_session_warning(session, data)
+        return data
     raise CCPClientError("client returned a non-object payload for get-entry-at")
 
 
@@ -825,6 +851,12 @@ connections. Everything is persisted and searchable.
 - Books group related entries within a shelf (e.g. "findings", "api-notes")
 - Entries hold the actual content, which you can append to over time
 - Every append is tracked with who wrote it and when
+
+## Choosing a server
+
+Use sessions to look up the exact mTLS endpoint. If a session name or ID
+matches multiple servers, pass the intended endpoint in the endpoint argument
+to each client-backed session tool.
 
 ## Workflow
 
