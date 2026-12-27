@@ -28,9 +28,9 @@ access. Joining another workspace leaves existing tool selections unchanged.
 
 ## Connect a tool
 
-1. Close the tool. If you already installed with `--workspace-mcp`, skip
-   to step 2. Otherwise use **Join an existing server** under
-   [Install](../README.md#install) on Mac or Linux.
+1. Close the tool. On Mac or Linux, choose **Client** in the
+   [installer](../README.md#install). If you already chose it or installed
+   with `--workspace-mcp`, skip to step 2.
    On Windows follow [workspace registration](../docs/client.md#register-the-workspace-bridge-on-windows).
 2. Create `~/.ccp-client/workspace-mcp.json` in your home folder or add
    `team` to its existing profiles. Give only your account access

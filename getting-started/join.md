@@ -7,8 +7,8 @@ access to the server. Connect to your team's VPN first if required.
 
 ## Get the client
 
-For automatic setup, follow [Install](../README.md#install). Pick **Join an
-existing server** on macOS or Linux, or **Windows client** in PowerShell.
+For automatic setup, follow [Install](../README.md#install). Choose **Client** on
+macOS or Linux, or **Windows client** in PowerShell.
 Reopen your terminal. The installer provides `ccp-client` and adds the shorter
 name `ccp` when available. If another program uses that name, use `ccp-client`.
 
