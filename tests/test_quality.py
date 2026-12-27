@@ -60,6 +60,11 @@ class NativeMCPDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                 "sessions",
             ],
         )
+        for tool in tools:
+            schema = tool.input_schema if hasattr(tool, "input_schema") else tool.inputSchema
+            client_tool = tool.name not in {"enroll", "server_health", "server_status", "sessions"}
+            self.assertEqual("endpoint" in schema["properties"], client_tool, tool.name)
+            self.assertNotIn("endpoint", schema.get("required", []), tool.name)
 
     async def test_registered_native_resources(self):
         async with Client(mcp) as client:
@@ -70,6 +75,135 @@ class NativeMCPDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             [("help_resource", "ccp://help"), ("sessions_resource", "ccp://sessions")],
         )
         self.assertEqual(templates, [])
+
+
+class NativeMCPEndpointTests(unittest.IsolatedAsyncioTestCase):
+    first = "https://first.invalid:1338"
+    second = "https://second.invalid:1338"
+
+    def test_client_home_follows_native_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, clear=True):
+            home, profile, override = (Path(tmp) / name for name in ("home", "profile", "custom"))
+            os.environ.update(HOME=str(home), USERPROFILE=str(profile))
+            with patch.object(sys, "platform", "win32"):
+                self.assertEqual(server._client_home(), home / ".ccp-client")
+                os.environ["CCP_CLIENT_HOME"] = str(override)
+                self.assertEqual(server._client_home(), override)
+                del os.environ["CCP_CLIENT_HOME"], os.environ["HOME"]
+                self.assertEqual(server._client_home(), profile / ".ccp-client")
+            with (
+                patch.object(sys, "platform", "linux"),
+                self.assertRaisesRegex(server.CCPClientError, "CCP_CLIENT_HOME"),
+            ):
+                server._client_home()
+
+    @contextlib.contextmanager
+    def client_process(self):
+        result = subprocess.CompletedProcess([], 0, "{}")
+        records = [(self.first, "read", 1), (self.second, "read_write", 0)]
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, clear=True, CCP_CLIENT_HOME=home, CCP_CLIENT_BIN="client"),
+            patch.object(subprocess, "run", return_value=result) as run,
+        ):
+            for endpoint, access, expiry in records:
+                directory = Path(home) / "enrollments" / access
+                directory.mkdir(parents=True)
+                metadata = dict(
+                    session_name="demo",
+                    session_id=42,
+                    mtls_endpoint=endpoint,
+                    access=access,
+                    client_cert_expires_at=expiry,
+                )
+                (directory / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
+            yield run
+
+    async def test_every_session_tool_forwards_the_selected_endpoint(self):
+        lists = {
+            "list_entries",
+            "find_entries",
+            "find_shelves",
+            "find_books",
+            "search_context",
+            "search_deleted_entries",
+            "get_history",
+        }
+        async with Client(mcp) as client:
+            tools = await client.list_tools()
+            with self.client_process() as run:
+                for tool in tools:
+                    schema = (
+                        tool.input_schema if hasattr(tool, "input_schema") else tool.inputSchema
+                    )
+                    if "endpoint" not in schema["properties"]:
+                        continue
+                    with self.subTest(tool=tool.name):
+                        arguments = dict.fromkeys(schema["required"], "example")
+                        arguments.update(session="demo", endpoint=self.second)
+                        run.return_value.stdout = "[]" if tool.name in lists else "{}"
+                        run.reset_mock()
+                        await client.call_tool(tool.name, arguments)
+                        run.assert_called_once()
+                        argv = run.call_args.args[0]
+                        self.assertIn(f"--endpoint={self.second}", argv[: argv.index("--")])
+
+    async def test_refuses_ambiguous_or_unmatched_targets_before_launch(self):
+        write = dict(session="42", entry_name="notes", content="text")
+        async with Client(mcp) as client:
+            with self.client_process() as run:
+                for name, arguments in [
+                    ("list_entries", {"session": "demo"}),
+                    ("append_entry", write),
+                    ("append_entry", dict(write, endpoint="https://other.invalid")),
+                    ("export_bundle", {"session": "demo", "endpoint": ""}),
+                ]:
+                    with self.subTest(name=name, arguments=arguments):
+                        result = await client.call_tool(name, arguments, raise_on_error=False)
+                        self.assertTrue(result.is_error)
+                        text = "".join(item.text for item in result.content).lower()
+                        self.assertIn("endpoint", text)
+                        if "endpoint" not in arguments:
+                            self.assertIn("ambiguous", text)
+                run.assert_not_called()
+
+    async def test_forwards_endpoint_and_scopes_certificate_warnings(self):
+        async with Client(mcp) as client:
+            with self.client_process() as run:
+                content = f"--endpoint={self.first}"
+                write = dict(
+                    session="42",
+                    entry_name="notes",
+                    content=content,
+                    reason="log",
+                    endpoint=self.second,
+                )
+                receipt = data(await client.call_tool("append_entry", write))
+                self.assertNotIn("ccp_certificate_warning", receipt)
+                self.assertEqual(run.call_args.kwargs["env"]["CCP_APPEND_REASON"], "log")
+                self.assertEqual(run.call_args.args[0][-4:], ["--", "42", "notes", content])
+                export = dict(session="demo", endpoint=self.first)
+                bundle = data(await client.call_tool("export_bundle", export))
+                self.assertIn("expired", bundle["ccp_certificate_warning"])
+                run.return_value.stdout = "notes.droplet"
+                export = dict(session="demo", endpoint=self.second, output_path="notes.droplet")
+                saved = data(await client.call_tool("export_bundle", export))
+                self.assertEqual(saved, {"written_path": "notes.droplet"})
+                endpoints = [self.second, self.first, self.second]
+                self.assertEqual(run.call_count, len(endpoints))
+                for call, expected in zip(run.call_args_list, endpoints, strict=True):
+                    argv = call.args[0]
+                    self.assertIn(f"--endpoint={expected}", argv[: argv.index("--")])
+
+    async def test_inline_export_requires_json_from_selected_endpoint(self):
+        async with Client(mcp) as client:
+            with self.client_process() as run:
+                run.return_value.stdout = ""
+                result = await client.call_tool(
+                    "export_bundle", dict(session="demo", endpoint=self.first), raise_on_error=False
+                )
+                run.assert_called_once()
+                self.assertTrue(result.is_error)
 
 
 class NativeMCPStatusTests(unittest.IsolatedAsyncioTestCase):

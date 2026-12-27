@@ -1,13 +1,13 @@
 [package]
 name = "ccp-update"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
 anyhow = "1.0"
-protocol = { version = "0.2.2", path = "../protocol" }
+protocol = { version = "0.2.3", path = "../protocol" }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 semver = "1"
 serde = { version = "1.0", features = ["derive"] }

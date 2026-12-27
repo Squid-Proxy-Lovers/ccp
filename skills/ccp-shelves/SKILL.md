@@ -7,7 +7,7 @@ metadata:
 
 # Archive or restore one shelf
 
-Minimum CLI is the 0.3.0 development client with #56. Run `ccp-client admin --version` and `ccp-client admin shelves --help` first. A development build may still report 0.2.2. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
+Minimum CLI is the 0.3.0 development client with #56. Run `ccp-client admin --version` and `ccp-client admin shelves --help` first. Development builds can report the current stable version. If commands are missing, stop and use the [human setup guides](../../getting-started/README.md). Never automate browser login.
 
 Use a workspace owner or delegated admin key with workspace read access and the corresponding `archive_shelf` or `restore_shelf` permission.
 
