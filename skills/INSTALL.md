@@ -28,7 +28,7 @@ PY
 
 Reload skills in the host and check that the selected name and description appear. To update, compare the version in the source and installed frontmatter and review changes before replacing that file. Reinstall the skill if you move the source checkout.
 
-Install CCP separately. The examples use `ccp-client` because another program may already own `ccp`. For source builds, use the verified client binary path. The local skill needs the server with browser setup. The other skills require the client with #56 and the corresponding workspace v1 server routes. The 0.3.0 development builds can still print 0.2.2, so verify each required subcommand with `--help`. No MCP server or workspace profile is needed. Keep all keys and generated links outside the skill tree.
+Install CCP separately. The examples use `ccp-client` because another program may already own `ccp`. For source builds, use the verified client binary path. The local skill needs the server with browser setup. The other skills require the client with #56 and the corresponding workspace v1 server routes. Development builds can report the current stable version. Verify each required subcommand with `--help`. No MCP server or workspace profile is needed. Keep all keys and generated links outside the skill tree.
 
 ## Trusted inputs
 

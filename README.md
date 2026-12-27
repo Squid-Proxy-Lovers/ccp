@@ -40,8 +40,10 @@ Prefer the terminal? Pick an [installer](#install) below. Already have CCP?
 
 ## Install
 
+Replace saved copies of installers from before [v0.2.3](CHANGELOG.md#023---2026-12-27).
+
 The current stable release is
-[v0.2.2](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.2).
+[v0.2.3](https://github.com/Squid-Proxy-Lovers/ccp/releases/tag/v0.2.3).
 On macOS and Linux, you need **curl and Python 3**. The pinned installer
 downloads the latest stable binaries to `~/.local/bin`. If you're setting up
 the MCP bridge, quit Claude Code and Cursor first so they don't overwrite
@@ -50,20 +52,20 @@ its settings.
 **Start your own server** (macOS and Linux)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash &&
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash &&
   "$HOME/.local/bin/ccp-server" up --data-dir ./ccp-data
 ```
 
 **Join an existing server** (installs the client and MCP bridge, needs Python 3.10+)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/6075961a750c1c82007c92e2f5000e4770672be2/install.sh | bash -s -- --client --workspace-mcp
+curl -fsSL https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.sh | bash -s -- --client --workspace-mcp
 ```
 
 **Windows client** (x86_64, needs PowerShell 5.1+, Python 3.10+ and GitHub CLI)
 
 ```powershell
-irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/9ac970959e5544b90f54b7bbcdf41bf910e6844c/install.ps1 | iex
+irm https://raw.githubusercontent.com/squid-proxy-lovers/ccp/v0.2.3/install.ps1 | iex
 ```
 
 **Docker server** (the setup link appears in `docker logs ccp`)
@@ -100,7 +102,7 @@ If CCP is already installed, run `ccp-server up --data-dir ./ccp-data`.
 Skip this command if the server is already running.
 
 1. **Keep the server private until setup is complete.** Open the setup link
-   from the terminal. On v0.2.2, the link includes a private setup code.
+   from the terminal. On v0.2.3, the link includes a private setup code.
    On this development branch, the first person to complete setup becomes
    the owner. The panel defaults to `https://localhost:8443`.
 2. Check that the browser certificate's SHA-256 matches **Server leaf SHA-256**
@@ -188,7 +190,8 @@ guides still include development-phase notes.
 ## Contributing and security
 
 See [contributing](CONTRIBUTING.md) for setup and required checks. Please report
-vulnerabilities privately through [SECURITY.md](SECURITY.md).
+vulnerabilities privately through [SECURITY.md](SECURITY.md). We recognize
+researchers in the [Security Hall of Fame](HALL-OF-FAME.md).
 
 Maintained by Vipin <vipin@spl.team> and Tanush <dudcom@spl.team>. General
 contact is <oss@spl.team>. Licensed under [AGPL-3.0-or-later](LICENSE).
