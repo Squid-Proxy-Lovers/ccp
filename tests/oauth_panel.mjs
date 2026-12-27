@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {enabledProviders, oauthPath, providerDestination, reviewProvider, startProvider} from '../crates/server/web/src/lib/oauth.js';
 import {edit, preview, roleIds, serialize, validate} from '../crates/server/web/src/views/identity/roles.ts';
-import {panelAppClass} from './helpers/panelApp.mjs';
+import {verifySession} from '../crates/server/web/src/lib/sessionRequests.js';
+import {panelAppClass, runtime} from './helpers/panelApp.mjs';
 
 const origin = 'https://panel.example:8443';
 const discord = 'https://discord.com/oauth2/authorize';
@@ -95,6 +96,49 @@ test('the sign-in return removes the marker before exchange, then activates the 
   await app.navigate('identity');
   assert.equal(app.view, 'identity');
   assert.equal(calls.length, before);
+});
+
+test('expired Discord sessions point back to Discord', async () => {
+  const state = {session: {discord: {member: true}}, generation: 1, locked: false};
+  let prompt;
+  await assert.rejects(verifySession(state, {
+    wire: async () => { throw Object.assign(new Error('Expired'), {status: 401}); },
+    lock: text => { prompt = text; },
+  }), /Expired/);
+  assert.equal(prompt, 'Sign in with Discord to continue.');
+});
+
+test('keyless sign-out and rejected sign-in notices reflect the current account', async t => {
+  const App = await panelAppClass();
+  const app = new App();
+  const session = {
+    instance_id: 'one', csrf_token: 'proof', discord: {name: 'Member', member: true, avatar: false},
+    identity: {scope: {kind: 'workspace', workspace_id: 'w', role: 'admin'}, principal_id: 'user', key_id: 'internal'},
+  };
+  const stubs = {
+    location: {hash: '#oauth-login'}, history: {replaceState() {}}, window: {addEventListener() {}},
+    fetch: async path => {
+      if (path === oauthPath + 'finish') return Response.json({api_version: 1}, {status: 403});
+      const data = path.endsWith('/logout') ? {signed_out: true} : session;
+      return Response.json({api_version: 1, data});
+    },
+  };
+  for (const [key, value] of Object.entries(stubs)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, {configurable: true, value});
+    t.after(() => { if (old) Object.defineProperty(globalThis, key, old); else delete globalThis[key]; });
+  }
+  runtime.toasts.length = 0;
+  t.after(() => { runtime.toasts.length = 0; });
+  await app.boot();
+  assert.equal(app.session, null);
+  assert.match(runtime.toasts.at(-1).text, /declined.*workspace owner/);
+  app.loadWorkspaces = async () => {};
+  await app.activate(session);
+  assert.equal(runtime.toasts.length, 0);
+  await app.signOut();
+  assert.equal(app.session, null);
+  assert.equal(runtime.toasts.at(-1).text, 'Signed out of CCP.');
 });
 
 test('role editor keeps large Discord IDs intact and rejects conflicting or malformed requirements', () => {

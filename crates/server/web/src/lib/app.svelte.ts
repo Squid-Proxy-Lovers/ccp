@@ -262,6 +262,8 @@ export class App {
     if (!['login', 'boot'].includes(this.busyKey)) releaseAction(this);
     this.generation += 1;
     this.sessionEpoch += 1;
+    // Retire the previous sign-in attempt's notices only after authentication succeeds.
+    clearToasts();
     this.session = session;
     this.locked = false;
     this.lockMessage = '';
@@ -359,7 +361,9 @@ export class App {
       logout: session => wire('/api/v1/admin/session/logout', '{}', (session as Session).csrf_token),
       reset: () => {
         this.reset();
-        notice('Signed out of this browser session. Your underlying key remains valid until revoked or expired.');
+        notice(previous?.discord?.member
+          ? 'Signed out of CCP.'
+          : 'Signed out of this browser session. Your underlying key remains valid until revoked or expired.');
       },
     });
   }
@@ -534,8 +538,15 @@ export class App {
           this.#fragmentKey = '';
           await this.login(key);
         } else if (returning === '#oauth-login') {
-          try { await this.activate(await wire(oauthPath + 'finish', '{}', 'login')); }
-          catch { notice('Sign-in could not be confirmed. Try again or ask the workspace owner about access.', 'warning'); }
+          let session: Session;
+          try { session = await wire(oauthPath + 'finish', '{}', 'login'); }
+          catch (error) {
+            notice((error as {status?: number}).status === 403
+              ? 'Sign-in was declined. Ask the workspace owner to check your access.'
+              : 'Sign-in could not be confirmed. Try again or ask the workspace owner about access.', 'warning');
+            return;
+          }
+          await this.activate(session);
         } else {
           try { await this.activate(await wire('/api/v1/admin/session')); }
           catch (error) { if ((error as {status?: number}).status !== 401) notice((error as Error).message, 'destructive'); }

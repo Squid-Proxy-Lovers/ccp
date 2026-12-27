@@ -14,7 +14,8 @@ export async function verifySession(state, deps, isCurrent = () => true) {
   catch (error) {
     if (!isCurrent()) throw new SupersededRead();
     if (session === state.session && generation === state.generation) {
-      deps.lock(error.status === 401 ? 'Use your admin key to continue.' : error.message);
+      const prompt = session.discord ? 'Sign in with Discord to continue.' : 'Use your admin key to continue.';
+      deps.lock(error.status === 401 ? prompt : error.message);
     }
     throw error;
   }
