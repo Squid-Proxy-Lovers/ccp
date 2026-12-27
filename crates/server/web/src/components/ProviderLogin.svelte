@@ -9,22 +9,17 @@
 
   let {available = $bindable(false), ready = $bindable(false)}: {available: boolean; ready: boolean} = $props();
   const app = mountedView(panelApp);
-  let signup = $state(false);
   let enabled = $state<(keyof typeof providers)[]>([]);
   onMount(() => {
     void app.wire(oauthPath + 'providers').then(result => {
       enabled = enabledProviders(result) as (keyof typeof providers)[];
       available = enabled.length > 0;
-      signup = enabled.includes('discord') && (result as {discord_signup?: boolean}).discord_signup === true;
     }).catch(() => { enabled = []; }).finally(() => { ready = true; });
   });
 </script>
 
 {#if enabled.length}
-  <div class="mt-3 grid gap-3">
-    <p class="mb-4 text-pretty text-muted-foreground">
-      {signup ? 'Discord members can join without a key.' : 'Use a linked account or your admin key.'}
-    </p>
+  <div class="mt-7 grid gap-3">
     {#each enabled as provider}
       <Button variant={provider === 'discord' ? 'default' : 'outline'} size="lg" class="h-12 w-full gap-2.5"
         disabled={app.busy} busy={app.working(provider)}

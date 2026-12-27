@@ -458,6 +458,7 @@ test('Discord registration offers keyless sign-in and keeps direct recovery avai
   await page.reload();
   const discord = button(page, 'Continue with Discord');
   await discord.waitFor();
+  assert.equal(await page.locator('main p:visible').count(), 0);
   assert.ok(await discord.locator('svg').isVisible());
   assert.equal(await key.count(), 0);
   for (const width of [320, 390, 1280]) {
