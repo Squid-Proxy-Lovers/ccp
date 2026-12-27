@@ -22,7 +22,8 @@ import {hasUnsavedWork} from './unsavedWork.js';
 import {clearedSessionState} from './sessionReset.js';
 import {notice, clearToasts, copyText, bindNoticeScope} from './notify.svelte';
 import {confirmAction} from './ui/confirm.svelte';
-import type {Session, Workspace, PendingWork, View, AccessSecret} from './types';
+import {isInstanceView} from './instanceViews.js';
+import type {Session, Workspace, PendingWork, View, AccessSecret, ServerUpdates} from './types';
 
 interface WorkspacePage { workspaces: Workspace[]; next_cursor: string | null }
 interface Inspection { workspace: Workspace; owner_id: string | null; [key: string]: unknown }
@@ -86,6 +87,19 @@ export class App {
   forSession(): ViewApp { return this.forView(); }
 
   get instanceScope(): boolean { return this.session?.identity.scope.kind === 'instance'; }
+  // The optional updates API belongs to the instance. Don't carry a
+  // previously observed release or capability into a replacement session.
+  #updates = $state.raw<{epoch: number; status: ServerUpdates} | null>(null);
+  get serverUpdates(): ServerUpdates | null {
+    return this.instanceScope && !this.locked && this.#updates?.epoch === this.sessionEpoch ? this.#updates.status : null;
+  }
+  get offeredUpdate(): string | null {
+    const status = this.serverUpdates;
+    return status?.available && status.state === 'idle' && !status.error ? status.latest : null;
+  }
+  observeUpdate(status: ServerUpdates | null): void {
+    this.#updates = status && this.instanceScope && !this.locked ? {epoch: this.sessionEpoch, status} : null;
+  }
   writable = (): boolean => Boolean(this.session && this.workspace && canWrite(this.session, this.workspace));
 
   // ---- drafts -------------------------------------------------------------
@@ -336,7 +350,7 @@ export class App {
     return approveRetainedLink(this, confirmAction, action);
   }
 
-  async openWorkspace(workspace: Workspace, view: View = this.view === 'workspaces' || this.view === 'global-guidance' ? 'overview' : this.view): Promise<void> {
+  async openWorkspace(workspace: Workspace, view: View = isInstanceView(this.view) ? 'overview' : this.view): Promise<void> {
     const retained = workspace.id === this.workspace?.id && view === this.view;
     if (retained) { await this.refreshView(); return; }
     // The same workspace can still leave an edited global board for Overview.
@@ -374,7 +388,7 @@ export class App {
     const generation = this.generation, session = this.session;
     let metadataError: unknown;
     try {
-      if (this.view === 'workspaces' && this.#reloads.has(this)) await this.verify();
+      if (this.view === 'updates' || (this.view === 'workspaces' && this.#reloads.has(this))) await this.verify();
       else if (this.view === 'workspaces' || !this.workspace) await this.loadWorkspaces(this.workspacesAfter);
       else await this.inspectWorkspace();
     } catch (error) { metadataError = error; }
@@ -394,7 +408,7 @@ export class App {
     this.generation += 1;
     this.accessStart = view === 'access' ? accessStart : 'clients';
     this.view = view;
-    if (view === 'global-guidance' || view === 'workspaces') return;
+    if (isInstanceView(view)) return;
     if (this.workspace) await this.inspectWorkspace();
   }
 

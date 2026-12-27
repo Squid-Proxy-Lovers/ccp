@@ -1,7 +1,7 @@
 <script lang="ts">
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   // Signed in, but no workspace is open.
-  import {ChevronRight, Globe} from '@lucide/svelte';
+  import {ArrowUpCircle, ChevronRight, Globe} from '@lucide/svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Button from '../lib/ui/Button.svelte';
   import Empty from '../lib/ui/Empty.svelte';
@@ -46,6 +46,9 @@
         <Button size="sm" busy={app.working('nav:workspaces')} onclick={() => go('workspaces')}>Open workspace list</Button>
       {/if}
       <Button size="sm" variant="outline" busy={app.working('nav:global-guidance')} onclick={() => go('global-guidance')}><Globe /> Global guidance</Button>
+      {#if app.instanceScope && app.serverUpdates}
+        <Button size="sm" variant="outline" busy={app.working('nav:updates')} onclick={() => go('updates')}><ArrowUpCircle /> Server updates</Button>
+      {/if}
     </Empty>
   {/if}
 </div>

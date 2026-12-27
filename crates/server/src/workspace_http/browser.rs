@@ -16,12 +16,13 @@ mod handlers;
 mod sessions;
 pub(super) use sessions::Sessions;
 
+const UPDATES: &str = "/api/v1/admin/updates";
 const LOGIN: &str = "/api/v1/admin/session/login";
 const STATUS: &str = "/api/v1/admin/session";
 const LOGOUT: &str = "/api/v1/admin/session/logout";
 
 pub(super) fn handles(path: &str) -> bool {
-    matches!(path, LOGIN | STATUS | LOGOUT)
+    matches!(path, LOGIN | STATUS | LOGOUT | UPDATES)
 }
 
 pub(super) fn dispatch(
@@ -34,6 +35,14 @@ pub(super) fn dispatch(
         return Err(Error::BadRequest);
     }
     match (&input.method, input.path.as_str()) {
+        (&Method::GET | &Method::POST, UPDATES) => {
+            let session = resolve(state, input)?;
+            let metadata = handlers::identity(store, session.key_id, now)?;
+            if !matches!(metadata.scope, crate::foundation::AdminKeyScope::Instance) {
+                return Err(Error::Forbidden);
+            }
+            state.updates.request(input, session.key_id)
+        }
         (&Method::POST, LOGIN) => handlers::login(state, store, input, now),
         (&Method::GET, STATUS) => handlers::status(state, store, input, now),
         (&Method::POST, LOGOUT) => handlers::logout(state, input),

@@ -23,6 +23,7 @@ COPY crates/protocol/Cargo.toml /app/crates/protocol/Cargo.toml
 COPY crates/protocol/src /app/crates/protocol/src
 COPY crates/transport/Cargo.toml /app/crates/transport/Cargo.toml
 COPY crates/transport/src /app/crates/transport/src
+COPY crates/update /app/crates/update
 COPY crates/server/Cargo.toml /app/crates/server/Cargo.toml
 COPY crates/server/src /app/crates/server/src
 COPY crates/server/build.rs /app/crates/server/build.rs

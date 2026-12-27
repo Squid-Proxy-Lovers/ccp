@@ -34,6 +34,10 @@ For a native local server, keep the process running while clients use it:
 ccp-server my-session
 ```
 
+If the session name matches a subcommand, insert `--` before the name.
+For example, `ccp-server -- update` starts a session named `update`.
+Without `--`, `ccp-server update` runs the [standalone updater](install.md#update-standalone-binaries).
+
 ### Docker
 
 The installer pulls the published GHCR image. A failed pull stops installation;

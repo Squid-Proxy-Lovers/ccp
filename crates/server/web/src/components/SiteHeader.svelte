@@ -7,10 +7,11 @@
   import Appearance from './Appearance.svelte';
   import WorkspaceAvatar from './WorkspaceAvatar.svelte';
   import {app} from '../lib/app.svelte';
+  import {isInstanceView} from '../lib/instanceViews.js';
   import type {Workspace} from '../lib/types';
 
   let {onmenu, onrefresh}: {onmenu: () => void; onrefresh: () => void} = $props();
-  const current = $derived(app.view === 'global-guidance' || app.view === 'workspaces' ? null : app.workspace);
+  const current = $derived(isInstanceView(app.view) ? null : app.workspace);
   let picker: Menu | undefined = $state();
 
   function choose(workspace: Workspace, close: () => void) {

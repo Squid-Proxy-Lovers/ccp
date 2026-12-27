@@ -128,6 +128,15 @@ server when verifying a change through its HTTPS listener.
 
 ## Check distribution changes
 
+For [standalone updates](install.md#update-standalone-binaries), trace the
+[shared updater](../crates/update/src/lib.rs) through the
+[server worker](../crates/server/src/workspace_http/updates.rs) and the
+[panel](../crates/server/web/src/views/Updates.svelte). Run
+`make test-update test-panel lint-panel` from the checkout root. Verify a
+real install only with a disposable copy named `ccp-client` or `ccp-server`.
+Keep the running process separate from the replacement file when checking
+which version serves requests before and after restart.
+
 Trace platform and artifact selection through the
 [release contract](../mcp/src/ccp_mcp_server/release_contract.py), the
 [packaging workflow](../.github/workflows/ci.yml) and the affected installer.

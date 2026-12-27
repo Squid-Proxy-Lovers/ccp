@@ -72,6 +72,11 @@ class GuideTests(unittest.TestCase):
             ("tests/workspace_mcp_status_smoke.py", "Status messages"),
             ("tests/workspace_mcp_entry_smoke.py", "Entry writes"),
             ("mcp/src/ccp_mcp_server/managed.py", "Distribution"),
+            ("crates/update/src/manifest/metadata.rs", "Distribution"),
+            ("crates/update/src/install.rs", "Standalone updates"),
+            ("crates/server/src/workspace_http/updates.rs", "Standalone updates"),
+            ("crates/server/web/src/views/Updates.svelte", "Standalone updates"),
+            ("tests/server_updates_panel.mjs", "Standalone updates"),
             ("docker/server-entrypoint.sh", "First boot in Docker"),
         ):
             with self.subTest(path=path):

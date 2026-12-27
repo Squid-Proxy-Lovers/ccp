@@ -269,3 +269,130 @@ async fn invalid_creation_names_refuse_input_without_invalidating_browser_sessio
     assert_eq!(count, 1);
     assert_eq!(responses, vec![400; 8]);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_updates_require_an_instance_session_and_post_proof() {
+    let f = Fixture::new().await;
+    let path = "/api/v1/admin/updates";
+    let public = f.public_client();
+    let (owner, scoped) = login(&f, f.setup.owner_key.secret(), None).await;
+    let (cookie, session) = login(&f, f.setup.instance_key.secret(), None).await;
+    let csrf = session["csrf_token"].as_str().unwrap();
+    let get = || public.get(f.url(path));
+    json_reply(get().send().await.unwrap(), 401).await;
+    json_reply(get().header("cookie", &owner).send().await.unwrap(), 403).await;
+    let result = json_reply(get().header("cookie", &cookie).send().await.unwrap(), 200).await;
+    assert_eq!(result["data"]["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(result["data"]["state"], "idle");
+    assert_eq!(result["data"]["mode"], "disabled");
+    assert_eq!(result["data"]["mode_editable"], false);
+    assert!(result["data"]["latest"].is_null());
+    assert_eq!(result["data"]["available"], false);
+    let check = json!({"action":"check"});
+    post(
+        &f,
+        &owner,
+        scoped["csrf_token"].as_str().unwrap(),
+        path,
+        &check,
+        403,
+    )
+    .await;
+    post(&f, &cookie, "wrong", path, &check, 403).await;
+    post(
+        &f,
+        &cookie,
+        csrf,
+        path,
+        &json!({"action":"install","version":"0.2.3"}),
+        403,
+    )
+    .await;
+    post(
+        &f,
+        &cookie,
+        csrf,
+        path,
+        &json!({"action":"check","url":"https://example.invalid"}),
+        400,
+    )
+    .await;
+    post(&f, &cookie, csrf, path, &json!({"action":"install"}), 400).await;
+    f.finish().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn server_update_mode_checks_scope_proof_expected_mode_and_host_support() {
+    let f = Fixture::new().await;
+    let path = "/api/v1/admin/updates";
+    let (owner, scoped) = login(&f, f.setup.owner_key.secret(), None).await;
+    let (cookie, session) = login(&f, f.setup.instance_key.secret(), None).await;
+    let csrf = session["csrf_token"].as_str().unwrap();
+    let set = |mode: &str, expected: &str| {
+        json!({
+            "action": "set_mode",
+            "mode": mode,
+            "expected_mode": expected
+        })
+    };
+    // An idempotent setting change still requires an instance session and proof.
+    let disabled = set("disabled", "disabled");
+    post(
+        &f,
+        &owner,
+        scoped["csrf_token"].as_str().unwrap(),
+        path,
+        &disabled,
+        403,
+    )
+    .await;
+    let without_proof = f
+        .public_client()
+        .post(f.url(path))
+        .header("cookie", &cookie)
+        .header("origin", origin(&f))
+        .json(&disabled)
+        .send()
+        .await
+        .unwrap();
+    json_reply(without_proof, 403).await;
+    for invalid in [
+        json!({"action":"set_mode","mode":"disabled"}),
+        json!({"action":"set_mode","expected_mode":"disabled"}),
+        set("auto", "disabled"),
+        set("disabled", "unknown"),
+        json!({"action":"set_mode","mode":"disabled","expected_mode":"disabled","force":true}),
+    ] {
+        code(
+            &post(&f, &cookie, csrf, path, &invalid, 400).await,
+            "invalid_request",
+        );
+    }
+    let stale = set("disabled", "manual");
+    code(
+        &post(&f, &cookie, csrf, path, &stale, 409).await,
+        "content_conflict",
+    );
+
+    // The test executable only supports check-only mode.
+    for mode in ["manual", "automatic"] {
+        let body = set(mode, "disabled");
+        code(
+            &post(&f, &cookie, csrf, path, &body, 403).await,
+            "forbidden",
+        );
+    }
+    let result = post(&f, &cookie, csrf, path, &disabled, 200).await;
+    assert_eq!(result["data"]["mode"], "disabled");
+    assert_eq!(result["data"]["mode_editable"], false);
+    assert_eq!(result["data"]["state"], "idle");
+    let current = f
+        .public_client()
+        .get(f.url(path))
+        .header("cookie", cookie)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(json_reply(current, 200).await["data"], result["data"]);
+    f.finish().await;
+}

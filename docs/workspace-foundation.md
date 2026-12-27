@@ -147,7 +147,7 @@ Once setup is complete, you can stop the container and run it again with
 the intended host port mappings. Reuse the **same named volume** to keep the
 instance identity, keys and contents. For a local-only instance, keep the
 loopback mappings. Existing explicit native-session commands remain supported.
-`server -- up` addresses a native session literally named `up`.
+Use `server -- up` or `server -- update` for native sessions named after those subcommands.
 
 ### Browser certificate trust
 

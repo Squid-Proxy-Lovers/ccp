@@ -19,6 +19,7 @@ mod retention_worker;
 mod session;
 mod setup;
 mod up;
+mod updates;
 pub use up::UpConfig;
 mod team;
 mod tunnel;
@@ -76,6 +77,7 @@ struct State {
     identity: InstanceTls,
     database: PathBuf,
     browser_sessions: browser::Sessions,
+    updates: updates::Updates,
     setup: Option<setup::FirstBoot>,
     mtls_port: u16,
 }
@@ -120,6 +122,7 @@ impl WorkspaceServer {
         let https_tls = TlsAcceptor::from(identity.https_config()?);
         let mtls_tls = TlsAcceptor::from(identity.client_mtls_config()?);
         let state = Arc::new(State {
+            updates: updates::Updates::new(lease.directory(), &identity.trust().instance_id),
             identity,
             database: lease.directory().join("ccp.sqlite3"),
             browser_sessions,
@@ -168,9 +171,17 @@ impl WorkspaceServer {
             self.cleanup_budget.clone(),
         ));
         let mut report = Report::default();
+        // Update work has its own lifetime and consumes no HTTP admission slots.
+        let mut updater = JoinSet::new();
+        let state = self.state.clone();
+        updater.spawn(async move { state.updates.run().await });
         let outcome = loop {
             let accepting = session::can_accept(tasks.len(), slots);
             tokio::select! {
+                Some(result) = updater.join_next() => {
+                    result.context("server update worker failed")?;
+                    bail!("server update worker stopped unexpectedly");
+                }
                 result = &mut shutdown => break result,
                 result = self.https.accept(), if accepting => {
                     let (socket, _) = result.context("HTTPS accept failed")?;
@@ -183,6 +194,7 @@ impl WorkspaceServer {
                 result = tasks.join_next(), if !tasks.is_empty() => collect_task(result, &mut report)?,
             }
         };
+        updater.shutdown().await;
         stop.send(true)
             .context("workspace shutdown channel failed")?;
         let drain = async {
