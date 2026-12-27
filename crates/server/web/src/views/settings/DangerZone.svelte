@@ -38,8 +38,10 @@
   {/snippet}
   {#snippet action()}
     {#if deletable && !ctl.preview}
-      <Button variant="destructive" size="sm" class="min-h-9" disabled={ctl.frozen || app.busy} busy={app.working('deletion-prepare')}
-        onclick={() => app.run(() => ctl.prepareDeletion(), 'deletion-prepare')}>Prepare permanent deletion</Button>
+      <div class="min-w-0 [&>button]:h-auto [&>button]:max-w-full [&>button]:py-2 [&>button]:whitespace-normal">
+        <Button variant="destructive" size="sm" class="min-h-9" disabled={ctl.frozen || app.busy} busy={app.working('deletion-prepare')}
+          onclick={() => app.run(() => ctl.prepareDeletion(), 'deletion-prepare')}>Prepare permanent deletion</Button>
+      </div>
     {/if}
   {/snippet}
   {#if ctl.preview}
@@ -61,7 +63,7 @@
         <input type="checkbox" required class="mt-1 size-4 shrink-0 accent-destructive" disabled={app.busy} bind:checked={ctl.deletion.confirmed} />
         <span>I confirm <strong class="font-semibold">permanent deletion</strong> of this archived workspace, its contents and history.</span>
       </label>
-      <div class="flex flex-wrap gap-2">
+      <div class="flex flex-wrap gap-2 [&>button]:h-auto [&>button]:min-h-9 [&>button]:max-w-full [&>button]:py-2 [&>button]:whitespace-normal">
         <Button type="submit" variant="destructive" disabled={app.busy || !deletable} busy={app.working('deletion-start')}>Permanently delete workspace</Button>
         <Button variant="ghost" disabled={app.busy} busy={app.working('deletion-cancel')}
           onclick={() => app.run(() => ctl.cancelDeletion(), 'deletion-cancel')}>Cancel deletion preparation</Button>

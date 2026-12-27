@@ -71,7 +71,7 @@
   <PageHeader title={global ? 'Global guidance' : 'Guidance'}>
     {#snippet actions()}
       {@render editorActions?.()}
-      <Popover label="How guidance works" class="w-80 max-w-[calc(100vw-2rem)]"
+      <Popover label="How guidance works" class="max-h-[65dvh] w-80 max-w-[calc(100vw-2rem)] overflow-y-auto"
         triggerClass="inline-flex min-h-8 min-w-8 items-center justify-center gap-2 rounded-md text-sm text-muted-foreground hover:text-foreground">
         {#snippet trigger()}
           <CircleHelp class="size-4" aria-hidden="true" />

@@ -29,7 +29,9 @@
         </Button>
       {/each}
     {:else if ctl.structureError}
-      <span role="status" class="text-sm text-muted-foreground">Unavailable. Use Refresh to try again.</span>
+      <span role="status" class="text-sm text-muted-foreground">Creation permissions unavailable.</span>
+      <Button size="sm" variant="outline" class="min-h-9" disabled={blocked} busy={app.working('structure-retry')}
+        onclick={() => app.run(() => ctl.loadStructure(), 'structure-retry')}>Retry<span class="sr-only"> creation permissions</span></Button>
     {:else}
       <span role="status" class="text-sm text-muted-foreground">Loading permissions…</span>
     {/if}

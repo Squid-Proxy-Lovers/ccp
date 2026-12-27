@@ -63,7 +63,7 @@
                     <span class="group-open:hidden">{clientLabel(report.client_name, report.client_id)}</span>
                     <span class="hidden group-open:inline">{report.client_name}</span>
                   </bdi>
-                  {#if report.client_disabled}<Badge tone="destructive">Disabled<span class="sr-only"> instance-wide</span></Badge>{/if}
+                  {#if report.client_disabled}<Badge tone="warning">Disabled<span class="sr-only"> instance-wide</span></Badge>{/if}
                 </span>
               </span>
               <span dir="auto" class="col-span-full row-start-2 line-clamp-3 min-w-0 text-sm leading-6 whitespace-pre-wrap [overflow-wrap:anywhere] group-open:line-clamp-none @min-[41rem]:col-span-1 @min-[41rem]:row-start-1 @min-[41rem]:col-start-2">{report.message}</span>

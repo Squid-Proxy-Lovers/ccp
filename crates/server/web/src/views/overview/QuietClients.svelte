@@ -1,7 +1,7 @@
 <script lang="ts">
   import {clientLabel} from '../../lib/clientLabel';
   import {onMount} from 'svelte';
-  import {ArrowUpRight} from '@lucide/svelte';
+  import {ChevronRight} from '@lucide/svelte';
   import {app as panelApp} from '../../lib/app.svelte';
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
@@ -33,7 +33,7 @@
   <div class="flex min-h-9 items-center justify-between gap-3">
     <h2 class="section-heading">Client access</h2>
     <button type="button" class="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      onclick={onopen}>View all <ArrowUpRight aria-hidden="true" class="size-4" /></button>
+      aria-label="View all clients" onclick={onopen}>View all <ChevronRight aria-hidden="true" class="size-4" /></button>
   </div>
   {#if failed}
     <p role="alert" class="mt-2 min-h-14 content-center text-sm text-muted-foreground">Couldn’t load clients. <button type="button" class="cursor-pointer underline" onclick={() => void load()}>Retry</button></p>

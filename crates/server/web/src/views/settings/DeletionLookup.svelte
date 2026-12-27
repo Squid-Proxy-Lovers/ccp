@@ -39,10 +39,10 @@
     <form class="space-y-4" onsubmit={submit}>
       <div class="grid gap-4 md:grid-cols-2">
         <Field id="deletion-lookup-workspace" label="Workspace ID">
-          <Input id="deletion-lookup-workspace" required autocomplete="off" spellcheck={false} class="font-mono" bind:value={fields.workspace} />
+          <Input id="deletion-lookup-workspace" required disabled={app.working('deletion-lookup')} autocomplete="off" spellcheck={false} class="font-mono" bind:value={fields.workspace} />
         </Field>
         <Field id="deletion-lookup-operation" label="Operation ID">
-          <Input id="deletion-lookup-operation" required autocomplete="off" spellcheck={false} class="font-mono" bind:value={fields.operation} />
+          <Input id="deletion-lookup-operation" required disabled={app.working('deletion-lookup')} autocomplete="off" spellcheck={false} class="font-mono" bind:value={fields.operation} />
         </Field>
       </div>
       <Button type="submit" variant="outline" busy={app.working('deletion-lookup')}><Search /> Check status</Button>

@@ -6,7 +6,7 @@
   } = $props();
 </script>
 <div class="flex min-w-0 flex-col items-center justify-center gap-2 px-3 py-7 text-center">
-  <PixelArt icon={art} scene class="w-full max-w-[17rem] text-primary" />
+  <PixelArt icon={art} scene class="w-full max-w-[17rem] text-primary-ink" />
   <div class="space-y-1">
     <p class="text-sm font-medium text-balance">{title}</p>
     {#if description}<p class="mx-auto max-w-sm text-sm text-balance text-muted-foreground">{description}</p>{/if}

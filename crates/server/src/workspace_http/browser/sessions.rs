@@ -28,6 +28,7 @@ struct Record {
 }
 
 pub(in crate::workspace_http) struct Sessions {
+    pub(in crate::workspace_http) runtime: std::sync::OnceLock<super::Runtime>,
     pub(super) flows: oauth::Flows,
     pub(super) manager: Option<manager::Manager>,
     secret: [u8; 32],
@@ -56,6 +57,7 @@ pub(super) struct Issued {
 impl Sessions {
     pub(in crate::workspace_http) fn new() -> Result<Self, Error> {
         Ok(Self {
+            runtime: std::sync::OnceLock::new(),
             flows: oauth::Flows::default(),
             manager: manager::Manager::configured(),
             secret: random()?,

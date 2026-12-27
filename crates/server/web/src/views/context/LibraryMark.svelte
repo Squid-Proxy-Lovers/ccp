@@ -9,7 +9,7 @@
   const seed = $derived([...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 0);
 </script>
 
-<svg viewBox={inline ? '2 2 16 16' : '0 0 20 20'} class={['shrink-0', inline ? 'size-5' : 'size-9 rounded-lg', kind === 'entry' ? 'text-primary' : inks[seed % inks.length]]}
+<svg viewBox={inline ? '2 2 16 16' : '0 0 20 20'} class={['shrink-0', inline ? 'size-5' : 'size-9 rounded-lg', kind === 'entry' ? 'text-primary-ink' : inks[seed % inks.length]]}
   fill="currentColor" aria-hidden="true">
   {#if !inline}<rect width="20" height="20" opacity="0.08" />{/if}
   <g shape-rendering="crispEdges">

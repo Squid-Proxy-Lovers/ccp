@@ -60,7 +60,7 @@
       {#if priorCounts}
         <path d={path(priorCounts)} fill="none" stroke-width="1.5" stroke-dasharray="4 5" class="stroke-muted-foreground" />
       {/if}
-      <path d={line} fill="none" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" class="stroke-primary" />
+      <path d={line} fill="none" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" class="stroke-primary-ink" />
       {#each labels as index (index)}
         {@const item = days[index]}
         {#if item}
@@ -72,7 +72,7 @@
         <line x1={x(cursor)} x2={x(cursor)} y1={top} y2={base} class="stroke-muted-foreground" stroke-dasharray="3 3" />
       {/if}
       <circle cx={x(cursor)} cy={y(point)} r="7" class="fill-primary" opacity=".2" />
-      <circle cx={x(cursor)} cy={y(point)} r="4" class="fill-primary stroke-background" stroke-width="1.5" />
+      <circle cx={x(cursor)} cy={y(point)} r="4" class="fill-primary-ink stroke-background" stroke-width="1.5" />
     </svg>
     <input type="range" min="0" max={days.length-1} step="1" value={cursor} aria-label="Inspect daily writes" aria-valuetext={readout}
       class="absolute top-0 left-[38px] m-0 h-44 w-[calc(100%-48px)] cursor-crosshair touch-pan-y opacity-0"

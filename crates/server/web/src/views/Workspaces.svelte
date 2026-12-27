@@ -1,6 +1,6 @@
 <script lang="ts">
   import {tick} from 'svelte';
-  import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, History, Plus, Search, X} from '@lucide/svelte';
+  import {Check, ChevronDown, ChevronLeft, ChevronRight, Copy, History, LoaderCircle, Plus, Search, X} from '@lucide/svelte';
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   import PageHeader from '../components/PageHeader.svelte';
   import Badge from '../lib/ui/Badge.svelte';
@@ -9,6 +9,7 @@
   import Empty from '../lib/ui/Empty.svelte';
   import Field from '../lib/ui/Field.svelte';
   import Input from '../lib/ui/Input.svelte';
+  import OwnerFields from './OwnerFields.svelte';
   import Secret from '../lib/ui/Secret.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
   import DeletionLookup from './settings/DeletionLookup.svelte';
@@ -23,7 +24,13 @@
 
   const app = mountedView(panelApp);
   const {notice, confirmAction} = app;
-  reloadView(app, () => app.loadWorkspaces(app.workspacesAfter));
+  // A failed Next or First leaves the previous page and its cursor in place.
+  // null requests the first page, undefined means refresh the displayed page.
+  let retryCursor = $state<string | null>();
+  reloadView(app, () => {
+    retryCursor = undefined;
+    return app.loadWorkspaces(app.workspacesAfter);
+  });
 
   const FORM = WORKSPACE_DRAFT_KEY;
   function acquire(): Record<string, string> {
@@ -54,9 +61,11 @@
   function page(cursor: string | null, key: string) {
     void app.run(async () => {
       if (!app.mayLeave()) return;
+      retryCursor = cursor;
       await app.loadWorkspaces(cursor);
+      retryCursor = undefined;
       await tick();
-      app.effect(() => document.getElementById('workspace-filter')?.focus());
+      app.effect(() => (document.getElementById('workspace-filter') ?? document.getElementById('new-workspace'))?.focus());
     }, key);
   }
 
@@ -138,15 +147,13 @@
     </div>
   {:else if creating}
     <div class="rounded-xl bg-muted/60 p-5 dark:bg-card">
-      <form class="grid gap-4 @min-[36rem]:grid-cols-2" onsubmit={create}>
+      <form class="grid gap-4 items-start @min-[36rem]:grid-cols-2" onsubmit={create}>
         <Field id="create-workspace-name" label="Workspace name">
           <Input id="create-workspace-name" bind:value={draft.name} required autocomplete="off" disabled={frozen} />
         </Field>
-        <Field id="create-workspace-owner" label="Owner name">
-          <Input id="create-workspace-owner" bind:value={draft.owner} required autocomplete="off" disabled={frozen} />
-        </Field>
+        <OwnerFields {draft} {frozen} prefix="create-workspace" />
         <div class="col-span-full flex flex-wrap items-center justify-between gap-3">
-          <p class="text-sm text-muted-foreground">The new owner’s key is shown once.</p>
+          <p class="text-sm font-medium text-warning-text">The new owner’s key is shown once.</p>
           <div class="flex flex-wrap gap-2">
             <Button type="submit" busy={app.working(FORM)} disabled={frozen || ownerKeyPending}>Create workspace</Button>
             {#if hasDraftContent(draft)}<Button type="button" variant="ghost" onclick={discard} disabled={frozen}>Discard draft</Button>{/if}
@@ -159,7 +166,7 @@
   {#if app.workspaceListFailed}
     <Alert title={app.workspaces.length ? 'Couldn’t refresh. Showing the previous list.' : 'Couldn’t load workspaces'} tone="warning" live>
       {#snippet action()}<Button variant="outline" size="sm" busy={app.working('workspaces-retry')}
-        onclick={() => page(app.workspacesAfter, 'workspaces-retry')}>Retry</Button>{/snippet}
+        disabled={app.busy} onclick={() => page(retryCursor === undefined ? app.workspacesAfter : retryCursor, 'workspaces-retry')}>Retry</Button>{/snippet}
     </Alert>
   {/if}
   <div class="space-y-4 empty:hidden">
@@ -189,7 +196,8 @@
             <li class="group relative grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-3 rounded-xl px-2 py-3 hover:bg-muted/60 @min-[38rem]:grid-cols-[auto_minmax(0,1fr)_7rem_12rem_auto] @min-[38rem]:px-3">
               <WorkspaceAvatar id={workspace.id} class="row-span-2 size-10 @min-[38rem]:row-span-1" />
               <button type="button" class="min-w-0 cursor-pointer text-left text-sm font-medium outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                aria-label={`Open ${workspace.name}`} aria-busy={working} onclick={() => open(workspace)}>
+                aria-label={`Open ${workspace.name}`} aria-busy={working} aria-disabled={app.busy}
+                onclick={() => { if (!app.busy) open(workspace); }}>
                 <bdi class="[overflow-wrap:anywhere]">{workspace.name}</bdi>
                 {#if current}<span class="ml-2 text-xs text-muted-foreground">Current</span>{/if}
               </button>
@@ -201,7 +209,11 @@
                 <span class="truncate font-mono">{workspace.id.slice(0, 8)}…{workspace.id.slice(-6)}</span>
                 {#if copied === workspace.id}<Check class="size-3.5 shrink-0 text-success-text" />{:else}<Copy class="size-3.5 shrink-0" />{/if}
               </button>
-              <ChevronRight class="row-span-2 size-4 text-muted-foreground group-hover:text-foreground @min-[38rem]:row-span-1" aria-hidden="true" />
+              {#if working}
+                <LoaderCircle class="row-span-2 size-4 animate-spin text-muted-foreground @min-[38rem]:row-span-1" aria-hidden="true" />
+              {:else}
+                <ChevronRight class="row-span-2 size-4 text-muted-foreground group-hover:text-foreground @min-[38rem]:row-span-1" aria-hidden="true" />
+              {/if}
               {#if manual === workspace.id}
                 <Input id="workspace-id-copy" aria-label="Copy workspace ID manually" readonly value={workspace.id} class="relative col-span-full mt-2 font-mono text-xs" />
               {/if}
@@ -221,8 +233,8 @@
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span class="text-xs text-muted-foreground">{list.rows.length} of {app.workspaces.length} on this page</span>
         <div class="flex gap-1">
-          <Button size="sm" variant="ghost" disabled={!app.workspacesAfter} busy={app.working('workspaces-first')} onclick={() => page(null, 'workspaces-first')}><ChevronLeft /> First</Button>
-          <Button size="sm" variant="ghost" disabled={!app.workspacesNext} busy={app.working('workspaces-next')} onclick={() => page(app.workspacesNext, 'workspaces-next')}>Next <ChevronRight /></Button>
+          <Button size="sm" variant="ghost" disabled={app.busy || !app.workspacesAfter} busy={app.working('workspaces-first')} onclick={() => page(null, 'workspaces-first')}><ChevronLeft /> First</Button>
+          <Button size="sm" variant="ghost" disabled={app.busy || !app.workspacesNext} busy={app.working('workspaces-next')} onclick={() => page(app.workspacesNext, 'workspaces-next')}>Next <ChevronRight /></Button>
         </div>
       </div>
     {/if}

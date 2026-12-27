@@ -92,7 +92,7 @@
     {/if}
   </div>
   {#if page && (page.next_cursor !== null || after !== null)}
-    <div class="flex justify-end gap-2">
+    <div class="flex flex-wrap justify-end gap-2">
       {#if after !== null}<Button variant="ghost" size="sm" onclick={() => app.run(() => load(null), 'history-first')}>First revisions</Button>{/if}
       {#if page.next_cursor !== null}
         {@const cursor = page.next_cursor}

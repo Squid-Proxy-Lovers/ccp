@@ -164,6 +164,17 @@ impl WorkspaceServer {
         tokio::pin!(shutdown);
         let slots =
             session::parse_admission_slots(std::env::var("CCP_MAX_CONNECTIONS").ok().as_deref());
+        // Capture the effective listener settings once, after startup overrides.
+        let runtime = browser::Runtime {
+            https_port: self.https.local_addr()?.port(),
+            connection_limit: slots,
+            websocket_tunnels: self.websocket_tunnels,
+        };
+        self.state
+            .browser_sessions
+            .runtime
+            .set(runtime)
+            .map_err(|_runtime| anyhow::anyhow!("server settings already initialized"))?;
         let budget = Arc::new(Semaphore::new(usize::from(slots)));
         let (stop, receiver) = watch::channel(false);
         let mut tasks = JoinSet::new();

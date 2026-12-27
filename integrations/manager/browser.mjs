@@ -156,7 +156,7 @@ try {
       shadow: getComputedStyle(bar).boxShadow,
       sidebarRule: getComputedStyle(brand, '::after').content,
       inset: document.querySelector('#page-title').getBoundingClientRect().left
-        - bar.querySelector('[aria-label="Switch workspace"]').getBoundingClientRect().left,
+        - bar.querySelector('[aria-label="Switch workspace, Design <script>"]').getBoundingClientRect().left,
     };
   });
   assert.deepEqual(chrome.heights, [56, 56, 56]);

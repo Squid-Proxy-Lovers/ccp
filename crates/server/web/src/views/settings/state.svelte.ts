@@ -9,6 +9,7 @@ import {app as panelApp} from '../../lib/app.svelte';
 import {LifecycleAttempt, RetentionIntent, TransferAttempt, WorkspaceDeletionIntent, canChangeLifecycle, canDeleteWorkspace,
   canManageTeam, canTransferOwnership, deletionPreview, hasPermission, retentionPolicy, retentionSeconds, workspaceSnapshot} from '../../lib/model.js';
 import type {Session, Workspace} from '../../lib/types';
+import type {WorkspaceKey} from '../access/actions';
 import {STRUCTURE, StructureIntent, structurePolicy, type StructurePolicy, type StructureTarget} from './structure';
 import {DELETION, startDeletion, tracked} from './deletion';
 
@@ -35,12 +36,20 @@ export function duration(seconds: number): string {
 }
 export const describePolicy = (seconds: number | null): string => seconds === null ? 'Manual retention' : duration(seconds);
 
+// An explicit list, even one containing every action, still caps a key.
+export function transferKeyReady(key: WorkspaceKey, principalId: string, now = Date.now()): boolean {
+  return key.principal_id === principalId && key.role_active === true && key.permissions === null
+    && key.revoked_at === null && (key.expires_at === null
+      || Number.isSafeInteger(key.expires_at) && key.expires_at * 1000 > now);
+}
+
 export class SettingsState {
   #app = mountedView(panelApp);
   #policyRead = new ReadTask(this.#app);
   #structureRead = new ReadTask(this.#app);
   structure = $state.raw<StructurePolicy | null>(null);
   structureError = $state(false);
+  #transferRead = new ReadTask(this.#app);
   #rosterRead = new ReadTask(this.#app);
   policy = $state.raw<Policy | null>(null);
   policyError = $state('');
@@ -59,6 +68,7 @@ export class SettingsState {
   rosterError = $state('');
   rosterLoading = $state(false);
   admin = $state.raw<Admin | null>(null);
+  transferKey = $state<'checking' | 'ready' | 'missing' | 'error'>('checking');
   transfer = $state({delivered: false, target: ''});
 
   preview = $state.raw<Preview | null>(null);
@@ -74,14 +84,14 @@ export class SettingsState {
   }
 
   // ---- reads ---------------------------------------------------------------
-  async loadPolicy(): Promise<Policy | null> {
+  async loadPolicy(replacingDraft = false): Promise<Policy | null> {
     const workspace = this.#app.workspace;
     if (!workspace) return null;
     const policy = await this.#policyRead.run(async readApp => retentionPolicy(await readApp.read(RETENTION_GET, {workspace_id: workspace.id}), workspace.id) as Policy, {
       start: () => { this.loading = true; },
-      receive: value => { if (!this.#app.dirty) this.policy = value; this.policyError = ''; },
+      receive: value => { if (replacingDraft || !this.#app.dirty) this.policy = value; this.policyError = ''; },
       error: error => {
-        if (!this.#app.locked) { if (!this.#app.dirty) this.policy = null; this.policyError = message(error); this.#app.notice('Retention policy unavailable. ' + message(error), 'warning'); }
+        if (!this.#app.locked) { if (replacingDraft || !this.#app.dirty) this.policy = null; this.policyError = message(error); this.#app.notice('Retention policy unavailable. ' + message(error), 'warning'); }
       },
       finish: () => { this.loading = false; },
     });
@@ -115,7 +125,22 @@ export class SettingsState {
   /** Header reload preserves selections and unfinished local form state. */
   async reloadMounted(): Promise<void> {
     const [policy] = await Promise.all([this.loadPolicy(), this.loadRoster(this.rosterAfter), this.ownerTools && this.loadStructure()]);
-    if (policy && !this.#app.dirty && !this.#app.pending) this.frozen = false;
+    if (policy && !this.#app.dirty && !this.#app.pending) {
+      this.frozen = false;
+      this.lifecycleAck = '';
+      if (this.uncertain?.stage === 'discarded') this.uncertain = null;
+    }
+    if (this.admin && !this.#app.dirty && !this.#app.pending && !this.uncertain) {
+      const selected = this.roster.find(item => item.id === this.admin?.id);
+      if (selected && !this.rosterError && canTransferOwnership(this.session, this.workspace, selected)) {
+        this.admin = selected;
+        await this.checkTransferKey();
+      } else {
+        this.admin = null;
+        this.transfer = {delivered: false, target: ''};
+        this.#app.notice('The recipient could not be verified. Choose an eligible administrator before transferring ownership.', 'warning');
+      }
+    }
   }
 
   #resetLocal(): void {
@@ -144,16 +169,21 @@ export class SettingsState {
     if (this.#app.dirty && !await this.#app.confirmAction({title: 'Discard local draft?',
       body: 'Discard this local configuration draft and read current settings? Copy any text you want to keep first.',
       confirm: 'Discard and reload', destructive: true})) return;
-    const policy = await this.refresh();
+    // Keep the draft recoverable until the replacement read succeeds.
+    await this.#app.inspectWorkspace();
+    const [policy] = await Promise.all([this.loadPolicy(true), this.loadRoster(null), this.ownerTools && this.loadStructure()]);
     if (policy || lifecycleOnly && !this.#app.locked) {
+      this.#resetLocal();
       this.#app.clean();
-      this.#app.notice(policy ? 'Loaded current workspace and retention settings.' : 'Loaded current workspace state. Retention policy remains unavailable.', 'success');
+      this.#app.notice(policy ? 'Loaded current workspace and retention settings.' : 'Loaded current workspace state. Retention policy remains unavailable.',
+        policy ? 'success' : 'warning');
     }
   }
 
   async discardDraft(): Promise<void> {
     if (!await this.#app.confirmAction({title: 'Discard this local draft?', body: 'Any forgotten server request remains uncancelled.',
       confirm: 'Discard draft', destructive: true})) return;
+    this.retention = {duration: '', unit: '86400', confirmed: false};
     this.#app.clean();
     this.#app.notice(this.policy ? 'Local configuration draft discarded.' : 'Local configuration draft discarded. Current policy is still unavailable.');
   }
@@ -290,13 +320,49 @@ export class SettingsState {
     await this.loadRoster(after);
   }
 
-  prepareTransfer(admin: Admin): void {
-    if (!this.#app.mayLeave()) return;
+  async prepareTransfer(admin: Admin): Promise<void> {
+    if (this.frozen || !this.#app.mayLeave()) return;
     if (!canTransferOwnership(this.session, this.workspace, admin)) {
       throw new Error('Only the current owner of an active workspace can transfer to another enabled workspace administrator.');
     }
     this.transfer = {delivered: false, target: ''};
     this.admin = admin;
+    await this.checkTransferKey();
+  }
+
+  async checkTransferKey(): Promise<boolean> {
+    const admin = this.admin, workspace = this.workspace;
+    if (!admin || this.frozen || this.#app.pending || !canTransferOwnership(this.session, workspace, admin)) return false;
+    const current = () => this.admin === admin && this.workspace?.id === workspace.id
+      && !this.frozen && !this.#app.pending && canTransferOwnership(this.session, this.workspace, admin);
+    const report = (status: 'ready' | 'missing' | 'error') => {
+      if (!current()) return;
+      this.transferKey = status;
+      if (status !== 'ready' && this.transfer.delivered) {
+        this.transfer.delivered = false;
+        this.transferDraft();
+      }
+    };
+    const ready = await this.#transferRead.run(async app => {
+      let after: string | null = null;
+      while (current()) {
+        const page: {keys: WorkspaceKey[]; next_cursor: string | null} = await app.read('/api/v1/admin/keys/list',
+          {workspace_id: workspace.id, after, limit: 100});
+        if (!Array.isArray(page.keys)) throw new Error('Invalid key list.');
+        if (page.keys.some(key => transferKeyReady(key, admin.id))) return true;
+        if (page.next_cursor === null) return false;
+        if (!page.next_cursor || typeof page.next_cursor !== 'string' || (after && page.next_cursor <= after)) {
+          throw new Error('Invalid key cursor.');
+        }
+        after = page.next_cursor;
+      }
+      return false;
+    }, {
+      start: () => { this.transferKey = 'checking'; },
+      receive: found => report(found ? 'ready' : 'missing'),
+      error: () => report('error'),
+    });
+    return ready === true && current() && this.transferKey === 'ready';
   }
 
   transferDraft(): void {
@@ -317,12 +383,15 @@ export class SettingsState {
   async submitTransfer(): Promise<void> {
     if (this.#app.pending) throw new Error('Resolve the original request before another transfer.');
     const workspace = this.workspace, admin = this.admin;
-    if (!admin || !canTransferOwnership(this.session, workspace, admin)) return;
+    if (this.frozen || this.transferKey !== 'ready' || !admin || !canTransferOwnership(this.session, workspace, admin)) return;
     const attempt = new TransferAttempt(this.session, workspace, admin, this.transfer.delivered, this.transfer.target.trim());
     if (!await this.#app.confirmAction({title: 'Transfer ownership?', confirm: 'Transfer ownership', destructive: true,
       body: `Transfer ${workspace.name} (${workspace.id}) to ${admin.name} (${admin.id})? All former-owner workspace keys, including this login, will lose authority. Only the recipient’s unrestricted keys gain owner powers.`})) return;
     await this.#app.verify();
-    if (!canTransferOwnership(this.session, this.workspace, admin)) return;
+    if (this.admin !== admin || this.workspace.id !== workspace.id || !await this.checkTransferKey()) return;
+    if (this.admin !== admin || this.workspace.id !== workspace.id || this.frozen || this.#app.pending
+      || !canTransferOwnership(this.session, this.workspace, admin)
+      || !this.transfer.delivered || this.transfer.target.trim() !== admin.id) return;
     this.#app.pending = attempt;
     try {
       const request = attempt.request(this.session);
@@ -395,6 +464,8 @@ export class SettingsState {
     if (!current || !await this.#app.confirmAction({title: 'Discard local transfer copy?', confirm: 'Discard copy', destructive: true,
       body: 'The server transfer remains uncancelled.'})) return;
     this.#app.clean();
+    this.admin = null;
+    this.transfer = {delivered: false, target: ''};
     this.uncertain = {...current, stage: 'discarded'};
     this.#app.notice('Local transfer copy discarded. Read current ownership with an authorized key.', 'warning');
   }
@@ -422,6 +493,10 @@ export class SettingsState {
   }
 
   async cancelDeletion(): Promise<void> {
+    // Cancellation is local. A failed inspection must never leave a
+    // previously confirmed deletion ready to submit.
+    this.preview = null;
+    this.deletion = {typed: '', confirmed: false};
     this.#app.clean();
     await this.refresh();
   }

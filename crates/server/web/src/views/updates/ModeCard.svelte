@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {Settings2} from '@lucide/svelte';
+  import {LoaderCircle, Settings2} from '@lucide/svelte';
   import Button from '../../lib/ui/Button.svelte';
   import {canChangeMode, canResaveMode, canStopUpdates, MODE_DETAILS} from '../../lib/serverUpdates.js';
   import type {ServerUpdates} from '../../lib/types';
@@ -14,10 +14,13 @@
 <section aria-labelledby="update-mode" class="grid min-w-0 grid-cols-[1.25rem_minmax(0,1fr)] gap-3">
   <Settings2 aria-hidden="true" class="mt-0.5 size-5 text-muted-foreground" />
   <div class="@container/mode min-w-0 space-y-4">
-    <h2 id="update-mode" class="text-lg leading-6 font-semibold tracking-tight">Update mode</h2>
+    <h2 id="update-mode" tabindex="-1" class="flex items-center gap-2 rounded-md text-lg leading-6 font-semibold tracking-tight outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      Update mode
+      {#if saving}<LoaderCircle class="size-4 motion-safe:animate-spin" aria-hidden="true" />{/if}
+    </h2>
     {#if status.mode_editable}
       <div role="group" aria-labelledby="update-mode" aria-describedby="mode-detail" aria-busy={saving}
-        class="flex w-fit max-w-full rounded-lg bg-muted p-1">
+        class="flex w-fit max-w-full flex-col rounded-lg bg-muted p-1 @min-[15rem]/mode:flex-row">
         {#each options as option (option)}
           {@const blocked = busy || stale || !(canChangeMode(status) || (option === 'disabled' && canStopUpdates(status)))}
           <button type="button" aria-pressed={option === status.mode} aria-disabled={blocked}

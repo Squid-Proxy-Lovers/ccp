@@ -529,7 +529,8 @@ test('Updates view: a workspace-scoped key never reads update status', async t =
 });
 
 test('updates is an instance view: no workspace inspection on entry, and opening a workspace leaves it', async t => {
-  assert.deepEqual([...INSTANCE_VIEWS], ['workspaces', 'global-guidance', 'updates']);
+  assert.deepEqual([...INSTANCE_VIEWS], ['workspaces', 'global-guidance', 'updates', 'server']);
+  assert.equal(isInstanceView('server'), true);
   assert.equal(isInstanceView('updates'), true); assert.equal(isInstanceView('settings'), false);
   const {app, requests} = updatesHarness(t, []);
   app.workspace = {id: 'w', name: 'W', archived: false}; app.view = 'overview';
@@ -626,4 +627,12 @@ test('upgrade guidance distinguishes incompatible versions and external replacem
   assert.equal(updateSummary(manual).label, 'Manual upgrade required');
   assert.equal(canInstall(manual), false);
   assert.match(updateSummary(status({state:'restart_required'})).text, /changed on disk/);
+});
+
+test('temporary discovery failure backs off, stops and allows normal polling on recovery', () => {
+  assert.deepEqual([1,2,3,4,5].map(attempt => pollDelay(null, attempt, true)), [4000,8000,15000,null,null]);
+  assert.equal(pollDelay(null, 1, false), null);
+  assert.equal(pollDelay(null, 0, true), null);
+  assert.equal(pollDelay(status({state: 'checking'})), 2000);
+  assert.equal(pollDelay(status()), null);
 });

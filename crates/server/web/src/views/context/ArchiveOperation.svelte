@@ -46,6 +46,7 @@
 
   function observe() {
     void app.run(async () => {
+      observation = '';
       const data = await app.read(contentPath(intent.action === 'shelf' ? 'shelves/state' : 'entries/list'), intent.action === 'shelf'
         ? {workspace_id: intent.workspace_id, node_id: intent.target_id}
         : {workspace_id: intent.workspace_id, book_id: intent.book_id, archived: true, limit: PAGE_SIZE});
@@ -55,7 +56,9 @@
   }
 
   async function forget() {
+    if (app.busy || app.pending !== intent) return;
     if (!(await confirmAction({title: 'Forget this operation locally?', body: 'It is not cancelled and may have completed. Copy it first if you need it.', confirm: 'Forget locally', destructive: true}))) return;
+    if (app.busy || app.pending !== intent) return;
     app.pending = null;
     app.setDraft(intent.body);
     phase = {state: 'forgotten'};
@@ -81,7 +84,7 @@
   }
 </script>
 
-<article class="space-y-4" aria-labelledby="context-detail-title">
+<article class="space-y-4 [&_button]:h-auto [&_button]:min-h-9 [&_button]:max-w-full [&_button]:whitespace-normal" aria-labelledby="context-detail-title">
   <h2 id="context-detail-title" tabindex="-1" class="py-1 text-lg leading-7 font-semibold tracking-tight outline-none">{title}</h2>
 
   {#if phase.state === 'confirmed'}
@@ -90,7 +93,7 @@
     </Alert>
     <details class="text-sm">
       <summary class="cursor-pointer rounded text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">Historical receipt</summary>
-      <pre class="mt-2 overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs">{phase.receipt}</pre>
+      <pre class="mt-2 rounded-md border bg-muted/40 p-3 font-mono text-xs whitespace-pre-wrap">{phase.receipt}</pre>
     </details>
     <Button variant="outline" busy={app.working('archive-read')} onclick={read}><Eye /> Read current metadata</Button>
   {:else if phase.state === 'unconfirmed'}
@@ -111,7 +114,7 @@
       {/if}
       <Button variant="outline" onclick={() => copyText(intent.body)}><Copy /> Copy original operation</Button>
       <Button variant="outline" busy={app.working('archive-observe')} onclick={observe}><Eye /> Read separate observation</Button>
-      <Button variant="ghost" onclick={forget}><Trash2 /> Forget locally</Button>
+      <Button variant="ghost" disabled={app.busy} onclick={forget}><Trash2 /> Forget locally</Button>
     </div>
     {#if observation}
       <div class="space-y-2" aria-live="polite">

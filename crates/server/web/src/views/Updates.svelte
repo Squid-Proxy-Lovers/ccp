@@ -54,11 +54,11 @@
     return () => clearTimeout(timer);
   });
 
-  async function restoreFocus(action: () => Promise<void>): Promise<void> {
+  async function restoreFocus(action: () => Promise<void>, target = 'update-status'): Promise<void> {
     await action();
     await tick();
     app.effect(() => {
-      if (document.activeElement === document.body) document.getElementById('update-status')?.focus();
+      if (document.activeElement === document.body) document.getElementById(target)?.focus();
     });
   }
 
@@ -108,7 +108,7 @@
       <Alert tone="destructive" title="Update status unavailable" live>
         <p>{failed}</p>
         {#if status}<p>Showing the last known status.</p>{/if}
-        <Button class="mt-2" size="sm" variant="outline" busy={app.working('updates-load')} onclick={() => app.run(() => restoreFocus(load), 'updates-load')}>
+        <Button class="mt-2" size="sm" variant="outline" disabled={app.busy} busy={app.working('updates-load')} onclick={() => app.run(() => restoreFocus(load), 'updates-load')}>
           <RefreshCw aria-hidden="true" /> Try again
         </Button>
       </Alert>
@@ -122,7 +122,7 @@
           oninstall={() => app.run(() => restoreFocus(() => act('install')), 'updates-install')} />
         <div class="min-w-0 space-y-8">
           <ModeCard {status} stale={Boolean(failed)} busy={app.busy} saving={app.working('updates-mode')}
-            onmode={mode => app.run(() => act('set_mode', mode), 'updates-mode')} />
+            onmode={mode => app.run(() => restoreFocus(() => act('set_mode', mode), 'update-mode'), 'updates-mode')} />
           <ClientCard />
         </div>
       </div>

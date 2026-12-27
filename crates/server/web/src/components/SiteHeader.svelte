@@ -34,8 +34,8 @@
   <div class="panel-frame flex h-14 items-center gap-1">
     <Button variant="ghost" size="icon" class="-ml-2 lg:hidden" aria-label="Open navigation" onclick={onmenu}><PanelLeft /></Button>
     <div class="min-w-0 flex-1">
-      <Menu bind:this={picker} label="Switch workspace" description={current?.name ?? 'Instance'} class="w-[19rem] max-w-[calc(100vw-4.5rem)]"
-        triggerClass="flex max-w-full items-center gap-2.5 rounded-lg py-2 pr-2 text-left hover:text-primary focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+      <Menu bind:this={picker} label="Switch workspace" description={current?.name ?? 'Choose workspace'} class="w-[19rem] max-w-[calc(100vw-4.5rem)]"
+        triggerClass="flex max-w-full items-center gap-2.5 rounded-lg py-2 pr-2 text-left hover:text-primary-ink focus-visible:ring-offset-2 focus-visible:ring-offset-background">
         {#snippet trigger()}
           {#if current}
             <WorkspaceAvatar id={current.id} class="size-6" />
@@ -56,7 +56,7 @@
                 <WorkspaceAvatar id={workspace.id} class="size-6" />
                 <bdi class="min-w-0 flex-1 [overflow-wrap:anywhere]">{workspace.name}</bdi>
                 {#if (selected ? current : workspace)?.archived}<span class="text-xs text-muted-foreground">Archived</span>{/if}
-                {#if selected}<Check class="text-primary" aria-hidden="true" />{/if}
+                {#if selected}<Check class="text-primary-ink" aria-hidden="true" />{/if}
               </MenuItem>
             {:else}
               <p class="px-2 py-1.5 text-sm text-muted-foreground">{app.workspaceListFailed ? 'Workspaces unavailable.' : app.workspacesAfter ? 'No more workspaces.' : 'No accessible workspaces.'}</p>
@@ -70,7 +70,7 @@
           {/if}
           {#if app.instanceScope && app.view !== 'workspaces'}
             <div class="mt-1">
-              <MenuItem onselect={() => { close(); void app.run(() => app.navigate('workspaces'), 'nav:workspaces'); }}>
+              <MenuItem onselect={() => { close(); void app.requestView('workspaces'); }}>
                 <Building2 /> Manage workspaces
               </MenuItem>
             </div>

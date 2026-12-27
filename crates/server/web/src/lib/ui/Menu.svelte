@@ -8,7 +8,6 @@
   } = $props();
   let root: HTMLDivElement;
   let button: HTMLButtonElement;
-  const hintId = $props.id();
   const items = () => [...root.querySelectorAll<HTMLElement>('[role=menuitem], [role=menuitemradio]')]
     .filter(item => item.getAttribute('aria-disabled') !== 'true');
   function focus(item?: HTMLElement) {
@@ -53,8 +52,7 @@
 </script>
 <svelte:window onpointerdown={outside} />
 <div bind:this={root} class="relative min-w-0" role="presentation" onkeydown={keydown} onfocusout={focusout}>
-  {#if description}<span id={hintId} hidden>{description}</span>{/if}
-  <button bind:this={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={label} aria-describedby={description ? hintId : undefined}
+  <button bind:this={button} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={description ? label + ', ' + description : label}
     class={cn('cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring', triggerClass)} onclick={() => (open = !open)}>
     {@render trigger()}
   </button>

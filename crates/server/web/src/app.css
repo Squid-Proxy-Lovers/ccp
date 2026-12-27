@@ -44,7 +44,7 @@
 /*
  * Theme = mode (.dark) x accent (data-accent) on <html>. Monochrome by default:
  * near-black ink on white, white on true black. An accent only replaces
- * --primary, --primary-foreground and --ring, and every step was checked for
+ * --primary, --primary-foreground, --primary-ink and --ring. Aim for
  * >= 4.5:1 text and >= 3:1 focus-ring contrast in both modes.
  */
 :root {
@@ -110,6 +110,8 @@
 [data-accent='cobalt'] { --primary: oklch(0.46 0.19 265); --primary-foreground: oklch(0.99 0 0); --ring: oklch(0.46 0.19 265); }
 [data-accent='forest'] { --primary: oklch(0.45 0.09 160); --primary-foreground: oklch(0.99 0 0); --ring: oklch(0.45 0.09 160); }
 [data-accent='oxblood'] { --primary: oklch(0.44 0.14 24); --primary-foreground: oklch(0.99 0 0); --ring: oklch(0.44 0.14 24); }
+/* Keep the golden button fill. Small lettering and chart strokes need deeper ink. */
+:root:not(.dark)[data-accent='ochre'] { --primary-ink: oklch(0.475 0.1 70); }
 [data-accent='ochre'] { --primary: oklch(0.72 0.12 78); --primary-foreground: oklch(0.16 0.02 75); --ring: oklch(0.62 0.12 75); }
 [data-accent='plum'] { --primary: oklch(0.44 0.13 330); --primary-foreground: oklch(0.99 0 0); --ring: oklch(0.44 0.13 330); }
 .dark[data-accent='cobalt'] { --primary: oklch(0.74 0.12 265); --primary-foreground: oklch(0.13 0.02 265); --ring: oklch(0.74 0.12 265); }
@@ -282,6 +284,7 @@
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
+  --color-primary-ink: var(--primary-ink, var(--primary));
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);

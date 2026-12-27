@@ -1,5 +1,6 @@
 <script lang="ts">
-  import {LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
+  import AccountDetails from './AccountDetails.svelte';
+  import {Server, IdCard, LayoutDashboard, BookOpen, KeyRound, ListChecks, ScrollText, Settings, Globe, Building2,
     LogOut, Ellipsis, Copy, Check, X, PanelLeftClose, PanelLeftOpen, ArrowUpCircle, UserRoundKey} from '@lucide/svelte';
   import Menu from '../lib/ui/Menu.svelte';
   import MenuItem from '../lib/ui/MenuItem.svelte';
@@ -25,6 +26,7 @@
   ];
   const identity = $derived(app.session?.identity);
   let accountOpen = $state(false);
+  let detailsOpen = $state(false);
   let copied = $state<boolean | undefined>();
   $effect(() => { if (!accountOpen) copied = undefined; });
   const role = $derived(identity?.scope.kind === 'instance' ? 'Instance admin' : `Workspace ${identity?.scope.role ?? ''}`);
@@ -34,7 +36,7 @@
   function go(view: View) {
     // Close the modal first so the editor's guard or a confirmation is visible.
     onclose?.();
-    void app.run(() => app.navigate(view), `nav:${view}`);
+    void app.requestView(view);
   }
 
   function signOut(close: () => void) {
@@ -55,7 +57,7 @@
     title={compact ? label : undefined}
     class={['group flex min-h-10 w-full cursor-pointer items-center gap-3.5 rounded-lg text-left text-sm text-sidebar-foreground/80 outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-foreground max-lg:min-h-11',
       compact ? 'justify-center' : 'px-3']}>
-    <Icon class="size-5 shrink-0 text-muted-foreground group-aria-[current=page]:text-primary" aria-hidden="true" />
+    <Icon class="size-5 shrink-0 text-muted-foreground group-aria-[current=page]:text-primary-ink" aria-hidden="true" />
     <span class={compact ? 'sr-only' : ''}>{label}</span>
   </button>
 {/snippet}
@@ -64,11 +66,11 @@
   <div class={['flex h-14 shrink-0 items-center', compact ? 'justify-center' : 'justify-between pl-2']}>
     {#if !compact}
       <div class="flex items-center gap-2">
-        <button type="button" class="relative grid size-8 cursor-pointer place-items-center rounded-md outline-none hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+        <button type="button" class="relative grid size-8 cursor-pointer place-items-center rounded-md outline-none hover:text-primary-ink focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Pixel squid" aria-pressed={pixelLogo} onclick={() => pixelLogo = !pixelLogo}>
           {#if pixelLogo}
-            <PixelArt class="pixel-squid size-6 text-primary" />
-            <svg class="bubbles pointer-events-none absolute -top-0.5 -right-0.5 size-3 text-primary" aria-hidden="true" viewBox="0 0 12 12" fill="currentColor">
+            <PixelArt class="pixel-squid size-6 text-primary-ink" />
+            <svg class="bubbles pointer-events-none absolute -top-0.5 -right-0.5 size-3 text-primary-ink" aria-hidden="true" viewBox="0 0 12 12" fill="currentColor">
               <path d="M0 8h2v2H0zM5 4h3v3H5zM10 0h2v2h-2z"/>
             </svg>
           {:else}
@@ -99,7 +101,7 @@
         {#each workspaceNav as item (item.view)}
           {@render destination(item.view, item.label, item.icon)}
         {/each}
-        {#if !app.instanceScope}{@render destination('identity', 'Discord & Slack sign-in', UserRoundKey)}{/if}
+        {#if !app.instanceScope}{@render destination('identity', 'Linked accounts', UserRoundKey)}{/if}
       </div>
     {/if}
     <div role="group" aria-label="Instance" class="grid gap-1">
@@ -107,6 +109,7 @@
       {#if app.instanceScope}{@render destination('workspaces', 'Workspaces', Building2)}{/if}
       {@render destination('global-guidance', 'Global guidance', Globe)}
       {#if app.instanceScope}{@render destination('identity', 'Sign-in providers', UserRoundKey)}{/if}
+      {#if app.instanceScope}{@render destination('server', 'Server details', Server)}{/if}
       {#if app.instanceScope && (app.serverUpdates || app.view === 'updates')}
         {@render destination('updates', 'Server updates', ArrowUpCircle)}
       {/if}
@@ -158,10 +161,14 @@
           {:else if copied}
             <span role="status" class="sr-only">Key ID copied</span>
           {/if}
+          <MenuItem onselect={() => { close(); detailsOpen = true; }}><IdCard /> Account details</MenuItem>
           <MenuItem onselect={() => { close(); go('identity'); }}><UserRoundKey /> Linked accounts</MenuItem>
           <MenuItem onselect={() => signOut(close)}><LogOut /> Sign out</MenuItem>
         {/snippet}
       </Menu>
+      {#if app.session && detailsOpen}
+        <AccountDetails bind:open={detailsOpen} session={app.session} />
+      {/if}
     </div>
   {/if}
 </div>

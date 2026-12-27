@@ -24,7 +24,7 @@
 <section id="update-status" tabindex="-1" aria-label="Server update status"
   class="min-w-0 scroll-mt-20 space-y-4 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-ring">
   <div class="flex flex-col items-center rounded-2xl bg-muted/65 px-4 py-8 text-center dark:bg-muted/50 sm:px-6 sm:py-10">
-    <PixelArt scene {swim} icon={status.state === 'checking' ? 'search' : 'squid'} class="w-full max-w-xs text-primary" />
+    <PixelArt scene {swim} icon={status.state === 'checking' ? 'search' : 'squid'} class="w-full max-w-xs text-primary-ink" />
     <div role="status" aria-live="polite" aria-atomic="true" class="w-full">
       <h2 class="text-xl font-semibold tracking-tight">{summary.label}</h2>
       {#if compare}
@@ -40,7 +40,7 @@
           {/if}
           <dl class="min-w-0">
             <dt class="text-xs text-muted-foreground">{restart ? 'Installed' : ahead ? 'Latest stable' : 'Selected release'}</dt>
-            <dd class="mt-1 font-mono text-lg font-semibold text-primary">{status.latest}</dd>
+            <dd class="mt-1 font-mono text-lg font-semibold text-primary-ink">{status.latest}</dd>
           </dl>
         </div>
       {:else}

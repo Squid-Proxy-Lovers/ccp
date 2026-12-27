@@ -101,7 +101,8 @@
   onMount(() => void loadReports());
 
   function open(view: View | 'invitations') {
-    void app.run(() => view === 'invitations' ? app.navigate('access', 'invitations') : app.navigate(view), `nav:${view}`);
+    if (view === 'invitations') void app.requestView('access', 'invitations');
+    else void app.requestView(view);
   }
 </script>
 
@@ -147,7 +148,7 @@
         ] as step (step.view)}
           {#if step.view === 'invitations' ? canInvite : canPublish}
             <button type="button" class="group -mx-2 flex min-w-0 cursor-pointer items-center gap-3 rounded-xl px-2 py-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring" onclick={() => open(step.view)}>
-              <step.icon class="size-5 shrink-0 text-primary" aria-hidden="true" />
+              <step.icon class="size-5 shrink-0 text-primary-ink" aria-hidden="true" />
               <span class="min-w-0 flex-1 text-sm"><span class="block font-medium">{step.name}</span><span class="text-muted-foreground">{step.hint}</span></span>
               <ArrowRight class="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
             </button>
@@ -164,6 +165,7 @@
             onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
           <aside class="contents @min-[44rem]:flex @min-[44rem]:min-w-0 @min-[44rem]:flex-col @min-[44rem]:justify-between @min-[44rem]:gap-6" aria-label="Workspace now">
             <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)}
+              unowned={app.instanceScope && app.inspection?.workspace.id === workspace?.id && app.inspection?.owner_id === null}
               manager={overview.access.pending_invitations ? manager : canInvite} onopen={open} />
             {#if !single}<WorkspaceCounts {overview} onopen={open} />{/if}
           </aside>

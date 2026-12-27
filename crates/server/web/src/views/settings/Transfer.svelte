@@ -23,11 +23,18 @@
   let choosing = $state(false);
   let delivered: HTMLInputElement | null = $state(null);
   const blocked = $derived(ctl.frozen || app.busy);
-  $effect(() => { if (ctl.admin && delivered && !app.working('transfer-prepare')) delivered.focus(); });
+  const ready = $derived(ctl.transferKey === 'ready');
+  let status: HTMLDivElement | null = $state(null);
+  $effect(() => {
+    if (!ctl.admin || blocked || (document.activeElement !== document.body
+      && document.activeElement?.id !== 'transfer-submit')) return;
+    if (ready && document.activeElement === document.body) delivered?.focus();
+    else if (!ready) status?.focus();
+  });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
-    if (!blocked && ctl.admin && canTransferOwnership(session, workspace, ctl.admin)) void app.run(() => ctl.submitTransfer(), 'transfer');
+    if (!blocked && ready && ctl.admin && canTransferOwnership(session, workspace, ctl.admin)) void app.run(() => ctl.submitTransfer(), 'transfer');
   }
 
   async function discard() {
@@ -66,6 +73,22 @@
         <div><dt>Current owner ID</dt><dd>{session.identity.principal_id}</dd></div>
         <div><dt>New owner ID</dt><dd>{admin.id}</dd></div>
       </dl>
+      <div bind:this={status} tabindex="-1" role="status" class="scroll-mt-24 space-y-2 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        {#if ctl.transferKey === 'checking'}
+          <p class="text-muted-foreground">Checking the recipient’s workspace keys…</p>
+        {:else if ready}
+          <p>Found an active, unrestricted workspace key. We’ll check again before transferring ownership.</p>
+        {:else}
+          {#if ctl.transferKey === 'missing'}
+            <p>No active, unrestricted workspace key found. Issue one in Team and deliver it privately before transferring ownership.</p>
+          {:else}
+            <p>Couldn’t verify the recipient’s workspace keys. Check again before transferring ownership.</p>
+          {/if}
+          <Button size="sm" variant="outline" disabled={blocked} onclick={() => app.run(() => ctl.checkTransferKey(), 'transfer-check')}>
+            {ctl.transferKey === 'missing' ? 'Check again' : 'Retry'}
+          </Button>
+        {/if}
+      </div>
       <Alert tone="warning" title="You’ll lose owner access">
         <p>All your keys for this workspace will be <strong class="font-semibold text-foreground">revoked</strong>, including this login.
           Only the new owner’s unrestricted keys gain owner access. No new key is issued.</p>
@@ -74,15 +97,15 @@
       <p class="text-muted-foreground">Verify privately that the recipient can use an unrestricted workspace key. Restricted keys keep their limits.</p>
       <label class="flex items-start gap-3">
         <input bind:this={delivered} type="checkbox" required class="mt-1 size-4 shrink-0 accent-primary"
-          disabled={blocked} bind:checked={ctl.transfer.delivered} />
-        <span>I have delivered the workspace key to <strong class="font-semibold"><bdi>{admin.name}</bdi></strong> and confirmed that they can use it.</span>
+          disabled={blocked || !ready} bind:checked={ctl.transfer.delivered} />
+        <span>I have privately delivered an unrestricted workspace key to <strong class="font-semibold"><bdi>{admin.name}</bdi></strong> and confirmed that they can use it.</span>
       </label>
       <Field id="transfer-target" label="Confirm new owner principal ID" hint="Type the new owner’s exact principal ID." class="max-w-lg">
         <Input id="transfer-target" required autocomplete="off" spellcheck={false} aria-describedby="transfer-target-hint"
-          class="font-mono" disabled={blocked} bind:value={ctl.transfer.target} />
+          class="font-mono" disabled={blocked || !ready} bind:value={ctl.transfer.target} />
       </Field>
       <div class="flex flex-wrap gap-2">
-        <Button type="submit" variant="destructive" disabled={blocked} busy={app.working('transfer')}>Confirm ownership transfer</Button>
+        <Button id="transfer-submit" type="submit" variant="destructive" disabled={blocked || !ready} busy={app.working('transfer')}>Confirm ownership transfer</Button>
         <Button variant="ghost" disabled={blocked} busy={app.working('transfer-discard')}
           onclick={() => app.run(discard, 'transfer-discard')}>Discard transfer draft</Button>
       </div>

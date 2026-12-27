@@ -34,6 +34,7 @@
     if (!outcome) return;
     if (!outcome.ok) {
       unconfirmed = {intent, error: outcome.message};
+      void focusId(app, 'restore-pending');
       notice(`${outcome.message} The original write is retained below.`, 'warning');
       return;
     }
@@ -54,9 +55,9 @@
 
   async function forget() {
     const held = unconfirmed;
-    if (!held) return;
+    if (!held || app.busy || app.pending !== held.intent) return;
     const ok = await confirmAction({title: 'Forget this local attempt?', body: 'It may already have completed, and forgetting does not cancel it. Copy the original request first if you need it.', confirm: 'Forget attempt', destructive: true});
-    if (!ok) return;
+    if (!ok || app.busy || app.pending !== held.intent) return;
     app.pending = null;
     unconfirmed = null;
     forgotten = true;
@@ -78,7 +79,10 @@
     <div class="flex gap-2"><Badge tone="warning">Archived</Badge><Badge tone="outline" class="tabular">Revision {entry.revision}</Badge></div>
   </div>
   <EntryMeta {entry} />
-  <Alert>Archived entry. Its body and history are unavailable until it is restored.</Alert>
+  <Alert tone="warning">
+    Archiving hides this entry’s text and history. Timed cleanup can permanently delete both after the retention period.
+    {#if app.workspace?.archived}Timed cleanup is paused while the workspace is archived.{/if}
+  </Alert>
   {#if unconfirmed}
     <PendingWrite id="restore-pending" intent={unconfirmed.intent} error={unconfirmed.error} onforget={forget}
       onretry={() => { const held = unconfirmed; if (held) void app.run(() => send(held.intent), 'restore-pending-retry'); }} />
@@ -91,10 +95,10 @@
       <Button variant="ghost" size="sm" onclick={discardCopy}>Discard local copy</Button>
     </div>
   {/if}
-  {#if canRestore}
+  {#if canRestore && !unconfirmed && !forgotten}
     <Button busy={app.working('entry-restore')} onclick={restore}><ArchiveRestore /> Restore entry</Button>
   {/if}
-  {#if canPurge && entry.archived}<PurgeForm {entry} {onarchive} />{/if}
+  {#if canPurge && entry.archived && !unconfirmed && !forgotten}<PurgeForm {entry} {onarchive} />{/if}
   {#if app.workspace?.archived && canManageInvitations(app.session, app.workspace)}
     <p class="text-xs text-muted-foreground">Restoring entries requires workspace reactivation.</p>
   {/if}

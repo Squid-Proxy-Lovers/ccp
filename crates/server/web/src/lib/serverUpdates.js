@@ -2,8 +2,8 @@
 // Instance-only server updates. The server checks, downloads and installs;
 // this page reads its status and sends explicit check or install requests.
 // An install needs confirmation, is sent at most once and is never retried.
-// The panel never restarts the server. It polls only while the server
-// reports a busy state.
+// The panel never restarts the server. It polls busy states and backs off
+// after transient failures during discovery.
 
 /**
  * @typedef {Readonly<{current: string, latest: string | null, available: boolean,
@@ -156,10 +156,13 @@ export function installConfirmation(status) {
 /**
  * Delay before the next status read, or null when polling should stop.
  * @param {UpdateStatus | null} status
+ * @param {number} [failures]
+ * @param {boolean} [discovering] Retry a transient failure before the first verified status.
  * @returns {number | null}
  */
-export function pollDelay(status, failures = 0) {
-  if (!updateBusy(status) || failures >= POLL_FAILURE_LIMIT) return null;
+export function pollDelay(status, failures = 0, discovering = false) {
+  const retry = discovering && !status && failures > 0;
+  if ((!retry && !updateBusy(status)) || failures >= POLL_FAILURE_LIMIT) return null;
   return Math.min(POLL_INTERVAL_MS * 2 ** failures, POLL_BACKOFF_MAX_MS);
 }
 

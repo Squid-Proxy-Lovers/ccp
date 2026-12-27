@@ -207,7 +207,7 @@
                     {#if target}
                       <ClientMark id={target} />
                     {:else}
-                      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+                      <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/[0.08] text-primary-ink">
                         {#if item.kind === 'initial_group'}<UsersRound class="size-4" aria-hidden="true" />
                         {:else}<PixelArt icon="letter" class="size-4" />{/if}
                       </span>

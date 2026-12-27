@@ -1,6 +1,6 @@
 <script lang="ts">
   import {clientLabel} from '../../lib/clientLabel';
-  import {ArrowUpRight} from '@lucide/svelte';
+  import {ChevronRight} from '@lucide/svelte';
   import {relative, stamp} from '../../lib/notify.svelte';
   import Badge from '../../lib/ui/Badge.svelte';
   import Button from '../../lib/ui/Button.svelte';
@@ -20,7 +20,7 @@
       {#if reports?.next_cursor}<p class="text-xs text-muted-foreground">Showing {recent.length} of the first {reports.items.length} reports.</p>{/if}
     </div>
     <button type="button" class="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-      onclick={onopen}>View all <ArrowUpRight aria-hidden="true" class="size-4" /></button>
+      aria-label="View all reports" onclick={onopen}>View all <ChevronRight aria-hidden="true" class="size-4" /></button>
   </div>
   {#if error}
     <div class="mt-2 flex min-h-14 flex-wrap items-center justify-between gap-2">
@@ -45,7 +45,7 @@
                 <span class="sr-only">Reported by client </span><bdi>{client}</bdi>
               </span>
             {/if}
-            {#if report.client_disabled}<Badge tone="destructive">Disabled</Badge>{/if}
+            {#if report.client_disabled}<Badge tone="warning">Disabled</Badge>{/if}
             {#if report.stale}<Badge tone="warning">Stale</Badge>{:else}<span class="sr-only">Fresh</span>{/if}
           </div>
           <time class="tabular self-baseline text-right text-xs text-muted-foreground" datetime={new Date(report.updated_at * 1000).toISOString()} title={stamp(report.updated_at)}>

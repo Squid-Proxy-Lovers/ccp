@@ -17,7 +17,7 @@
   import {mountedView, reloadView} from '../../lib/viewLifecycle.js';
   import {ReadTask} from '../../lib/readTask.js';
   import {stamp} from '../../lib/notify.svelte';
-  import {accountGrant, describePermissions, effectiveDetails, knownPermissions, ownerAccess, permissionLabel} from '../../lib/permissions';
+  import {accountGrant, describePermissions, effectiveDetails, knownPermissions, ownerAccess, permissionLabel, samePermissions} from '../../lib/permissions';
   import KeyForm from './KeyForm.svelte';
   import PermissionForm from './PermissionForm.svelte';
   import {changeSecurity, keyExpired, type Admin, type Report, type WorkspaceKey} from './actions';
@@ -42,6 +42,21 @@
   let opener: Element | null = null;
   let editor = $state.raw<{kind: 'appoint'} | {kind: 'key'; admin: Admin}
     | {kind: 'permissions'; admin: Admin; key?: WorkspaceKey} | null>(null);
+
+  // Refresh replaces the list objects while the editor retains its original
+  // selection. Never offer to issue a key against a stale account preview.
+  const issuingTo = $derived(editor?.kind === 'key' ? accounts.get(editor.admin.id) : undefined);
+  const stalePermissions = $derived.by(() => {
+    if (editor?.kind !== 'permissions') return false;
+    const {admin, key} = editor;
+    const account = accounts.get(admin.id) ?? otherAccounts[admin.id];
+    if (adminError || !account || account.enabled !== admin.enabled || account.is_owner !== admin.is_owner
+      || !knownPermissions(accountGrant(account)) || !samePermissions(accountGrant(account), accountGrant(admin))) return true;
+    if (!key) return false;
+    const current = keys?.keys.find(item => item.id === key.id);
+    return Boolean(keyError) || !current || current.principal_id !== admin.id || !current.role_active || current.revoked_at !== null
+      || !knownPermissions(current.permissions) || !samePermissions(current.permissions, key.permissions);
+  });
 
   // Expiry can cross while the list or confirmation is open.
   let now = $state(Date.now());
@@ -179,10 +194,15 @@
 {#if editor}
   {#key editor}
     {#if editor.kind === 'permissions'}
-      <PermissionForm admin={editor.admin} key={editor.key} expired={!!editor.key && keyExpired(editor.key, now)}
+      <PermissionForm admin={editor.admin} key={editor.key} stale={stalePermissions} expired={!!editor.key && keyExpired(editor.key, now)}
         onclose={close} {onoutcome} />
+    {:else if editor.kind === 'key' && (adminError || !issuingTo?.enabled || !knownPermissions(accountGrant(issuingTo)))}
+      <Alert tone="warning" title="Administrator unavailable" live>
+        <p>Return to the team to check the account before issuing a key.</p>
+        <Button variant="outline" size="sm" class="mt-2" onclick={close}>Back to team</Button>
+      </Alert>
     {:else}
-      <KeyForm admin={editor.kind === 'key' ? editor.admin : null} onclose={close} {onoutcome} />
+      <KeyForm admin={issuingTo ?? null} onclose={close} {onoutcome} />
     {/if}
   {/key}
 {/if}
@@ -310,7 +330,7 @@
             <li class="min-w-0">
               <details class="group rounded-xl open:bg-muted/65 dark:open:bg-muted/50">
                 <summary class={summary}>
-                  <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary">
+                  <span class="grid size-8 place-items-center rounded-lg bg-primary/[0.08] text-primary-ink">
                     <PixelArt icon="key" class="size-4" />
                   </span>
                   <span class="min-w-0 space-y-1 text-sm [overflow-wrap:anywhere]">
@@ -327,6 +347,7 @@
                       {#if key.revoked_at !== null}<Badge tone="destructive">Revoked</Badge>
                       {:else if expired}<Badge tone="warning">Expired</Badge>
                       {:else if !key.role_active}<Badge tone="warning">Role inactive</Badge>
+                      {:else if admin?.enabled === false}<Badge tone="warning">Principal disabled</Badge>
                       {:else if key.expires_at !== null}<span>Expires {stamp(key.expires_at)}</span>
                       {:else}<span>No expiry</span>{/if}
                     </span>

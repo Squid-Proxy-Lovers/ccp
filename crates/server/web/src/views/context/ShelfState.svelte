@@ -25,6 +25,7 @@
   const scoped = $derived(Boolean(app.session && canManageInvitations(app.session, workspace)));
   let observed = $state.raw<ShelfStateValue | null>(null);
   const allowed = $derived(canManageArchive(app, observed?.archived ? 'restore_shelf' : 'archive_shelf'));
+  const archiveWarning = 'Archiving a shelf starts no timers for active entries. Existing timers keep running. Timed cleanup can still permanently delete individually archived entries and their history.';
   let error = $state('');
 
   const reader = new ReadTask(app);
@@ -32,7 +33,10 @@
     await reader.run(async readApp => shelfState(await readApp.read(contentPath('shelves/state'),
       {workspace_id: workspace?.id, node_id: shelfId}), workspace?.id, shelfId), {
       start: () => { error = ''; }, receive: data => { observed = data as ShelfStateValue; },
-      error: failure => { if (!app.locked) error = message(failure); },
+      error: failure => {
+        observed = null;
+        if (!app.locked) error = message(failure);
+      },
     });
   }
   reloadView(app, load);
@@ -45,7 +49,8 @@
       const verb = current.archived ? 'Restore' : 'Archive';
       const ok = await confirmAction({
         title: `${verb} this shelf?`,
-        body: `${verb} shelf ${shelfId} in workspace ${workspace.id} at lifecycle revision ${current.revision}? Descendant IDs and individual archive state are preserved.`,
+        body: `${verb} shelf ${shelfId} in workspace ${workspace.id} at lifecycle revision ${current.revision}? `
+          + (current.archived ? 'Restoring the shelf does not restore individually archived or deleted entries.' : archiveWarning),
         confirm: `${verb} shelf`, destructive: !current.archived,
       });
       if (!ok || !allowed || observed !== current) return;
@@ -78,7 +83,10 @@
       <span class="sr-only">Loading shelf state</span><Delayed><div class="space-y-3" aria-hidden="true"><Skeleton class="h-5 w-48" /><Skeleton class="h-3.5 w-72 max-w-full opacity-70" /><Skeleton class="h-9 w-36" /></div></Delayed>
     {/if}
   </div>
-  <p class="text-sm text-muted-foreground">Archiving hides this shelf and its contents. Restoring it keeps the original names and history. Separately archived entries stay archived.</p>
+  <p class="text-sm text-muted-foreground">Archiving hides this shelf and its contents without changing their IDs. Restoring the shelf does not restore individually archived or deleted entries.</p>
+  {#if observed && !observed.archived && allowed}
+    <Alert tone="warning"><p id="shelf-archive-warning">{archiveWarning}</p></Alert>
+  {/if}
 
   {#if !scoped || workspace?.archived}
     <Alert>{workspace?.archived ? 'Shelf transitions require workspace reactivation. Read-only metadata remains available.' : 'Read-only. Use this workspace’s owner or admin key to manage shelves.'}</Alert>
@@ -87,7 +95,7 @@
   {/if}
   <div class="flex flex-wrap gap-2">
     {#if allowed && observed}
-      <Button variant={observed.archived ? 'default' : 'destructive'} busy={app.working('shelf-transition')} onclick={transition}>
+      <Button variant={observed.archived ? 'default' : 'destructive'} aria-describedby={observed.archived ? undefined : 'shelf-archive-warning'} busy={app.working('shelf-transition')} onclick={transition}>
         {#if observed.archived}<ArchiveRestore /> Restore shelf{:else}<Archive /> Archive shelf{/if}
       </Button>
     {/if}

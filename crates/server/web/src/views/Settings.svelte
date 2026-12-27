@@ -9,6 +9,7 @@
   import {mountedView, reloadView} from '../lib/viewLifecycle.js';
   import {canChangeLifecycle} from '../lib/model.js';
   import DangerZone from './settings/DangerZone.svelte';
+  import FirstOwner from './settings/FirstOwner.svelte';
   import Details from './settings/Details.svelte';
   import Discord from './settings/Discord.svelte';
   import Lifecycle from './settings/Lifecycle.svelte';
@@ -38,6 +39,7 @@
         <p class="text-sm text-muted-foreground" role="status">Use <strong class="font-semibold text-foreground">Refresh</strong> to check the latest settings before making another change.</p>
       {/if}
       <Details {workspace} {session} />
+      {#if app.instanceScope}<FirstOwner {workspace} frozen={ctl.frozen} />{/if}
       {#if session.identity.scope.role === 'owner' && session.identity.key_restricted}
         <p class="text-sm text-muted-foreground">This key is restricted. Use an unrestricted owner key to manage Team, transfer ownership or change the workspace lifecycle.</p>
       {/if}

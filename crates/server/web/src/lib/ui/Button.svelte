@@ -23,7 +23,7 @@
     outline: 'border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:bg-input/30 dark:border-input dark:hover:bg-input/50',
     ghost: 'hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50',
     destructive: 'bg-destructive text-white shadow-xs hover:bg-destructive/90 dark:bg-destructive/60',
-    link: 'text-primary underline-offset-4 hover:underline',
+    link: 'text-primary-ink underline-offset-4 hover:underline',
   };
   const sizes: Record<Size, string> = {
     sm: 'h-8 gap-1.5 rounded-md px-3 text-[13px]',

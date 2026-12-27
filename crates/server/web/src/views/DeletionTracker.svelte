@@ -25,7 +25,7 @@
   const title = $derived(deletionTitle(receipt));
   const note = $derived(receipt
     ? `${receipt.completed_at === null ? 'Started' : 'Finished'} ${stamp(receipt.completed_at ?? receipt.started_at)}`
-    : 'Check its status before trying again.');
+    : 'Check the status with an instance admin key.');
   const StatusIcon = $derived(!receipt ? CircleHelp : receipt.completed_at === null ? Clock3 : CircleCheck);
   let manualCopy = $state('');
 
@@ -159,7 +159,7 @@
     {#if !app.locked}
       <p class="text-pretty text-muted-foreground">
         {#if !receipt}
-          The request may still complete. Check its status before trying again.
+          The request may still complete. Check the status before submitting another deletion.
         {:else if receipt.completed_at === null}
           Access has ended. Cleanup can take several hours.
         {:else}
@@ -172,7 +172,7 @@
           <Button variant="outline" busy={app.working('deletion-status')}
             onclick={() => app.run(() => tracked && inspectDeletion(scoped(), tracked), 'deletion-status')}><RefreshCw /> Check status</Button>
         {:else if app.session}
-          <Button variant="outline" onclick={changeKey}><KeyRound /> Change key</Button>
+          <Button variant="outline" disabled={app.busy} onclick={changeKey}><KeyRound /> Change key</Button>
         {/if}
       </div>
     {/if}

@@ -295,3 +295,40 @@ async fn verify_history_and_archive(f: &Fixture, cookie: &str, csrf: &str, ws: &
     )
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn runtime_details_are_read_only_and_for_instance_sessions_only() {
+    let f = Fixture::new().await;
+    let client = f.public_client();
+    let path = "/api/v1/admin/server-info";
+    let (owner, _) = login(&f, f.setup.owner_key.secret(), None).await;
+    let (cookie, session) = login(&f, f.setup.instance_key.secret(), None).await;
+    let get = || client.get(f.url(path));
+    json_reply(get().send().await.unwrap(), 401).await;
+    json_reply(get().header("cookie", &owner).send().await.unwrap(), 403).await;
+    let result = json_reply(get().header("cookie", &cookie).send().await.unwrap(), 200).await;
+    let info = &result["data"];
+    assert_eq!(info["instance_id"], session["instance_id"]);
+    assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        info["https_port"],
+        url::Url::parse(&f.url(path)).unwrap().port().unwrap()
+    );
+    assert!(info["mtls_port"].as_u64().unwrap() > 0);
+    assert!(info["connection_limit"].as_u64().unwrap() > 0);
+    assert!(info["websocket_tunnels"].is_boolean());
+    assert!(info["names"].is_array());
+    for field in ["server_sha256", "ca_sha256"] {
+        assert!(info[field].as_str().is_some_and(|value| !value.is_empty()));
+    }
+    assert_eq!(info.as_object().unwrap().len(), 11);
+    post(
+        &f,
+        &cookie,
+        session["csrf_token"].as_str().unwrap(),
+        path,
+        &json!({}),
+        405,
+    )
+    .await;
+}

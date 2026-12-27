@@ -129,7 +129,9 @@
     description={app.instanceScope ? 'Sign-in applies to all workspaces. Keep your admin key for recovery.'
       : 'Your key sets the access limit. Keep it for recovery.'} />
   {#if failed}
-    <Alert tone="destructive" title="Could not load sign-in options" live>Refresh to try again.</Alert>
+    <Alert tone="destructive" title="Could not load sign-in options" live>
+      {#snippet action()}<Button variant="outline" size="sm" busy={app.working('identity-retry')} onclick={() => app.run(load, 'identity-retry')}>Retry</Button>{/snippet}
+    </Alert>
   {:else if !account}
     <p role="status">Loading sign-in options…</p>
   {:else}
