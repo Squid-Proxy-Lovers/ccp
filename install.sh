@@ -372,7 +372,7 @@ prepare_stable_release() {
         stable_release_error "Stable release discovery failed. No binaries installed."
         return 1
     fi
-    RELEASE_VERSION="$(python3 - "$RELEASE_STAGE/release.json" <<'PY'
+    RELEASE_VERSION="$(python3 -I - "$RELEASE_STAGE/release.json" <<'PY'
 import json, re, sys
 release = json.load(open(sys.argv[1]))
 tag = release.get("tag_name", "")
@@ -397,7 +397,7 @@ PY
             return 1
         fi
     done
-    if ! python3 - "$RELEASE_STAGE" "${assets[@]}" <<'PY'
+    if ! python3 -I - "$RELEASE_STAGE" "${assets[@]}" <<'PY'
 import hashlib, pathlib, re, sys
 stage = pathlib.Path(sys.argv[1])
 checksums = {}
@@ -449,7 +449,7 @@ install_nightly_binaries() {
                 err "Could not discover nightly releases."
                 exit 1
             fi
-            selection="$(python3 - "$RELEASE_STAGE/releases.json" <<'PY'
+            selection="$(python3 -I - "$RELEASE_STAGE/releases.json" <<'PY'
 import json, re, sys
 releases = json.load(open(sys.argv[1]))
 if not isinstance(releases, list):
@@ -479,7 +479,7 @@ PY
             exit 1
         fi
     done
-    if ! python3 - "$RELEASE_STAGE" "$RELEASE_VERSION" "${assets[@]}" <<'PY'
+    if ! python3 -I - "$RELEASE_STAGE" "$RELEASE_VERSION" "${assets[@]}" <<'PY'
 import hashlib, json, pathlib, re, sys
 stage, tag = pathlib.Path(sys.argv[1]), sys.argv[2]
 checksums = {}
@@ -595,7 +595,7 @@ ensure_path() {
 # is and never marked, so uninstall can tell the two apart.
 create_mcp_venv() {
     local venv_dir="$1"
-    python3 -m venv "$venv_dir" || return 1
+    python3 -I -m venv "$venv_dir" || return 1
     printf '%s\n' "Created by the CCP installer. Uninstall removes this environment only while it holds just standard virtual environment files." > "$venv_dir/$MCP_VENV_MARKER" || return 1
 }
 
@@ -1542,7 +1542,7 @@ uninstall_json_host() {
         fi
         return
     fi
-    status="$(python3 - "$config" "$bridge" "$mode" "$name" <<'PY'
+    status="$(python3 -I - "$config" "$bridge" "$mode" "$name" <<'PY'
 import json, os, sys, tempfile
 path, bridge, mode, name = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 try:

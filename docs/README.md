@@ -34,7 +34,7 @@ If you have an invitation, you only need the client.
 
 ### Preview features in 0.3.0
 
-The stable installer still downloads v0.2.2. These guides describe the draft.
+The stable installer downloads v0.2.3. These guides describe the draft.
 
 - [Workspace templates](../templates/README.md), [admin skills](../skills/INSTALL.md) and [standalone updates](install.md#update-standalone-binaries)
 - [Discord and Slack sign-in](../integrations/oauth/README.md), [Discord notifications](../integrations/discord/README.md) and [read-only bot](../integrations/discord-bot/README.md)
