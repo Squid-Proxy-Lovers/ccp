@@ -193,8 +193,8 @@ elif command == "cargo":
         binary.parent.mkdir(parents=True, exist_ok=True)
         binary.write_text("#!/bin/sh\nexit 0\n")
 elif command == "python3":
-    assert args[:2] == ["-m", "venv"]
-    pip = pathlib.Path(args[2]) / "bin/pip"
+    assert args[:3] == ["-I", "-m", "venv"]
+    pip = pathlib.Path(args[3]) / "bin/pip"
     pip.parent.mkdir(parents=True, exist_ok=True)
     pip.write_text("#!/bin/sh\nexit 0\n")
     pip.chmod(0o755)

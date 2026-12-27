@@ -18,6 +18,27 @@ owners and keys.
 - **Breaking change.** Use `ccp-server -- update` for a native session named
   `update`. The command `ccp-server update` now runs the standalone updater.
 
+## [0.2.3] - 2026-12-27
+
+### Security
+
+Thank you to [Sebastian Albrecht](HALL-OF-FAME.md) for privately reporting
+both issues.
+
+- **Installer isolation (CWE-427, Medium).** The Unix and Windows installers
+  now run their Python helpers in isolated mode. Use the updated
+  [installation and removal commands](docs/install.md) and replace saved
+  copies of older installer scripts.
+- **Native session selection (CWE-346, Medium).** A session name or ID shared
+  by multiple servers could send a request to the wrong server. The client
+  now requires an explicit endpoint in that case. Copy the mTLS endpoint
+  from `ccp-client sessions` and pass it as [`--endpoint`](docs/client.md#enroll-and-select-a-session)
+  or use the [MCP `endpoint` argument](docs/tool-call-api.md#conventions).
+  The client also refuses to overwrite an existing enrollment directory.
+
+Upgrade the native client and MCP bridge together, then restart the MCP host.
+The wire protocol, workspace API and database schema are unchanged.
+
 ## [0.2.2] - 2026-12-20
 
 Upgrade the workspace client and MCP bridge together to enable connection
