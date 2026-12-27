@@ -1,16 +1,16 @@
 [package]
 name = "server"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2024"
 rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
-ccp-update = { version = "0.2.2", path = "../update" }
+ccp-update = { version = "0.2.3", path = "../update" }
 anyhow = "1.0"
 aws-lc-rs = { version = "1.20", default-features = false }
 base64 = "0.22"
-ccp-transport = { version = "0.2.2", path = "../transport" }
+ccp-transport = { version = "0.2.3", path = "../transport" }
 clap = { version = "4.5", features = ["derive"] }
 getrandom = "0.2"
 hmac = "0.12"
@@ -18,7 +18,7 @@ httparse = "1.9"
 http-body-util = "0.1.5"
 hyper = { version = "1.12", features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
-protocol = { version = "0.2.2", path = "../protocol" }
+protocol = { version = "0.2.3", path = "../protocol" }
 rcgen = { version = "0.13", features = ["pem", "x509-parser"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 ring = "0.17"
