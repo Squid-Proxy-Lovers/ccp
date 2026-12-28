@@ -1,0 +1,103 @@
+name: Native onboarding rehearsal
+on:
+  push:
+    branches: [qa/native-onboarding-77-dec28]
+    paths: [.github/workflows/native-onboarding.yml, tests/native_probe.py]
+permissions:
+  contents: read
+  attestations: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Native NTFS recovery and retention suite
+        run: |
+          [Environment]::OSVersion.VersionString
+          $PSVersionTable.PSVersion.ToString()
+          $fs = [IO.DriveInfo]::new([IO.Path]::GetPathRoot([IO.Path]::GetTempPath())).DriveFormat
+          $fs
+          if ($fs -ne 'NTFS' -or ![Environment]::Is64BitProcess) { throw 'Expected NTFS x64' }
+          ./tests/windows_install.ps1
+      - name: Install stable and register workspace bridge
+        if: ${{ !cancelled() }}
+        id: install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh --version
+          if ((gh release view --json tagName --jq .tagName) -ne 'v0.2.3') { throw 'Stable changed' }
+          Invoke-WebRequest -UseBasicParsing https://ccp.dev/install.ps1 -OutFile public.ps1
+          git -c core.autocrlf=false hash-object --no-filters public.ps1 | ForEach-Object {
+            if ($_ -ne (git rev-parse HEAD:install.ps1)) { throw 'Unexpected public installer' }
+          }
+          New-Item -ItemType Directory -Force "$HOME\.cursor" | Out-Null
+          ./public.ps1 -WorkspaceMcp
+      - name: Fresh shell with persisted PATH and restarted stdio host
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          $bin = "$env:LOCALAPPDATA\ccp\bin"
+          $user = [Environment]::GetEnvironmentVariable('Path','User')
+          if (($user -split ';') -notcontains $bin) { throw 'User PATH missing' }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + $user
+          if ((Get-Command ccp-client).Source -ne "$bin\ccp-client.exe") { throw 'Wrong executable' }
+          if ((Get-FileHash "$bin\ccp-client.exe").Hash -ne '5d2889535fd3277e174de28cb3181e857209f06cce49887047d095ba55f2533a') { throw 'Unexpected release' }
+          $entry = (Get-Content -Raw "$HOME\.cursor\mcp.json" | ConvertFrom-Json).mcpServers.'ccp-workspace'
+          & (Join-Path (Split-Path $entry.command) 'python.exe') tests/native_probe.py
+      - name: Uninstall
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          ./public.ps1 -Uninstall
+          if (Test-Path "$env:LOCALAPPDATA\ccp\bin\ccp-client.exe") { throw 'Client remains' }
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - name: Install published server and client with workspace MCP
+        id: install
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers
+          uname -m
+          test "$(gh release view --json tagName --jq .tagName)" = v0.2.3
+          curl -fsSL https://ccp.dev/install -o public.sh
+          curl -fsSL https://raw.githubusercontent.com/Squid-Proxy-Lovers/ccp/643460ff2a4630cbb458541f070603d84f3c03aa/install.sh -o reviewed.sh
+          cmp reviewed.sh public.sh
+          mkdir -p "$HOME/.cursor"
+          bash public.sh --non-interactive
+          bash public.sh --client --workspace-mcp --non-interactive
+      - name: Reopen profile and compare CLI and registered MCP
+        run: |
+          export CCP_SERVER_BIN="$HOME/.local/bin/ccp-server"
+          export CCP_CLIENT_BIN="$HOME/.local/bin/ccp-client"
+          case "$(uname -m)" in
+            arm64) digest=be3ba45d19d52e56b5c14b7e92b90f9c363c5ccc4b80b651d7f2498ba02a2db0 ;;
+            x86_64) digest=698b2b4e62d3cff8eee8a1f79fe929c6790dbf1482ff3dfd563ff5b55f0bf50a ;;
+          esac
+          echo "$digest  $CCP_CLIENT_BIN" | shasum -a 256 -c -
+          "$HOME/.ccp-mcp/venv/bin/python" tests/native_probe.py
+      - name: Uninstall
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          bash public.sh --uninstall
+          test ! -e "$HOME/.local/bin/ccp-client"
