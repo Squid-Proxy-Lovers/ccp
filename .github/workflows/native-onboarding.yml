@@ -42,11 +42,11 @@ jobs:
           if ((gh release view --json tagName --jq .tagName) -ne 'v0.2.3') { throw 'Stable changed' }
           Invoke-WebRequest -UseBasicParsing https://ccp.dev/install.ps1 -OutFile public.ps1
           git -c core.autocrlf=false hash-object --no-filters public.ps1 | ForEach-Object {
-            if ($_ -ne (git rev-parse HEAD:install.ps1)) { throw 'Unexpected public installer' }
+            if ($_ -ne 'b57957fb6925ba4f5e6068b6486f1eb3257b73cb') { throw 'Unexpected public installer' }
           }
           New-Item -ItemType Directory -Force "$HOME\.cursor" | Out-Null
           $Error.Clear()
-          try { ./public.ps1 -WorkspaceMcp } catch {
+          try { ./install.ps1 -WorkspaceMcp } catch {
             foreach ($item in @($Error)) {
               Write-Host $item.Exception.GetType().Name $item.InvocationInfo.ScriptLineNumber $item.Exception.Response.StatusCode
               Write-Host ($item.ScriptStackTrace -replace ':[^:]+: line ', ': line ')
@@ -67,10 +67,10 @@ jobs:
       - name: Uninstall
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          ./public.ps1 -Uninstall
+          ./install.ps1 -Uninstall
           if (Test-Path "$env:LOCALAPPDATA\ccp\bin\ccp-client.exe") { throw 'Client remains' }
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -1726,4 +1726,4 @@ function Install-CcpWindows {
     }
 }
 
-Invoke-CcpCommand $Uninstall.IsPresent $PSBoundParameters $Channel $Version $InstallDir
+Invoke-CcpCommand $Uninstall.IsPresent (@{} + $PSBoundParameters) $Channel $Version $InstallDir
