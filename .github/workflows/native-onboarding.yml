@@ -45,7 +45,14 @@ jobs:
             if ($_ -ne (git rev-parse HEAD:install.ps1)) { throw 'Unexpected public installer' }
           }
           New-Item -ItemType Directory -Force "$HOME\.cursor" | Out-Null
-          ./public.ps1 -WorkspaceMcp
+          $Error.Clear()
+          try { ./public.ps1 -WorkspaceMcp } catch {
+            foreach ($item in @($Error)) {
+              Write-Host $item.Exception.GetType().Name $item.InvocationInfo.ScriptLineNumber $item.Exception.Response.StatusCode
+              Write-Host ($item.ScriptStackTrace -replace ':[^:]+: line ', ': line ')
+            }
+            throw
+          }
       - name: Fresh shell with persisted PATH and restarted stdio host
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
