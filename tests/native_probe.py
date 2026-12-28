@@ -15,15 +15,20 @@ async def probe(fixture=None):
     env = entry["env"]
     assert Path(env["CCP_CLIENT_BIN"]).is_file()
     config = Path(env["CCP_WORKSPACE_CONFIG"])
-    if fixture:
-        config.parent.mkdir(mode=0o700, exist_ok=True)
-        config.write_text(json.dumps({"format": 1, "profiles": {"office": str(fixture.profile)}}))
-        config.chmod(0o600)
+    config.parent.mkdir(mode=0o700, exist_ok=True)
+    profile = fixture.profile if fixture else config.parent / "not-enrolled"
+    with config.open("x") as output:
+        json.dump({"format": 1, "profiles": {"office": str(profile)}}, output)
+    config.chmod(0o600)
     transport = StdioTransport(command=entry["command"], args=entry.get("args", []),
                                env=env, keep_alive=False)
     async with Client(transport) as raw:
         assert "workspace_profiles" in {tool.name for tool in await raw.list_tools()}
         print("Registered stdio host initialized and listed workspace tools")
+        if not fixture:
+            from mcp_smoke import data
+            assert data(await raw.call_tool("workspace_profiles", {})) == ["office"]
+            print("Windows alias discovery only; no enrollment")
         if fixture:
             from workspace_mcp_smoke import call, choice, selected
             client = await selected(raw)
