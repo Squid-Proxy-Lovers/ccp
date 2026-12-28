@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {asksAboutModel, availableSkills, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
+import {asksAboutModel, availableSkills, canSignIn, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
 
 const id = 'ab0918c2-9ac5-4e8a-9e9c-c984332faf01';
 const instance = 'd4c9e895-bbed-42dd-a3d5-68173f62aaac';
@@ -27,6 +27,88 @@ test('manager fails closed when disabled, when local or when a read is presented
   app.session.manager = 'local';
   await assert.rejects(visit(app).provider(link, 'prepare'), /disabled/);
   assert.equal(propose(app, 'overview', 'Design'), null);
+});
+
+function loginPanel(t) {
+  const app = panel();
+  app.session.manager_chatgpt = true;
+  globalThis.location = new URL('https://localhost:2443');
+  t.after(() => { delete globalThis.location; });
+  return app;
+}
+
+test('ChatGPT requires a local HTTPS panel, the broker capability and a separate browser flow', async t => {
+  const app = loginPanel(t);
+  const browser = {provider:'chatgpt', nonce:crypto.randomUUID()};
+  assert.equal(canSignIn(app), true);
+  assert.deepEqual(availableSkills(app, browser), []);
+  for (const operation of ['prepare', 'connect']) {
+    await assert.rejects(visit(app).provider(browser, operation), /Browser sign-in required/);
+  }
+  await assert.rejects(visit(app).login({nonce:'invalid'}), /disabled/);
+  for (const url of ['http://localhost', 'https://localhost.invalid', 'https://manager.invalid', 'http://127.0.0.1:2443']) {
+    globalThis.location = new URL(url);
+    assert.equal(canSignIn(app), false);
+    await assert.rejects(visit(app).login(browser), /disabled/);
+  }
+  globalThis.location = new URL('https://127.0.0.1:2443');
+  assert.equal(canSignIn(app), true);
+  app.session.manager = 'local';
+  assert.equal(canSignIn(app), false);
+  app.session.manager = 'connector';
+  delete app.session.manager_chatgpt;
+  await assert.rejects(visit(app).login(browser), /disabled/);
+});
+
+test('ChatGPT sends the receipt only on connect and validates the broker response', async t => {
+  const app = loginPanel(t);
+  const start = {status:'authorize', url:'https://auth.openai.com/api/accounts/authorize'};
+  const proof = 'b'.repeat(64);
+  const browser = {provider:'chatgpt', nonce:crypto.randomUUID()};
+  const body = {...browser, workspace_id:id, topics:[]};
+  const login = {nonce:browser.nonce, authorize:async url => { assert.equal(url, start.url); return proof; }};
+  const calls = [];
+  let prepare = start, connect = {status:'connected', first:false};
+  app.read = async (path, data) => {
+    assert.equal(path, '/api/v1/admin/manager');
+    calls.push(data);
+    if (data.operation === 'prepare') return prepare;
+    if (data.operation === 'connect') return connect;
+    if (data.operation === 'plan') return {status:'planned', plan:'invitations'};
+    return {status:'disconnected'};
+  };
+  assert.equal(await visit(app).login(login), false);
+  await visit(app).provider(browser, 'plan', 'open invitations');
+  await visit(app).provider(browser, 'disconnect');
+  assert.deepEqual(calls, [
+    {...body, operation:'prepare'}, {...body, operation:'connect', proof},
+    {...body, operation:'plan', topics:['invitations','open']}, {...body, operation:'disconnect'},
+  ]);
+  for (connect of [{status:'connected'}, {status:'connected', first:'true'}, {status:'connected', first:true, token:'private'}]) {
+    await assert.rejects(visit(app).login(login), /Unavailable/);
+    assert.deepEqual(calls.at(-1), {...body, operation:'disconnect'});
+  }
+  calls.length = 0;
+  await assert.rejects(visit(app).login({...login, authorize:async () => 'invalid'}), /Invalid sign-in receipt/);
+  for (prepare of [{pairing:'a'.repeat(32)}, {...start, token:'private'}, {status:'authorize'}]) {
+    await assert.rejects(visit(app).login(login), /Unavailable/);
+  }
+  assert(!calls.some(call => call.operation === 'connect'));
+});
+
+test('ChatGPT drops late receipts after cancellation or a change of authority', async t => {
+  const app = loginPanel(t);
+  for (const retire of [task => task.cancel(), () => { app.session.manager_chatgpt = false; }]) {
+    const calls = [];
+    const task = visit(app);
+    app.read = async (_, body) => {
+      calls.push(body.operation);
+      return {status:'authorize', url:'fixture'};
+    };
+    const authorize = async () => { retire(task); return 'c'.repeat(64); };
+    await assert.rejects(task.login({nonce:crypto.randomUUID(), authorize}), /retired/);
+    assert.deepEqual(calls, app.session.manager_chatgpt ? ['prepare','disconnect'] : ['prepare']);
+  }
 });
 
 test('manager shows exactly the same closed vocabulary it sends, scoped and without raw input', async () => {

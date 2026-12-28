@@ -47,6 +47,7 @@ fn manager_off_by_default_and_closed_vocabulary() {
 mod unix {
     use super::*;
     mod chat_tests;
+    mod chatgpt_tests;
     use crate::foundation::{
         AdminAppointment, BootstrappedInstance, InitialOwner, PermissionTarget,
     };
@@ -92,14 +93,18 @@ mod unix {
         }
 
         fn input(&self, key: Uuid, workspace: Option<Uuid>) -> Input {
+            self.input_at(key, workspace, ORIGIN)
+        }
+
+        fn input_at(&self, key: Uuid, workspace: Option<Uuid>, origin: &str) -> Input {
             let issued = self
                 .state
                 .browser_sessions
-                .issue(key, workspace, ORIGIN, None, now())
+                .issue(key, workspace, origin, None, now())
                 .unwrap();
             Input {
                 method: Method::POST, query: None, accepts_gzip: false, authorization: None,
-                path: PATH.into(), target_origin: ORIGIN.into(), origin_present: true,
+                path: PATH.into(), target_origin: origin.into(), origin_present: true,
                 csrf: Some(issued.session.csrf),
                 cookie: Some(format!("{}={}", cookie::name(&self.state), issued.token)),
                 body: serde_json::to_vec(&json!({

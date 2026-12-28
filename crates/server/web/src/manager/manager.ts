@@ -7,7 +7,7 @@ import type {Invitation} from '../views/access/actions';
 import type {Overview} from '../views/overview/types';
 import {creationConfirmedText} from '../views/context/creationConfirm.js';
 
-export const providers = {claude: 'Claude', codex: 'OpenAI', codex_cli: 'Codex CLI'};
+export const providers = {claude: 'Claude', codex: 'OpenAI', codex_cli: 'Codex CLI', chatgpt: 'ChatGPT'};
 export type Provider = keyof typeof providers;
 export type Change = 'create_workspace' | 'create_shelf';
 export type Read = 'overview' | 'invitations' | 'workspaces';
@@ -51,7 +51,7 @@ export function activeWorkspace(app: App) {
 export function managerScope(app: App) {
   const who = app.session?.identity;
   return JSON.stringify([app.sessionEpoch, activeWorkspace(app)?.id, activeWorkspace(app)?.archived,
-    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager, app.session?.manager_chat]);
+    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager, app.session?.manager_chat, app.session?.manager_chatgpt]);
 }
 
 // A navigation retires pending operations even when the conversation stays in scope.
@@ -146,6 +146,12 @@ export function localRequest(text: string, allowed: Plan[], chat: boolean): Plan
   return 'chat';
 }
 
+export function canSignIn(app: App) {
+  return app.session?.manager === 'connector' && app.session.manager_chatgpt === true
+    && globalThis.location?.protocol === 'https:' && ['127.0.0.1', 'localhost'].includes(location.hostname)
+    && permitted(app).length > 0;
+}
+
 // The same verified, cancellable request primitive as the mounted views.
 // Also retire on effective permission changes within a session.
 export function visit(app: App) {
@@ -159,8 +165,41 @@ export function visit(app: App) {
     return data;
   }
 
+  // The proof is consumed by connect only. Neither it nor the authorization
+  // URL belongs in the active link, the transcript or later plan requests.
+  async function login({nonce, authorize}: {nonce: string; authorize: (url: string) => Promise<string>}) {
+    if (!current() || !canSignIn(app) || !isStrictUuid(nonce)) throw new Error('Sign-in disabled.');
+    const scope = managerScope(app);
+    const body = {provider: 'chatgpt', nonce, workspace_id: activeWorkspace(app)?.id ?? null, topics: []};
+    let connected = false;
+    try {
+      const start = await read<{status: string; url?: string}>(endpoint, {...body, operation: 'prepare'});
+      if (start?.status !== 'authorize' || typeof start.url !== 'string' || Object.keys(start).length !== 2) {
+        throw new Error('Unavailable.');
+      }
+      const proof = await authorize(start.url);
+      if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) throw new Error('Invalid sign-in receipt.');
+      const result = await read<{status: string; first?: boolean}>(endpoint, {...body, operation: 'connect', proof});
+      if (result?.status !== 'connected' || typeof result.first !== 'boolean' || Object.keys(result).length !== 2) {
+        throw new Error('Unavailable.');
+      }
+      connected = true;
+      return result.first;
+    } finally {
+      // Cancellation retires this visit. Only release its nonce under the same
+      // identity and authority, even if the user has navigated to another view.
+      const sameScope = () => !app.locked && app.session === session && managerScope(app) === scope;
+      if (!connected && sameScope()) {
+        void app.read(endpoint, {...body, operation: 'disconnect'}, sameScope).catch(() => {});
+      }
+    }
+  }
+
   async function provider(link: Link, operation: 'prepare' | 'connect' | 'plan' | 'disconnect', question = '') {
     if (app.session?.manager !== 'connector') throw new Error('Provider access disabled.');
+    if (link.provider === 'chatgpt' && (!canSignIn(app) || operation === 'prepare' || operation === 'connect')) {
+      throw new Error('Browser sign-in required.');
+    }
     const topics = operation === 'plan' ? preview(question) : [];
     const result = await read<{pairing?: string; status?: string; plan?: Plan}>(endpoint, {
       provider: link.provider, nonce: link.nonce, workspace_id: activeWorkspace(app)?.id ?? null, operation, topics,
@@ -245,7 +284,7 @@ export function visit(app: App) {
       items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`, `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days`]};
   }
 
-  return {current, cancel: () => { live = false; }, summary, provider, skill, chat};
+  return {current, cancel: () => { live = false; }, summary, login, provider, skill, chat};
 }
 
 export class Denied extends Error {}

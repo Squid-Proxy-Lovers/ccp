@@ -38,7 +38,7 @@ impl Fixture {
         (path, listener)
     }
 
-    async fn ask(
+    pub(super) async fn ask(
         &self,
         input: &Input,
         listener: &UnixListener,

@@ -19,12 +19,14 @@ const skills = [];
 let skillStatus = 'ran';
 let denied = true;
 
-async function render(width, manager, permissions, localChat = false) {
-  const page = await browser.newPage({viewport: {width, height: 640}});
-  page.setDefaultTimeout(6000);
+async function render(width, manager, permissions, {localChat, broker, origin = 'https://manager.invalid', context} = {}) {
+  const page = context ? await context.newPage() : await browser.newPage({viewport: {width, height: 640}, serviceWorkers:'block'});
+  page.context().setDefaultTimeout(6000);
+  page.context().on('page', child => child.on('pageerror', () => failures.push('popup error')));
   page.on('pageerror', () => failures.push('page error'));
   const session = structuredClone(account);
   if (manager) session.manager = manager;
+  if (broker) session.manager_chatgpt = true;
   if (localChat) {
     session.manager_chat = true;
     session.manager_chat_model = 'Qwen2.5 1.5B Instruct';
@@ -33,10 +35,13 @@ async function render(width, manager, permissions, localChat = false) {
     session.identity.scope = {kind: 'workspace', workspace_id: id, role: 'admin'};
     session.identity.permissions = permissions;
   }
-  await page.route('**/*', route => {
+  await page.context().route('**/*', route => {
     const request = route.request();
-    const {origin, pathname} = new URL(request.url());
-    if (origin !== 'https://manager.invalid') return route.abort();
+    const {origin:target, pathname} = new URL(request.url());
+    if (target !== origin) {
+      failures.push('unexpected external request');
+      return route.abort();
+    }
     if (pathname.startsWith('/admin/')) return route.fulfill({
       path: resolve(assets, pathname.slice('/admin/'.length) || 'index.html'),
       headers: {'content-security-policy': "default-src 'self'; connect-src 'self'; form-action 'none'"},
@@ -83,7 +88,7 @@ async function render(width, manager, permissions, localChat = false) {
     }
     return route.fulfill({status:404, json:{api_version:1, error:{code:'not_found'}}});
   });
-  await page.goto('https://manager.invalid/admin/');
+  await page.goto(origin + '/admin/');
   await page.locator('#page-title').waitFor();
   return page;
 }
@@ -102,6 +107,150 @@ async function open(page) {
   return dialog;
 }
 
+const continueLabel = 'Continue with ChatGPT';
+const localhost = 'https://127.0.0.1:2443';
+
+async function chatgptLogin() {
+  const context = await browser.newContext({viewport:{width:375, height:720}, serviceWorkers:'block'});
+  const page = await render(375, 'connector', undefined, {context, origin:localhost, broker:true});
+  const panel = await open(page);
+  const proof = 'a'.repeat(64);
+  const callback = 'http://127.0.0.1:1455/auth/callback';
+  const authorize = 'https://auth.openai.com/api/accounts/authorize?redirect_uri=' + encodeURIComponent(callback);
+  const calls = [];
+  let destination = authorize;
+  let first = true;
+  context.on('request', request => {
+    if (request.url().includes(proof) || request.headers().referer?.includes(proof)) failures.push('receipt in URL');
+  });
+  context.on('console', msg => {
+    if ([proof, account.csrf_token, authorize].some(value => msg.text().includes(value))) failures.push('private console output');
+  });
+  await context.route('**/api/v1/admin/manager', route => {
+    const request = route.request();
+    const body = request.postDataJSON();
+    assert.equal(request.method(), 'POST');
+    assert.equal(body.provider, 'chatgpt');
+    calls.push(body);
+    if (body.operation === 'plan') return route.fallback();
+    const data = body.operation === 'prepare' ? {status:'authorize', url:destination}
+      : body.operation === 'connect' ? {status:'connected', first} : {status:'disconnected'};
+    return route.fulfill({json:{api_version:1, data}});
+  });
+  // All requests, including the new window's first navigation, stay in the fixture.
+  await context.route('https://auth.openai.com/**', route => {
+    if (route.request().url() !== authorize) {
+      failures.push('unexpected authorization URL');
+      return route.abort();
+    }
+    const {nonce} = calls.findLast(call => call.operation === 'prepare');
+    assert.match(nonce, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
+    const back = localhost + '/admin/#manager-return=' + nonce + '.';
+    return route.fulfill({contentType:'text/html', headers:{'Cross-Origin-Opener-Policy':'same-origin'}, body:
+      `<a href="${back}${proof}">Approve</a><a href="${back}cancel">Decline</a>`});
+  });
+
+  async function complete(popup, action) {
+    await Promise.all([popup.waitForEvent('close'), popup.getByText(action).click()]);
+  }
+
+  async function start(dialog) {
+    const [popup] = await Promise.all([context.waitForEvent('page'), button(dialog, continueLabel).click()]);
+    await popup.getByText('Approve').waitFor();
+    assert(await popup.evaluate(() => window.opener === null));
+    assert.equal(await button(dialog, 'Connect').count(), 0);
+    assert.doesNotMatch(await dialog.innerText(), /pairing code|chatgpt-|connector\.py/i);
+    return popup;
+  }
+
+  await button(panel, 'Connect a provider').click();
+  const primary = button(panel, continueLabel);
+  await primary.waitFor();
+  assert(await primary.evaluate(el => el === document.activeElement));
+  for (const label of ['Claude API', 'OpenAI API', 'Codex CLI']) await button(panel, label).waitFor();
+  await page.keyboard.press('Escape');
+  // Browser policy can block a popup. Do not start a broker request if it does.
+  await page.evaluate(() => {
+    const open = window.open;
+    window.open = () => { window.open = open; return null; };
+  });
+  await primary.click();
+  await panel.getByText(/Allow pop-ups/).waitFor();
+  assert.equal(calls.length, 0);
+  // A blank popup is already open while the panel awaits the broker, and Cancel closes it.
+  const held = Promise.withResolvers();
+  const endpoint = localhost + '/api/v1/admin/manager';
+  await context.route(endpoint, async route => { await held.promise; await route.fallback(); }, {times:1});
+  const [blank] = await Promise.all([context.waitForEvent('page'), page.waitForRequest(endpoint), primary.click()]);
+  assert.equal(blank.url(), 'about:blank');
+  await Promise.all([blank.waitForEvent('close'), button(panel, 'Cancel').click()]);
+  const release = () => page.waitForResponse(r => r.url() === endpoint && r.request().postDataJSON().operation === 'disconnect');
+  const released = release();
+  held.resolve();
+  await released;
+  const cancelled = await start(panel);
+  await Promise.all([release(), button(panel, 'Cancel').click()]);
+  await panel.getByText(/Sign-in cancelled/).waitFor();
+  // An isolated provider tab can outlive the panel request. Its late result must be ignored.
+  await complete(cancelled, 'Approve');
+  await button(panel, continueLabel).waitFor();
+
+  const declined = await start(panel);
+  await Promise.all([release(), complete(declined, 'Decline')]);
+  await button(panel, continueLabel).waitFor();
+  assert.deepEqual(calls.map(call => call.operation), ['prepare','disconnect','prepare','disconnect','prepare','disconnect']);
+  for (let i = 0; i < calls.length; i += 2) assert.deepEqual(calls[i+1], {...calls[i], operation:'disconnect'});
+
+  // A provider URL redirecting anywhere except the local callback must never be opened.
+  destination = authorize.replace('127.0.0.1', 'outside.invalid');
+  const [rejected] = await Promise.all([context.waitForEvent('page'), release(), primary.click()]);
+  if (!rejected.isClosed()) await rejected.waitForEvent('close');
+  await button(panel, continueLabel).waitFor();
+  assert(!calls.some(call => call.operation === 'connect'));
+  destination = authorize;
+
+  // Two independent requests in the same browser session must not consume each other's return.
+  const popup = await start(panel);
+  const {nonce} = calls.findLast(call => call.operation === 'prepare');
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const otherPanel = await open(other);
+  const second = await start(otherPanel);
+  const otherNonce = calls.findLast(call => call.operation === 'prepare').nonce;
+  assert.notEqual(otherNonce, nonce);
+  await complete(popup, 'Approve');
+  const notice = page.getByRole('dialog', {name:/using your ChatGPT plan/});
+  await notice.waitFor();
+  const usage = 'https://chatgpt.com/settings/usage';
+  assert.equal(await notice.getByRole('link', {name:'Manage usage'}).getAttribute('href'), usage);
+  await button(notice, 'Got it').click();
+  await panel.getByText(/Using ChatGPT plan/).waitFor();
+  assert.equal(await panel.getByRole('link', {name:'Manage usage'}).getAttribute('href'), usage);
+  assert.equal(await button(panel, 'Run CLI skill').count(), 0);
+  assert(!(await panel.innerText()).includes(proof));
+  const link = {provider:'chatgpt', nonce, workspace_id:null};
+  assert.deepEqual(calls.filter(call => call.operation === 'connect'), [{...link, operation:'connect', topics:[], proof}]);
+  await button(otherPanel, 'Cancel').waitFor();
+  first = false;
+  await complete(second, 'Approve');
+  await otherPanel.getByText(/Using ChatGPT plan/).waitFor();
+  assert.equal(await other.getByRole('dialog', {name:/using your ChatGPT plan/}).count(), 0);
+  assert.deepEqual(calls.at(-1), {...link, nonce:otherNonce, operation:'connect', topics:[], proof});
+  await button(otherPanel, 'Disconnect').click();
+  await otherPanel.getByText(/Disconnected/).waitFor();
+
+  await panel.getByLabel('How can I help?').fill('open invitations https://foo.invalid/join#private');
+  await button(panel, 'Send previewed topics').click();
+  await panel.getByText(/I can’t do that here/).waitFor();
+  assert.equal(plans.length, 2);
+  assert.deepEqual(plans[1], {...link, operation:'plan', topics:['invitations','open']});
+  assert.equal(writes.length, 1);
+  await button(panel, 'Disconnect').click();
+  await panel.getByText(/Disconnected/).waitFor();
+  assert.deepEqual(calls.at(-1), {...link, operation:'disconnect', topics:[]});
+  await context.close();
+}
+
 try {
   const off = await render(320);
   assert.equal(await button(off, 'Open Manager').count(), 0);
@@ -117,7 +266,7 @@ try {
   assert(await search.evaluate(el => el === document.activeElement));
   await off.close();
 
-  const desktop = await render(1440, 'local', [], true);
+  const desktop = await render(1440, 'local', [], {localChat:true});
   const opener = button(desktop, 'Open Manager');
   // The focus handoff should be quiet at startup but visible to keyboard users.
   const heading = desktop.locator('#page-title');
@@ -252,7 +401,7 @@ try {
   assert.equal(await button(shelf, 'Confirm shelf creation').count(), 0);
   await writer.close();
 
-  const page = await render(1280, 'connector');
+  const page = await render(1280, 'connector', undefined, {broker:true});
   await page.locator('#new-workspace').click();
   const draft = page.locator('#create-workspace-name');
   await draft.fill('Unrelated draft');
@@ -262,9 +411,11 @@ try {
   assert.equal(await draft.inputValue(), 'Unrelated draft');
   assert.equal(await button(page, 'Open Manager').evaluate(el => el === document.activeElement), true);
   const panel = await open(page);
+  assert.equal(await button(panel, continueLabel).count(), 0);
   for (const fail of [true, false]) {
     denied = fail;
     await button(panel, 'Connect a provider').click();
+    assert.equal(await button(panel, continueLabel).count(), 0);
     await button(panel, 'OpenAI API').click();
     await button(panel, 'Connect').click();
     await panel.getByText(fail ? /sign-in failed/ : /OpenAI connected/).waitFor();
@@ -281,23 +432,7 @@ try {
   assert.equal(writes.length, 1);
   await button(panel, 'Disconnect').click();
   await panel.getByText(/Disconnected/).waitFor();
-  await button(panel, 'Connect a provider').click();
-  await button(panel, 'Continue with ChatGPT').click();
-  await panel.getByText(`chatgpt-${pairing}`, {exact:true}).waitFor();
-  await button(panel, 'Connect').click();
-  await panel.getByText(/Using ChatGPT plan/).waitFor();
-  assert.equal(await button(panel, 'Run CLI skill').count(), 0);
-  assert.equal(await panel.getByRole('link', {name:'Manage usage'}).getAttribute('href'), 'https://chatgpt.com/settings/usage');
-  await panel.getByLabel('How can I help?').fill('open invitations https://foo.invalid/join#private');
-  await button(panel, 'Send previewed topics').click();
-  await panel.getByText(/I can’t do that here/).waitFor();
-  assert.equal(plans.length, 2);
-  assert.equal(plans[1].provider, 'codex');
-  assert.deepEqual(plans[1].topics, ['invitations','open']);
-  assert.doesNotMatch(JSON.stringify(plans[1]), /private|chatgpt|Unrelated|fixture-owner-value/);
-  assert.equal(writes.length, 1);
-  await button(panel, 'Disconnect').click();
-  await panel.getByText(/Disconnected/).waitFor();
+  await chatgptLogin();
   await button(panel, 'Shortcuts').click();
   await button(panel, 'New workspace').click();
   await panel.getByLabel('Workspace name').fill('Design reviews');
@@ -317,7 +452,7 @@ try {
     ['codex_cli', 'Codex CLI', 'codex', [], 'shelves', 'Open Context'],
     ['codex_cli', 'Codex CLI', 'codex', undefined, 'guidance', 'Open Global guidance'],
   ]) {
-    const mobile = await render(320, 'connector', permissions);
+    const mobile = await render(320, 'connector', permissions, {origin:localhost});
     const drawer = await open(mobile);
     const pair = button(drawer, 'Connect a provider');
     await pair.press('Enter');
@@ -330,7 +465,8 @@ try {
     const summaryBounds = await drawer.locator('section[aria-live]').boundingBox();
     const choicesBounds = await choicesTitle.boundingBox();
     assert.equal(choicesBounds.y - (summaryBounds.y + summaryBounds.height), 24);
-    for (const keep of ['Claude API', 'OpenAI API', 'Continue with ChatGPT']) {
+    assert.equal(await button(drawer, continueLabel).count(), 0);
+    for (const keep of ['Claude API', 'OpenAI API']) {
       assert.equal(await button(drawer, keep).count(), 1);
     }
     const choice = button(drawer, label);

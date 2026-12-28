@@ -5,13 +5,15 @@
   import {app} from '../lib/app.svelte';
   import PixelArt from '../components/PixelArt.svelte';
   import Button from '../lib/ui/Button.svelte';
+  import Dialog from '../lib/ui/Dialog.svelte';
+  import {beginLogin, LoginError} from './browserLogin';
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   import Composer from './Composer.svelte';
   import ChangeForm from './Change.svelte';
   import Providers from './Providers.svelte';
   import SkillReview from './Skill.svelte';
   import {
-    activeWorkspace, asksAboutModel, availableSkills, canPropose, chatSafe, Denied, localRequest, modelInfo,
+    activeWorkspace, asksAboutModel, availableSkills, canPropose, canSignIn, chatSafe, Denied, localRequest, modelInfo,
     native, permitted, preview, providers, visit,
     type Change, type ChatPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
   } from './manager';
@@ -44,8 +46,10 @@
   const waiting = $derived(!!pending && !loadingIntro);
   let link = $state.raw<Link | null>(null);
   let pairing = $state('');
-  let chatgpt = $state(false);
-  const providerName = $derived(chatgpt ? 'ChatGPT' : link ? providers[link.provider] : '');
+  const browserLogin = $derived(canSignIn(app));
+  let closeLogin = $state<(() => void) | null>(null);
+  let welcome = $state(false);
+  const providerName = $derived(link ? providers[link.provider] : '');
   const skills = $derived(pairing ? [] : availableSkills(app, link));
   let offered = $state<Skill>();
   let review = $state.raw<{link: Link; task: ReturnType<typeof visit>; suggested?: Skill} | null>(null);
@@ -67,6 +71,8 @@
     if (retryRead) message = '';
     retryRead = null;
     pending?.cancel();
+    closeLogin?.();
+    closeLogin = null;
     pending = null;
     loadingIntro = false;
     offered = undefined;
@@ -78,7 +84,7 @@
     clearTimeout(expiry);
     pairing = '';
     link = null;
-    chatgpt = false;
+    welcome = false;
     options = false;
   }
 
@@ -94,7 +100,7 @@
 
   onDestroy(() => { reset(); forget(); });
 
-  async function run(operation: (task: NonNullable<typeof pending>) => Promise<void>, external = false, intro = false) {
+  async function run(operation: (task: NonNullable<typeof pending>) => Promise<void>, provider?: Provider, intro = false) {
     stop();
     const task = visit(app);
     pending = task;
@@ -103,7 +109,10 @@
     try { await operation(task); }
     catch (error) {
       if (!task.current()) return;
-      if (external) {
+      if (provider === 'chatgpt') {
+        forget();
+        message = error instanceof LoginError ? error.message : 'ChatGPT is unavailable. Try signing in again.';
+      } else if (provider) {
         forget();
         message = error instanceof Denied ? 'Provider sign-in failed or expired. Start a new connector to reconnect.'
           : 'Connection unconfirmed. Stop the connector in your terminal. Manager is local again.';
@@ -139,7 +148,7 @@
         summary = result;
         if (turns.length) add('assistant', [result.title, result.details, ...result.items ?? []].join('\n'));
       }
-    }, false, intro);
+    }, undefined, intro);
   }
 
   function newChat() {
@@ -179,9 +188,10 @@
   function escape(event: KeyboardEvent) {
     if (!opened || sending || event.key !== 'Escape' || event.defaultPrevented) return;
     if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal:not(#manager-panel), [role=menu]:not([hidden])')) return;
-    if (review || options) {
+    if (review || options || closeLogin) {
       event.preventDefault();
-      if (review) cancelReview();
+      if (closeLogin) cancelLogin();
+      else if (review) cancelReview();
       else cancelPairing();
       return;
     }
@@ -218,20 +228,55 @@
     void tick().then(() => field?.focus());
   }
 
-  function prepare(provider: Provider, planLogin = false) {
+  function remember(next: Link) {
+    link = next;
+    expiry = setTimeout(() => {
+      stop();
+      forget();
+      if (!sending) { form = null; message = 'Connection expired. Manager is local again.'; }
+    }, 15 * 60_000);
+  }
+
+  function connected(first = false) {
+    pairing = '';
+    options = false;
+    welcome = first;
+    message = first ? '' : `${providerName} connected. Check the topics before sending.`;
+    if (!first) void tick().then(() => field?.focus());
+  }
+
+  function signIn() {
+    if (link || waiting || !browserLogin) return;
+    options = false;
+    void run(async task => {
+      const login = beginLogin();
+      closeLogin = login.close;
+      try {
+        const first = await task.login(login);
+        if (!task.current()) return;
+        remember({provider: 'chatgpt', nonce: login.nonce});
+        connected(first);
+      } finally {
+        login.close();
+        if (pending === task) closeLogin = null;
+      }
+    }, 'chatgpt');
+  }
+
+  function cancelLogin() {
+    stop();
+    message = 'Sign-in cancelled.';
+    void tick().then(() => field?.focus());
+  }
+
+  function prepare(provider: Exclude<Provider, 'chatgpt'>) {
     const next = {provider, nonce: crypto.randomUUID()};
     void run(async task => {
       const code = await task.provider(next, 'prepare');
       if (!task.current()) return;
-      link = next;
-      chatgpt = planLogin;
-      pairing = planLogin ? `chatgpt-${code}` : native(provider) ? `${provider}-${code}` : code;
-      expiry = setTimeout(() => {
-        stop();
-        forget();
-        if (!sending) { form = null; message = 'Connection expired. Manager is local again.'; }
-      }, 15 * 60_000);
-    }, true);
+      remember(next);
+      pairing = native(provider) ? `${provider}-${code}` : code;
+    }, provider);
   }
 
   function connect() {
@@ -239,12 +284,8 @@
     if (!next || !pairing) return;
     void run(async task => {
       await task.provider(next, 'connect');
-      if (!task.current()) return;
-      pairing = '';
-      options = false;
-      message = `${providerName} connected. Check the topics before sending.`;
-      void tick().then(() => field?.focus());
-    }, true);
+      if (task.current()) connected();
+    }, next.provider);
   }
 
   function reviewSkill(suggested?: Skill) {
@@ -267,7 +308,7 @@
       if (!task.current()) return;
       message = status === 'ran' ? 'CLI skill ran on the host. Only the status was returned.'
         : 'This read is not configured. Check --skills and the target in your terminal.';
-    }, true);
+    }, intent.link.provider);
     void tick().then(() => field?.focus());
   }
 
@@ -278,7 +319,7 @@
     if (previous) void run(async task => {
       await task.provider(previous, 'disconnect');
       if (task.current()) message = 'Disconnected. Manager is local again.';
-    }, true);
+    }, previous.provider);
   }
 
   async function show(plan: string, words: string[]) {
@@ -308,7 +349,7 @@
   function ask(event: SubmitEvent) {
     event.preventDefault();
     const text = question.trim();
-    if (waiting || pairing || !text) return;
+    if (welcome || waiting || pairing || !text) return;
     const words = topics, connected = link;
     if (!chatSafe(text) && (!connected || !words.length)) {
       message = 'Remove links, keys and private codes before sending.';
@@ -340,7 +381,7 @@
       void run(async task => {
         const plan = await task.provider(connected, 'plan', text);
         if (task.current()) await show(plan, words);
-      }, true);
+      }, connected.provider);
       return;
     }
 
@@ -391,7 +432,15 @@
   }
 </script>
 
-<svelte:window onbeforeunload={warnIfSending} onkeydown={escape} />
+<svelte:window onbeforeunload={warnIfSending} onkeydown={escape} onpagehide={() => { if (closeLogin) stop(); }} />
+
+{#snippet signInButton()}
+  <Button class="min-h-11 w-full" disabled={waiting} onclick={signIn}>Continue with ChatGPT</Button>
+{/snippet}
+
+{#snippet usage()}
+  <a class="underline underline-offset-2" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a>
+{/snippet}
 
 {#snippet shortcuts(close: () => void)}
   {@const chip = 'min-h-11 xl:min-h-9 cursor-pointer rounded-full bg-muted px-3 text-[13px] font-medium hover:bg-foreground/10 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50'}
@@ -467,7 +516,8 @@
           </section>
         {/if}
         {#if options}
-          <Providers provider={link?.provider} {pairing} {chatgpt} busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
+          <Providers provider={link?.provider} {pairing} signIn={browserLogin ? signInButton : undefined}
+            busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
         {/if}
         <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-5 empty:hidden">
           {#each turns as turn}
@@ -494,8 +544,10 @@
         {/if}
         {#if pending}
           <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
-            <span>{loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
-            {#if !options}
+            <span>{closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
+            {#if closeLogin}
+              <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
+            {:else if !options}
               <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; field?.focus(); }}>
                 <Square class="size-3" aria-hidden="true" /> Cancel
               </Button>
@@ -505,7 +557,7 @@
       {/if}
     </div>
 
-    {#if !form && !review && !options}
+    {#if !form && !review && !options && !closeLogin}
       <div class={['grid max-h-[75dvh] shrink-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5',
         app.session?.manager !== 'connector' && '[@media(min-height:48rem)]:max-h-none [@media(min-height:48rem)]:overflow-visible']}>
         <Composer bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
@@ -513,17 +565,29 @@
           {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
         {#if link}
           <div class="flex items-center justify-between gap-2 text-[13px]">
-            {#if chatgpt}
-              <span>Using ChatGPT plan <a class="ml-2 underline" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a></span>
+            {#if link.provider === 'chatgpt'}
+              <span class="flex flex-wrap gap-x-2">Using ChatGPT plan {@render usage()}</span>
             {:else}
               <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
             {/if}
             <Button size="sm" variant="ghost" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
           </div>
         {:else if app.session?.manager === 'connector'}
-          <Button size="sm" variant="ghost" class="-ml-2 justify-self-start text-muted-foreground" onclick={chooseProvider}>Connect a provider</Button>
+          {#if browserLogin}{@render signInButton()}{/if}
+          <Button size="sm" variant="ghost" class={['text-muted-foreground', browserLogin ? 'justify-self-center' : '-ml-2 justify-self-start']}
+            onclick={chooseProvider}>Connect a provider</Button>
         {/if}
       </div>
     {/if}
   </div>
 </dialog>
+
+<Dialog bind:open={welcome} title="You’re using your ChatGPT plan" size="sm" onclose={() => field?.focus()}
+  description="When you send a task, Manager uses your ChatGPT plan or credits. Only the topics you preview and a fixed task list go to ChatGPT.">
+  {#snippet footer()}
+    <div class="flex w-full items-center justify-between gap-2 text-sm">
+      {@render usage()}
+      <Button class="max-xl:min-h-11" onclick={() => welcome = false}>Got it</Button>
+    </div>
+  {/snippet}
+</Dialog>

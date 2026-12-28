@@ -37,7 +37,7 @@ For a trusted single-operator Unix server with a private terminal, install Pytho
 
 1. As the Unix user running CCP, create a new private directory outside the data directory and any served path. Use a short absolute path to fit the Unix socket name. For example, run `mkdir -m 700 "$HOME/.ccp-planner"`.
 2. Set `CCP_MANAGER` on the server process to the **expanded absolute path** of that directory, then restart CCP. For a shell launch use `export CCP_MANAGER="$HOME/.ccp-planner"` before the normal start command. The path itself stays on the host.
-3. In Manager, select **Connect a provider**. For Codex CLI, follow [Codex CLI pairing](#codex-cli-pairing). For a ChatGPT plan, follow [Sign in with ChatGPT](#sign-in-with-chatgpt) below. For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
+3. For browser sign-in, continue to [Sign in with ChatGPT](#sign-in-with-chatgpt). For other options, select **Connect a provider** in Manager. For Codex CLI, follow [Codex CLI pairing](#codex-cli-pairing). For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
 
 ```sh
 python3 -I -S connector.py claude "$HOME/.ccp-planner"
@@ -83,26 +83,32 @@ The terminal shows a summary only. The panel receives the completion status. Ful
 
 ### Sign in with ChatGPT
 
-Use the ChatGPT account you use for Codex. This [open-source sign-in preview](https://developers.openai.com/siwc/token-sharing-open-source) is for eligible, locally hosted installs. It requires a fresh browser authorization for CCP Manager and uses your ChatGPT plan or credits. Skip this option for a paid, hosted or shared service. Account, workspace, region, model and app limits apply.
+Open Manager and select **Continue with ChatGPT**. In the OpenAI window, sign in and review the account, workspace and plan permission. Return to Manager. It connects automatically and shows **Using ChatGPT plan**. No terminal, pairing code or API key is needed at sign-in.
 
-1. Complete the private directory and server setup above. On the same machine, in a trusted copy of this directory, prepare a separate virtual environment for [ID token verification](https://pyjwt.readthedocs.io/en/stable/api.html).
+The first connection explains plan usage. Review the topics in the composer before sending a task. Eligible requests use your plan or credits. [Manage usage](https://chatgpt.com/settings/usage) is always available while connected. The model chooses a task from the previewed topics. CCP still checks permissions and asks before making changes.
 
-   ```sh
-   python3 -m venv "$HOME/.ccp-manager-venv"
-   "$HOME/.ccp-manager-venv/bin/python" -I -m pip install 'PyJWT[crypto]==2.15.1'
-   ```
+If you close the OpenAI tab early, press **Cancel** in Manager. You can start again immediately. After a cancellation, close any remaining provider tab. A late response cannot connect the cancelled attempt. Select **Disconnect** to end the connection.
 
-2. Select **Continue with ChatGPT**. In the private host terminal, run the following command. Enter your own tab's full pairing code including `chatgpt-` at the hidden prompt. Pick an existing local registration label or enter a new one like `work` for a different account or workspace.
+#### One-time operator setup
 
-   ```sh
-   "$HOME/.ccp-manager-venv/bin/python" -I connector.py chatgpt "$HOME/.ccp-planner"
-   ```
+Use this [open-source sign-in flow](https://developers.openai.com/siwc/token-sharing-open-source) only for an eligible, private, single-operator installation. It requires Python 3.10+ on a trusted Unix host. Keep the panel and callback on loopback. Do not publish the callback on a public hostname or use this flow for a shared or paid service.
 
-3. Open the private link in a browser on that machine within ten minutes. Review the account, workspace and ChatGPT plan permission. The connector accepts one browser callback on a temporary `127.0.0.1` port and validates [the authorization code, ID token and granted permissions](https://developers.openai.com/siwc/token-sharing-open-source/sign-in). Keep sign-in URLs and codes private. Never paste them into the panel.
-4. Acknowledge plan use in the terminal on first registration. At **Ready**, choose **Connect** in Manager. This checks the signed-in account's catalog for [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra). Review the topics before sending. Only a completed [Responses request](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference) confirms inference access. Check [Manage usage](https://chatgpt.com/settings/usage) if a limit is reached.
-5. Choose **Disconnect** or press Ctrl+C in the terminal. On exit or timeout the connector attempts to [revoke the renewable session](https://developers.openai.com/siwc/token-sharing-open-source/profiles-and-sessions) and discards the in-memory credentials. Check the terminal for the outcome. If revocation is unconfirmed or the host stopped abruptly, disconnect CCP Manager in ChatGPT settings. Your other sessions and CLI profile remain separate.
+1. Create the private directory and configure the server as described in steps 1 and 2 of [Optional provider connection](#optional-provider-connection).
+2. Run the sign-in service as the same Unix user as CCP. From this directory, prepare its environment once and supervise the final command alongside CCP. Substitute your exact HTTPS panel origin, including any nonstandard port, with no trailing slash.
 
-The owner-only `chatgpt/` subdirectory holds a stable random host ID, registration labels, issued client IDs and hashes of verified account subjects. Keep it private and unique to this installation. Tokens are never saved to disk or refreshed. Reuse the same label when signing back into a registered account. A declined or expired grant ends pairing. To switch accounts or billing methods, disconnect and start a new pairing.
+```bash
+python3 -m venv "$HOME/.ccp-manager-venv"
+"$HOME/.ccp-manager-venv/bin/python" -I -m pip install 'PyJWT[crypto]==2.15.1'
+"$HOME/.ccp-manager-venv/bin/python" -I browser_login.py "$HOME/.ccp-planner" --origin https://127.0.0.1:8443
+```
+
+3. Reload the panel. The button appears when the server detects the private `chatgpt.sock` socket and the browser uses HTTPS on `127.0.0.1` or `localhost`. The service rejects a different origin. If another process already owns the socket, stop that process first.
+
+The service binds the [OpenAI callback](https://developers.openai.com/siwc/token-sharing-open-source/sign-in) to an available HTTP port on `127.0.0.1`. When the browser is on another machine, a self-hosted operator must make that loopback port reachable privately at the same address and port, in addition to the panel. Use `--port` to specify a fixed callback port for a private tunnel. The callback must not be publicly routed.
+
+The callback delivers a short-lived receipt back to the initiating tab. CCP rechecks its browser session, workspace and permissions before the service exchanges the authorization code and validates the provider identity. Each registration is bound to the CCP instance, principal and key. Use individual CCP keys. Sign back in with the same ChatGPT account and workspace for that key. The private `chatgpt/` directory stores the installation identifier, client IDs and hashes of verified subjects. Keep it private and unique to this installation.
+
+Tokens stay in service memory. Signing in times out after ten minutes and a connection lasts at most fifteen minutes. Navigation and reload discard the browser link. On disconnect, expiry or orderly shutdown the service attempts revocation and discards credentials. If remote sign-out is unconfirmed, remove CCP Manager in ChatGPT settings. This does not sign you out of Codex CLI.
 
 ## Provider support and limits
 
@@ -110,9 +116,9 @@ Provider authentication is independent of CCP authorization. The three direct co
 
 - **Claude** uses a workspace-scoped Anthropic Developer API key, model read access and [Messages structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs) with [Claude Sonnet 5.6](https://platform.claude.com/docs/en/models/overview) (`claude-sonnet-5-6`) at [medium effort](https://platform.claude.com/docs/en/build-with-claude/effort). Use a key from [Claude Console](https://platform.claude.com/). Organization-wide keys requiring a workspace header are unsupported. [Anthropic's credential rules](https://code.claude.com/docs/en/legal-and-compliance) preclude offering Claude.ai subscription sign-in through this integration.
 - **OpenAI API** uses an [OpenAI project API key](https://platform.openai.com/api-keys) with model read and Responses write access. The `codex` connector command sends [structured output requests](https://developers.openai.com/api/docs/guides/structured-outputs) to [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) (`gpt-6.3-astra`) at medium reasoning effort with storage disabled. If this model is unavailable, the request stops.
-- **ChatGPT** uses the same GPT-6.3 Astra model, medium reasoning effort and task schema as the OpenAI API connector. The terminal validates the pairing prefix and uses the public Responses endpoint with streaming enabled, storage disabled and no tools. The [Codex app-server](https://developers.openai.com/codex/app-server/) supports interactive login and structured output, but [its local tools, MCP and child agents](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) extend beyond the classifier's scope. The direct API route does not launch an agent or import existing sessions.
+- **ChatGPT** uses the same GPT-6.3 Astra model, medium reasoning effort and task schema as the OpenAI API connector. The sign-in service uses the public Responses endpoint with streaming enabled, storage disabled and no tools. The [Codex app-server](https://developers.openai.com/codex/app-server/) supports interactive login and structured output, but [its local tools, MCP and child agents](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) extend beyond the classifier's scope. The direct API route does not launch an agent or import existing sessions.
 
-The connector requires a private owner-only directory and socket, a terminal with hidden input, and direct outbound HTTPS to the chosen API. ChatGPT sign-in also needs HTTPS to `auth.openai.com`. Shared or untrusted host accounts, remote TCP connectors, proxies, custom model endpoints, pasted subscription tokens, cloud credentials, Windows connector hosts and unattended provider login are unsupported. Keep the OS user and all parent directories trusted. Use local mode if you lack private host access.
+Provider connections require a private owner-only directory and socket and outbound HTTPS to the chosen API. CLI and API key connections also require a terminal with hidden input. ChatGPT sign-in also needs HTTPS to `auth.openai.com`. Shared or untrusted host accounts, remote TCP connectors, proxies, custom model endpoints, pasted subscription tokens, cloud credentials, Windows connector hosts and unattended provider login are unsupported. Keep the OS user and all parent directories trusted. Use local mode if you lack private host access.
 
 ## What crosses the boundary
 

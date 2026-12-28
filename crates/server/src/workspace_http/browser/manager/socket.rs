@@ -34,34 +34,51 @@ pub(super) fn trusted(path: &Path) -> Option<u32> {
 }
 
 #[cfg(unix)]
-pub(super) fn exchange(path: &Path, bytes: &[u8]) -> Result<Answer, Error> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    const LIMIT: usize = 12 * 1024;
-
+pub(super) fn exchange<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    bytes: &[u8],
+    limit: usize,
+    seconds: u64,
+) -> Result<T, Error> {
     let uid = trusted(path).ok_or(Error::Unavailable)?;
+    transfer(path, bytes, Some(uid), limit, seconds)
+}
+
+#[cfg(unix)]
+pub(super) fn transfer<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    bytes: &[u8],
+    uid: Option<u32>,
+    limit: usize,
+    seconds: u64,
+) -> Result<T, Error> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
     // Dispatch holds one manager slot, no database transaction. Dropping the
     // whole transfer on timeout closes the socket even for a trickling reply.
     let transfer = async {
         let mut stream = tokio::net::UnixStream::connect(path).await?;
-        if stream.peer_cred()?.uid() != uid {
+        if let Some(uid) = uid
+            && stream.peer_cred()?.uid() != uid
+        {
             return Err(std::io::ErrorKind::PermissionDenied.into());
         }
         stream.write_all(bytes).await?;
         stream.shutdown().await?;
         let mut reply = Vec::new();
         stream
-            .take((LIMIT + 1) as u64)
+            .take((limit + 1) as u64)
             .read_to_end(&mut reply)
             .await?;
         Ok::<_, std::io::Error>(reply)
     };
     let reply = tokio::runtime::Handle::current()
         .block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(22), transfer).await
+            tokio::time::timeout(std::time::Duration::from_secs(seconds), transfer).await
         })
         .map_err(|_timeout| Error::Timeout)?
         .map_err(|_socket| Error::Unavailable)?;
-    if reply.len() > LIMIT {
+    if reply.len() > limit {
         return Err(Error::Unavailable);
     }
     serde_json::from_slice(&reply).map_err(|_reply| Error::Unavailable)
@@ -73,6 +90,6 @@ pub(super) fn trusted(_: &Path) -> Option<u32> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn exchange(_: &Path, _: &[u8]) -> Result<Answer, Error> {
+pub(super) fn exchange<T>(_: &Path, _: &[u8], _: usize, _: u64) -> Result<T, Error> {
     Err(Error::NotFound)
 }

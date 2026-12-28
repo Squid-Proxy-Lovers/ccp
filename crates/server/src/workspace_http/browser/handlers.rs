@@ -64,7 +64,7 @@ pub(super) fn issue(
             .browser_sessions
             .issue(key, workspace, &input.target_origin, previous, now)?
     };
-    let mut reply = response::success(view(state, issued.session, metadata))?;
+    let mut reply = response::success(view(state, issued.session, metadata, &input.target_origin))?;
     cookie::set(&mut reply, state, &issued.token, issued.age)?;
     Ok(reply)
 }
@@ -76,7 +76,7 @@ pub(super) fn status(
 ) -> Result<Reply, Error> {
     let session = resolve(state, store, input)?;
     let metadata = identity(store, session.key_id, now)?;
-    response::success(view(state, session, metadata))
+    response::success(view(state, session, metadata, &input.target_origin))
 }
 pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
     let _: api::Logout = dispatch::decode(&input.body)?;
@@ -96,6 +96,8 @@ struct SessionView {
     manager: Option<&'static str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     manager_chat: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    manager_chatgpt: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     manager_chat_model: Option<String>,
     instance_id: String,
@@ -114,7 +116,12 @@ struct IdentityView {
     key_restricted: Option<bool>,
 }
 
-fn view(state: &State, session: sessions::Resolved, mut identity: AdminKeyIdentity) -> SessionView {
+fn view(
+    state: &State,
+    session: sessions::Resolved,
+    mut identity: AdminKeyIdentity,
+    origin: &str,
+) -> SessionView {
     if let Some(access) = session.link {
         access.filter(&mut identity);
     }
@@ -135,6 +142,7 @@ fn view(state: &State, session: sessions::Resolved, mut identity: AdminKeyIdenti
         discord: session.profile,
         manager: manager.map(manager::Manager::mode),
         manager_chat: chat.is_some(),
+        manager_chatgpt: manager.is_some_and(|manager| manager.chatgpt_enabled(origin)),
         manager_chat_model: chat.and_then(|manager| manager.chat_model.clone()),
         instance_id: state.identity.trust().instance_id.clone(),
         expires_at: session.expires_at,

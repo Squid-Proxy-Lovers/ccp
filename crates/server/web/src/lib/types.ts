@@ -4,6 +4,7 @@ export interface Session {
   discord?: {name: string; avatar: boolean; member: boolean};
   manager?: 'local' | 'connector';
   manager_chat?: boolean;
+  manager_chatgpt?: boolean;
   manager_chat_model?: string;
   instance_id: string;
   csrf_token: string;
