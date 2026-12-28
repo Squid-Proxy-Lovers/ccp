@@ -6,7 +6,7 @@ Manager is off by default. Leave `CCP_MANAGER` unset to keep the normal panel. T
 
 Set `CCP_MANAGER=local` on the CCP server and restart it. No additional service, provider, credentials or database changes are needed. This mode works on the normal HTTPS panel hosts, including Windows.
 
-Sign into CCP as usual. Tab to **Open Manager** in the top right and press Enter. Manager opens on the right with a read-only summary. On wide screens you can work beside it. On smaller screens it opens over the page. Enter sends a message, Shift+Enter adds a line, and Escape closes the panel. Shortcuts stay local, including while paired. Without a model, local mode answers a fixed set of task requests and suggests available actions for other messages.
+Sign into CCP as usual. Tab to **Open Manager** in the top right and press Enter. Manager opens on the right. Choose **Workspace overview** or **Workspaces** for current counts. Select the name at the top to check the scope and permissions. On wide screens you can work beside it. On smaller screens it opens over the page. Enter sends a message, Shift+Enter adds a line, and Escape closes the panel. Shortcuts stay local, including while paired. Without a model, local mode answers a fixed set of task requests and suggests available actions for other messages.
 
 - With a workspace key, ask “Which invitations are still open?” Manager filters the same 16-row pages as Access, using the current issuer, closure, expiry, revocation and usage flags. Use **Next page** even if none are open on this page. Group, role and ID suffix identify invitations without exposing links.
 - A workspace key with effective `create_shelf` on an active workspace can add one named, empty shelf.
@@ -21,7 +21,7 @@ For free-form questions, run the separate CPU model adapter on a trusted Linux h
 
 Start the adapter, set `CCP_MANAGER=local` and `CCP_MANAGER_CHAT_SOCKET` to the absolute path of its `chat.sock` file, then start CCP. To turn off chat, unset the socket path and restart CCP. No model download or inference runs during a standard CCP install. The optional adapter uses Qwen2.5-1.5B-Instruct. Set `CCP_MANAGER_CHAT_MODEL="Qwen2.5 1.5B Instruct"` on the CCP host to label this model in the composer. Omit the variable if the model is unknown. This is independent of your external provider's model selection.
 
-On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. The panel keeps up to 24 messages in memory and clears them on close or scope change. Keep secrets out of messages. Replies are plain text and can be inaccurate. Use **Summary** and **Open invitations** for current data. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
+On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. The panel keeps up to 24 messages in memory and clears them on close or scope change. Keep secrets out of messages. Replies are plain text and can be inaccurate. Use the shortcuts for current counts and open invitations. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
 
 The external connector uses only the topics shown in the preview. Pairing a provider never sends the local conversation to it.
 
@@ -37,7 +37,7 @@ For a trusted single-operator Unix server with a private terminal, install Pytho
 
 1. As the Unix user running CCP, create a new private directory outside the data directory and any served path. Use a short absolute path to fit the Unix socket name. For example, run `mkdir -m 700 "$HOME/.ccp-planner"`.
 2. Set `CCP_MANAGER` on the server process to the **expanded absolute path** of that directory, then restart CCP. For a shell launch use `export CCP_MANAGER="$HOME/.ccp-planner"` before the normal start command. The path itself stays on the host.
-3. For browser sign-in, continue to [Sign in with ChatGPT](#sign-in-with-chatgpt). For other options, select **Connect a provider** in Manager. For Codex CLI, follow [Codex CLI pairing](#codex-cli-pairing). For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
+3. For browser sign-in, continue to [Sign in with ChatGPT](#sign-in-with-chatgpt). For other options, select **Connect a provider** beside the sign-in button or in the chat mode menu. For Codex CLI, follow [Codex CLI pairing](#codex-cli-pairing). For API billing, choose **Claude API** or **OpenAI API** and run the corresponding command as the same OS user.
 
 ```sh
 python3 -I -S connector.py claude "$HOME/.ccp-planner"
@@ -45,7 +45,7 @@ python3 -I -S connector.py codex "$HOME/.ccp-planner"
 ```
 
 4. Enter the code from **your own** Manager tab, then your own provider API key, at the hidden terminal prompts. Keep both private. Use only the private terminal prompt for a provider key. Never put a key in a command argument or in the panel. Never pair with someone else's code. Wait for **Ready**, then press **Connect**. This checks model access via the provider's model lookup. Inference is billed to the provider account.
-5. Type a question, check the exact topics beneath it, then send. **Disconnect** ends the connection. Ctrl+C in the terminal also stops the connector. Revoke the API key at the provider to invalidate the key itself.
+5. Type a question, check the exact topics beneath it, then send. **Disconnect** ends the connection and clears any unsent provider draft. On short screens, open the model menu for connection controls. Ctrl+C in the terminal also stops the connector. Revoke the API key at the provider to invalidate the key itself.
 
 The private connector serves one pairing for up to 15 minutes. Closing the panel clears the conversation, unsent text, reads and proposals. A connected provider remains selected for the same view until disconnect, expiry, refresh, navigation, session change or a permission change. A dropped tab or interrupted disconnect can leave the separate process waiting until its own timeout. Stop it in the terminal to end it immediately. Cancelling a request discards its result. Already transmitted topics may still be processed and billed. On a failed sign-in, timeout, refusal or malformed response, check the terminal, stop any old process and pair again. Local tasks remain available. There is no automatic resend or provider switch.
 

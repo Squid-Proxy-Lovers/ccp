@@ -1,10 +1,11 @@
 <script lang="ts">
   import {onDestroy, tick, untrack} from 'svelte';
   import {MediaQuery} from 'svelte/reactivity';
-  import {MessageCircle, X, SquarePen, ChevronDown, Square} from '@lucide/svelte';
+  import {MessageCircle, X, SquarePen, ChevronDown, Square, ArrowDown, ArrowUpRight, Layers} from '@lucide/svelte';
   import {app} from '../lib/app.svelte';
   import PixelArt from '../components/PixelArt.svelte';
   import Button from '../lib/ui/Button.svelte';
+  import Popover from '../lib/ui/Popover.svelte';
   import Dialog from '../lib/ui/Dialog.svelte';
   import {beginLogin, LoginError} from './browserLogin';
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
@@ -22,6 +23,7 @@
   const allowed = $derived(permitted(app));
   const change = $derived(allowed.includes('create_workspace') ? 'create_workspace'
     : allowed.includes('create_shelf') ? 'create_shelf' : null);
+  const compact = new MediaQuery('(max-height: 32rem)');
   const docked = new MediaQuery('(min-width: 80rem)');
   const localModel = $derived(app.session?.manager_chat ? modelInfo(app.session.manager_chat_model, true, '').label : null);
   let preferences = $state<ChatPreferences & {shortcutsOnly: boolean; pin: boolean; enterSends: boolean}>({
@@ -33,12 +35,18 @@
   let field: HTMLTextAreaElement | undefined = $state();
   let transcript: HTMLDivElement | undefined = $state();
   let opened = $state(false);
-  let turns = $state.raw<ChatTurn[]>([]);
+  // Only the local chat history goes to the model. Summaries stay in the view.
+  type Turn = ChatTurn | {role: 'user'; topics: string[]; provider: string} | {role: 'assistant'; summary: Summary};
+  let turns = $state.raw<Turn[]>([]);
+  let latestBelow = $state(false);
+  const connectors = $derived(app.session?.manager === 'connector');
+  const scope = $derived(workspace?.name ?? 'All workspaces');
   let history = $state.raw<ChatTurn[]>([]);
   let loadingIntro = $state(false);
 
   let question = $state('');
   const topics = $derived(preview(question));
+  const modelQuestion = $derived(chatSafe(question.trim()) && asksAboutModel(question));
   let message = $state('');
   let summary = $state.raw<Summary | null>(null);
   let retryRead = $state.raw<{kind: Read; after: string | null} | null>(null);
@@ -49,6 +57,7 @@
   const browserLogin = $derived(canSignIn(app));
   let closeLogin = $state<(() => void) | null>(null);
   let welcome = $state(false);
+  let reconnect = $state(false);
   const providerName = $derived(link ? providers[link.provider] : '');
   const skills = $derived(pairing ? [] : availableSkills(app, link));
   let offered = $state<Skill>();
@@ -83,6 +92,8 @@
   function forget() {
     clearTimeout(expiry);
     pairing = '';
+    // A provider draft may contain text the user expected to send only as topics.
+    if (link) question = '';
     link = null;
     welcome = false;
     options = false;
@@ -91,8 +102,10 @@
   function reset() {
     stop();
     question = message = suggested = '';
+    reconnect = false;
     summary = form = null;
     turns = [];
+    latestBelow = false;
     history = [];
     options = false;
     if (pairing) forget();
@@ -106,11 +119,13 @@
     pending = task;
     loadingIntro = intro;
     message = '';
+    reconnect = false;
     try { await operation(task); }
     catch (error) {
       if (!task.current()) return;
       if (provider === 'chatgpt') {
         forget();
+        reconnect = true;
         message = error instanceof LoginError ? error.message : 'ChatGPT is unavailable. Try signing in again.';
       } else if (provider) {
         forget();
@@ -121,20 +136,41 @@
       if (pending === task) {
         pending = null;
         loadingIntro = false;
-        scrollToLatest();
+        if (message && !intro && !latestBelow) scrollToLatest();
       }
     }
   }
 
-  function scrollToLatest() {
-    void tick().then(() => {
-      if (transcript) transcript.scrollTop = transcript.scrollHeight;
-    });
+  function trackScroll() {
+    latestBelow = !!transcript && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight > 32;
+  }
+
+  async function scrollToLatest() {
+    await tick();
+    if (transcript) transcript.scrollTop = transcript.scrollHeight;
+    trackScroll();
+  }
+
+  async function append(turn: Turn) {
+    const follow = turn.role === 'user' || !latestBelow;
+    turns = [...turns.slice(-23), turn];
+    await tick();
+    if (!transcript || !follow) return;
+    const last = transcript.querySelector('[role="log"] > :last-child');
+    if (!last) return;
+    // Fit short replies at the bottom. Leave the start of long ones in view.
+    transcript.scrollTop += Math.max(0, last.getBoundingClientRect().top - transcript.getBoundingClientRect().top - 16);
+    trackScroll();
   }
 
   function add(role: ChatTurn['role'], content: string) {
-    turns = [...turns.slice(-23), {role, content}];
-    scrollToLatest();
+    void append({role, content});
+  }
+
+  function quickRead(kind: Read) {
+    add('user', kind === 'invitations' ? 'Show open invitations' : kind === 'overview' ? 'Show workspace overview' : 'List workspaces');
+    read(kind);
+    field?.focus({preventScroll: true});
   }
 
   function read(kind: Read, after: string | null = null, intro = false) {
@@ -146,7 +182,7 @@
       });
       if (task.current()) {
         summary = result;
-        if (turns.length) add('assistant', [result.title, result.details, ...result.items ?? []].join('\n'));
+        if (turns.length) void append({role: 'assistant', summary: result});
       }
     }, undefined, intro);
   }
@@ -187,6 +223,7 @@
 
   function escape(event: KeyboardEvent) {
     if (!opened || sending || event.key !== 'Escape' || event.defaultPrevented) return;
+    if (docked.current && !dialog.contains(event.target as Node)) return;
     if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal:not(#manager-panel), [role=menu]:not([hidden])')) return;
     if (review || options || closeLogin) {
       event.preventDefault();
@@ -218,6 +255,7 @@
 
   function chooseProvider() {
     stop();
+    message = '';
     options = true;
     void tick().then(() => transcript?.scrollTo({top: 0}));
   }
@@ -265,6 +303,7 @@
 
   function cancelLogin() {
     stop();
+    reconnect = true;
     message = 'Sign-in cancelled.';
     void tick().then(() => field?.focus());
   }
@@ -318,7 +357,10 @@
     stop();
     if (previous) void run(async task => {
       await task.provider(previous, 'disconnect');
-      if (task.current()) message = 'Disconnected. Manager is local again.';
+      if (task.current()) {
+        reconnect = previous.provider === 'chatgpt';
+        message = 'Disconnected. Manager is local again.';
+      }
     }, previous.provider);
   }
 
@@ -350,6 +392,7 @@
     event.preventDefault();
     const text = question.trim();
     if (welcome || waiting || pairing || !text) return;
+    reconnect = false;
     const words = topics, connected = link;
     if (!chatSafe(text) && (!connected || !words.length)) {
       message = 'Remove links, keys and private codes before sending.';
@@ -357,17 +400,16 @@
       return;
     }
     // Paired providers get only topic names, even if the question contains a link.
-    const visible = connected ? words.join(', ') : text;
-    if (chatSafe(text) && asksAboutModel(text)) {
+    if (modelQuestion) {
       stop();
       question = message = '';
       summary = null;
-      add('user', text);
+      add('user', connected ? 'Which model are you using?' : text);
       add('assistant', model.description);
       field?.focus();
       return;
     }
-    if (connected && !visible) {
+    if (connected && !words.length) {
       message = 'No topics to share. Try “open invitations” or disconnect to ask locally.';
       scrollToLatest();
       return;
@@ -376,8 +418,8 @@
     summary = null;
     question = message = '';
     field?.focus();
-    add('user', visible);
     if (connected) {
+      void append({role: 'user', topics: words, provider: providerName});
       void run(async task => {
         const plan = await task.provider(connected, 'plan', text);
         if (task.current()) await show(plan, words);
@@ -385,6 +427,7 @@
       return;
     }
 
+    add('user', text);
     const plan = localChat && !preferences.includeWorkspace ? 'chat' : localRequest(text, allowed, localChat);
     if (plan !== 'chat' && plan !== 'unknown') {
       void show(plan, words);
@@ -435,31 +478,96 @@
 <svelte:window onbeforeunload={warnIfSending} onkeydown={escape} onpagehide={() => { if (closeLogin) stop(); }} />
 
 {#snippet signInButton()}
-  <Button class="min-h-11 w-full" disabled={waiting} onclick={signIn}>Continue with ChatGPT</Button>
+  <Button class="min-h-11 rounded-full! px-5" disabled={waiting} onclick={signIn}>Continue with ChatGPT</Button>
 {/snippet}
 
 {#snippet usage()}
   <a class="underline underline-offset-2" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a>
 {/snippet}
 
-{#snippet shortcuts(close: () => void)}
-  {@const chip = 'min-h-11 xl:min-h-9 cursor-pointer rounded-full bg-muted px-3 text-[13px] font-medium hover:bg-foreground/10 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50'}
-  <button type="button" class={chip} disabled={waiting}
-    onclick={() => { close(); read(workspace ? 'overview' : 'workspaces'); }}>Summary</button>
+{#snippet connection()}
+  {#if link}
+    <div class="flex items-center justify-between gap-1 pl-1 text-xs text-muted-foreground">
+      {#if link.provider === 'chatgpt'}
+        <span class="flex flex-wrap gap-x-2">Using ChatGPT plan {@render usage()}</span>
+      {:else}
+        <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
+      {/if}
+      <Button size="sm" variant="ghost" class="px-2 max-xl:min-h-11" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet shortcuts(close: () => void, expanded = false)}
+  {@const action = expanded
+    ? 'group flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left text-[15px] font-medium hover:bg-muted focus-visible:outline-ring disabled:opacity-50'
+    : 'min-h-11 xl:min-h-9 cursor-pointer rounded-full bg-muted px-3 text-[13px] font-medium hover:bg-foreground/10 focus-visible:outline-ring disabled:opacity-50'}
+  {#snippet arrow()}
+    {#if expanded}<ArrowUpRight class="ml-auto size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />{/if}
+  {/snippet}
+  <button type="button" class={action} disabled={waiting}
+    onclick={() => { close(); quickRead(workspace ? 'overview' : 'workspaces'); }}>
+    {#if expanded}
+      <PixelArt icon="peaks" class="w-5 shrink-0 text-primary-ink" />
+      <span class="grid gap-0.5">
+        <span>{summary?.title ?? (workspace ? 'Workspace overview' : 'Workspaces')}</span>
+        {#if summary}
+          <span class="text-[13px] font-normal text-muted-foreground">{summary.items?.[0] ?? summary.details}</span>
+          {#if summary.warning}<span class="text-[13px] font-normal text-warning-text">{summary.warning}</span>{/if}
+        {/if}
+      </span>
+    {:else}Summary{/if}
+    {@render arrow()}
+  </button>
   {#if allowed.includes('invitations')}
-    <button type="button" class={chip} disabled={waiting}
-      onclick={() => { close(); read('invitations'); }}>Open invitations</button>
+    <button type="button" class={action} disabled={waiting}
+      onclick={() => { close(); quickRead('invitations'); }}>
+      {#if expanded}<PixelArt icon="letter" class="w-5 shrink-0 text-primary-ink" />{/if}
+      Open invitations {@render arrow()}
+    </button>
   {/if}
   {#if change}
-    <button type="button" class={chip} disabled={waiting}
+    <button type="button" class={action} disabled={waiting}
       onclick={() => { close(); if (change) void show(change, []); }}>
-      {change === 'create_workspace' ? 'New workspace' : 'New shelf'}
+      {#if expanded}<PixelArt icon="book" class="w-5 shrink-0 text-primary-ink" />{/if}
+      {change === 'create_workspace' ? 'New workspace' : 'New shelf'} {@render arrow()}
     </button>
   {/if}
   {#if skills.length}
-    <button type="button" class={chip} disabled={waiting}
-      onclick={() => { close(); reviewSkill(offered); }}>Run CLI skill</button>
+    <button type="button" class={action} disabled={waiting}
+      onclick={() => { close(); reviewSkill(offered); }}>
+      {#if expanded}<PixelArt icon="key" class="w-5 shrink-0 text-primary-ink" />{/if}
+      Run CLI skill {@render arrow()}
+    </button>
   {/if}
+{/snippet}
+
+{#snippet introduction()}
+  <div class="my-auto grid shrink-0 justify-items-center gap-4 py-4 text-center [@media(max-height:32rem)]:py-0">
+    <div class="relative w-56 text-primary-ink [@media(max-height:36rem)]:hidden" aria-hidden="true">
+      <PixelArt scene swim class="w-full" />
+      <svg class="absolute inset-0" viewBox="0 0 128 38" fill="currentColor" shape-rendering="crispEdges">
+        <path d="M77 1h18v1h2v2h1v8h-1v2h-2v1H82v2h-2v2h-2v-4h-1v-1h-2v-2h-1V4h1V2h2z" />
+        <path class="text-background" d="M80 7h2v2h-2zM85 7h2v2h-2zM90 7h2v2h-2z" />
+      </svg>
+    </div>
+    <h3 class="text-[25px] leading-8 font-medium tracking-tight [@media(max-height:32rem)]:hidden">How can I help?</h3>
+    {#if connectors && !link}
+      {#if browserLogin}
+        <div class="flex items-center gap-1.5">
+          {@render signInButton()}
+          <Button variant="secondary" size="icon" class="min-h-11 min-w-11 rounded-full!" aria-label="Connect a provider" title="Other providers" onclick={chooseProvider}>
+            <ChevronDown aria-hidden="true" />
+          </Button>
+        </div>
+      {:else}
+        <Button variant="outline" class="min-h-11 rounded-full! px-5" onclick={chooseProvider}>Connect a provider</Button>
+      {/if}
+    {/if}
+  </div>
+  <section aria-label="Shortcuts" aria-live="polite" class="grid shrink-0 gap-1">
+    {@render shortcuts(() => {}, true)}
+  </section>
 {/snippet}
 
 <Button bind:ref={launcher} variant="ghost" size="icon-sm" aria-label={opened ? 'Hide Manager' : 'Open Manager'}
@@ -472,111 +580,146 @@
   oncancel={event => { if (sending) event.preventDefault(); }}
   class="manager-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[var(--manager-width)] overflow-hidden border-l bg-background p-0 text-sm text-foreground backdrop:bg-black/35">
   <div class="flex h-full min-h-0 flex-col [overflow-wrap:anywhere]">
-    <div class="flex h-14 shrink-0 items-center justify-between gap-2 px-4 sm:px-5">
-      <h2 id="manager-title" class="section-heading flex items-center gap-2">
-        <PixelArt icon="squid" class="w-5 text-primary-ink" />Manager
-      </h2>
-      <div class="flex gap-1 text-muted-foreground">
-        {#if turns.length}
-          <Button variant="ghost" size="icon-sm" aria-label="New conversation" title="New conversation" disabled={sending} onclick={newChat}>
-            <SquarePen aria-hidden="true" />
-          </Button>
-        {/if}
-        <Button variant="ghost" size="icon-sm" aria-label="Close Manager" title="Close Manager" disabled={sending} onclick={() => dialog.close()}><X /></Button>
+    <div class="flex h-14 shrink-0 items-center gap-1 pl-4 pr-2 sm:pl-5 sm:pr-3">
+      <h2 id="manager-title" class="section-heading mr-auto">Manager</h2>
+      <div class="min-w-0">
+        <Popover label={'Scope: ' + scope} class="w-[min(16rem,calc(100vw-7rem))] text-[13px]"
+          triggerClass="flex w-full min-h-11 items-center gap-1.5 rounded-lg px-2 hover:bg-muted xl:min-h-9">
+          {#snippet trigger()}
+            {#if workspace}
+              <WorkspaceAvatar id={workspace.id} class="size-5 shrink-0" />
+            {:else}
+              <Layers class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {/if}
+            <bdi class="truncate font-medium">{scope}</bdi>
+            <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          {/snippet}
+          {#snippet children()}
+            <bdi class="font-semibold">{scope}</bdi>
+            <p class="mt-1 text-muted-foreground">{workspace?.archived ? 'Archived' : change === 'create_workspace' ? 'Read and create workspaces' : change ? 'Read and create shelves' : 'Read only'}</p>
+            {#if workspace}<p class="mt-3">Workspace <code class="block text-xs text-muted-foreground select-all">{workspace.id}</code></p>{/if}
+            <p class="mt-3">Instance <code class="block text-xs text-muted-foreground select-all">{app.session?.instance_id}</code></p>
+          {/snippet}
+        </Popover>
       </div>
+      {#if turns.length}
+        <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="New conversation" title="New conversation" disabled={sending} onclick={newChat}>
+          <SquarePen aria-hidden="true" />
+        </Button>
+      {/if}
+      <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="Close Manager" title="Close and clear conversation" disabled={sending} onclick={() => dialog.close()}><X /></Button>
     </div>
 
-    <div bind:this={transcript} class="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5 md:py-6">
-      <details class="group text-xs text-muted-foreground">
-        <summary class="flex cursor-pointer list-none items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          {#if workspace}<WorkspaceAvatar id={workspace.id} class="size-7 shrink-0" />{/if}
-          <span class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-1">
-            <bdi class="truncate text-sm font-semibold text-foreground">{workspace?.name ?? 'All workspaces'}</bdi>
-            <span>{workspace?.archived ? 'Archived' : change === 'create_workspace' ? 'Read and create workspaces' : change ? 'Read and create shelves' : 'Read only'}</span>
-          </span>
-          <ChevronDown class="size-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <p class="mt-3">Instance <code class="select-all">{app.session?.instance_id}</code></p>
-        {#if workspace}<p class="mt-1">Workspace <code class="select-all">{workspace.id}</code></p>{/if}
-      </details>
-      {#if form}
-        <ChangeForm kind={form} {suggested} bind:sending {finish} />
-      {:else if review}
-        <SkillReview {skills} suggested={review.suggested} confirm={confirmSkill} cancel={cancelReview} />
-      {:else}
-        {#if !turns.length && summary}
-          <section aria-live="polite" class="grid gap-1.5 rounded-xl bg-muted/60 p-4">
-            <h3 class="font-semibold">{summary.title}</h3>
-            <p class="tabular-nums">{summary.details}</p>
-            {#if summary.items?.length}
-              <ul class="space-y-1 text-[13px] text-muted-foreground">
-                {#each summary.items as item}<li>{item}</li>{/each}
-              </ul>
+    <div class="relative min-h-0 flex-1">
+      <div bind:this={transcript} data-manager-transcript onscroll={trackScroll}
+        class="h-full overflow-y-auto overscroll-contain px-4 pt-3 pb-2 sm:px-5">
+        <div class="flex min-h-full flex-col gap-6">
+          {#if form}
+            <ChangeForm kind={form} {suggested} bind:sending {finish} />
+          {:else if review}
+            <SkillReview {skills} suggested={review.suggested} confirm={confirmSkill} cancel={cancelReview} />
+          {:else}
+            {#if options}
+              {#if !turns.length && summary}
+                <section aria-live="polite" class="text-[13px] text-muted-foreground">
+                  <h3 class="font-medium text-foreground">{summary.title}</h3>
+                  <p>{summary.details}</p>
+                </section>
+              {/if}
+              <Providers provider={link?.provider} {pairing} signIn={browserLogin ? signInButton : undefined}
+                busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
+            {:else if !turns.length && !closeLogin}
+              {@render introduction()}
             {/if}
-          </section>
-        {/if}
-        {#if options}
-          <Providers provider={link?.provider} {pairing} signIn={browserLogin ? signInButton : undefined}
-            busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
-        {/if}
-        <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-5 empty:hidden">
-          {#each turns as turn}
-            {#if turn.role === 'user'}
-              <p class="ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-sm bg-muted px-3.5 py-2.5 leading-relaxed whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
-            {:else}
-              <div class="flex items-start gap-3">
-                <PixelArt icon="squid" class="mt-1 w-4 shrink-0 text-primary-ink" />
-                <p class="min-w-0 leading-relaxed whitespace-pre-wrap"><span class="sr-only">Manager: </span>{turn.content}</p>
+            <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-6 text-[15px] leading-6 empty:hidden">
+              {#each turns as turn}
+                {#if turn.role === 'user'}
+                  {#if 'topics' in turn}
+                    <div class="ml-auto max-w-[92%] space-y-1.5 text-right">
+                      <p class="text-xs text-muted-foreground">Topics for {turn.provider}</p>
+                      <ul class="flex flex-wrap justify-end gap-1">
+                        {#each turn.topics as topic}
+                          <li class="rounded-full bg-muted px-3 py-1 text-sm">{topic}</li>
+                        {/each}
+                      </ul>
+                    </div>
+                  {:else}
+                    <p class="ml-auto w-fit max-w-[88%] rounded-[18px] bg-muted px-4 py-2.5 whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
+                  {/if}
+                {:else}
+                  <div class="grid gap-2">
+                    <div class="flex items-center gap-2 text-sm font-semibold">
+                      <PixelArt icon="squid" class="w-4 shrink-0 text-primary-ink" />
+                      {#if 'summary' in turn}
+                        <h3 class="text-base tracking-tight">{turn.summary.title}</h3>
+                      {:else}Manager{/if}
+                    </div>
+                    {#if 'summary' in turn}
+                      <div class="space-y-1 tabular-nums">
+                        <p>{turn.summary.details}</p>
+                        {#each turn.summary.items ?? [] as item}
+                          <p class="text-sm text-muted-foreground">{item}</p>
+                        {/each}
+                        {#if turn.summary.warning}
+                          <p class="text-sm text-warning-text">{turn.summary.warning}</p>
+                        {/if}
+                      </div>
+                    {:else}
+                      <p class="whitespace-pre-wrap">{turn.content}</p>
+                    {/if}
+                  </div>
+                {/if}
+              {/each}
+            </div>
+            {#if !options && summary?.next && !retryRead}
+              <Button size="sm" variant="outline" disabled={waiting} onclick={() => { read('invitations', summary?.next); field?.focus(); }}>Next page</Button>
+            {/if}
+            {#if offered && !pending}
+              <Button variant="outline" class="max-xl:min-h-11" onclick={() => reviewSkill(offered)}>Review {offered} skill</Button>
+            {/if}
+            {#if message}
+              <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-sm">
+                <span>{message}</span>
+                {#if turns.length && reconnect && browserLogin && !link && !options && !pending}
+                  <Button size="sm" variant="link" class="px-0!" onclick={signIn}>Continue with ChatGPT</Button>
+                {/if}
               </div>
             {/if}
-          {/each}
-        </div>
-        {#if !options && summary?.next && !retryRead}
-          <Button size="sm" variant="outline" disabled={waiting} onclick={() => { read('invitations', summary?.next); field?.focus(); }}>Next page</Button>
-        {/if}
-        {#if offered && !pending}
-          <Button variant="outline" class="max-xl:min-h-11" onclick={() => reviewSkill(offered)}>Review {offered} skill</Button>
-        {/if}
-        <div role="status" class="text-[13px] empty:hidden">{message}</div>
-        {#if retryRead && !pending}
-          {@const retry = retryRead}
-          <Button size="sm" variant="outline" onclick={() => { read(retry.kind, retry.after); field?.focus(); }}>Retry summary</Button>
-        {/if}
-        {#if pending}
-          <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
-            <span>{closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
-            {#if closeLogin}
-              <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
-            {:else if !options}
-              <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; field?.focus(); }}>
-                <Square class="size-3" aria-hidden="true" /> Cancel
-              </Button>
+            {#if retryRead && !pending}
+              {@const retry = retryRead}
+              <Button size="sm" variant="outline" onclick={() => { read(retry.kind, retry.after); field?.focus(); }}>Retry summary</Button>
             {/if}
-          </div>
-        {/if}
+            {#if pending}
+              <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
+                <span>{closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
+                {#if closeLogin}
+                  <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
+                {:else if !options}
+                  <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; field?.focus(); }}>
+                    <Square class="size-3" aria-hidden="true" /> Cancel
+                  </Button>
+                {/if}
+              </div>
+            {/if}
+          {/if}
+        </div>
+      </div>
+      {#if latestBelow && turns.length && !options && !review && !form}
+        <Button variant="outline" size="icon" aria-label="Jump to latest" title="Jump to latest"
+          class="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full! shadow-md max-xl:size-11 dark:bg-popover"
+          onclick={() => { void scrollToLatest(); field?.focus({preventScroll: true}); }}>
+          <ArrowDown aria-hidden="true" />
+        </Button>
       {/if}
     </div>
 
     {#if !form && !review && !options && !closeLogin}
-      <div class={['grid max-h-[75dvh] shrink-0 gap-3 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5',
-        app.session?.manager !== 'connector' && '[@media(min-height:48rem)]:max-h-none [@media(min-height:48rem)]:overflow-visible']}>
-        <Composer bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
-          provider={providerName} {topics} {waiting} empty={!turns.length} connectors={app.session?.manager === 'connector'}
+      <div class="grid max-h-[min(55dvh,calc(100dvh-9.5rem))] shrink-0 gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 [@media(max-height:32rem)]:pb-2">
+        <Composer compact={compact.current} {connection} workspace={!!workspace}
+          bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
+          provider={providerName} {topics} {modelQuestion} {waiting} empty={!turns.length} {connectors}
           {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
-        {#if link}
-          <div class="flex items-center justify-between gap-2 text-[13px]">
-            {#if link.provider === 'chatgpt'}
-              <span class="flex flex-wrap gap-x-2">Using ChatGPT plan {@render usage()}</span>
-            {:else}
-              <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
-            {/if}
-            <Button size="sm" variant="ghost" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
-          </div>
-        {:else if app.session?.manager === 'connector'}
-          {#if browserLogin}{@render signInButton()}{/if}
-          <Button size="sm" variant="ghost" class={['text-muted-foreground', browserLogin ? 'justify-self-center' : '-ml-2 justify-self-start']}
-            onclick={chooseProvider}>Connect a provider</Button>
-        {/if}
+        {#if !compact.current}{@render connection()}{/if}
       </div>
     {/if}
   </div>

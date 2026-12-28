@@ -15,7 +15,7 @@ export const skills = ['grants', 'guidance', 'invitations', 'shelves', 'workspac
 export type Skill = typeof skills[number];
 export type Plan = Read | Change | Skill | 'unknown';
 export type Link = {provider: Provider; nonce: string};
-export type Summary = {title: string; details: string; items?: string[]; next?: string | null};
+export type Summary = {title: string; details: string; items?: string[]; warning?: string; next?: string | null};
 export const endpoint = '/api/v1/admin/manager';
 
 export function native(provider: Provider) {
@@ -281,7 +281,8 @@ export function visit(app: App) {
     if (stats.workspace_id !== workspace_id || ![shelves, books, entries, active_clients, expiring, pending]
       .every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid overview.');
     return {title: 'Workspace overview', details: `${shelves} ${shelves === 1 ? 'shelf' : 'shelves'}, ${books} ${books === 1 ? 'book' : 'books'}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`,
-      items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`, `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days`]};
+      items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`],
+      warning: expiring ? `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days` : undefined};
   }
 
   return {current, cancel: () => { live = false; }, summary, login, provider, skill, chat};

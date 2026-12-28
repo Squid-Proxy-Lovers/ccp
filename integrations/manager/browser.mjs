@@ -61,6 +61,10 @@ async function render(width, manager, permissions, {localChat, broker, origin = 
       const {question, history} = request.postDataJSON();
       assert.equal(localChat, true);
       assert.ok(!/SECRET/i.test(JSON.stringify(history)));
+      if (question === 'Walk me through an example') {
+        const steps = Array.from({length:48}, (_, i) => `Step ${i + 1}. Review the example.`);
+        return ok({status:'answered', answer:steps.join('\n')});
+      }
       return ok({status: 'answered', answer: question === 'Hello there' ? 'Hello Sam' : 'A follow-up answer'});
     }
     if (pathname === '/api/v1/admin/manager') {
@@ -109,6 +113,57 @@ async function open(page) {
 
 const continueLabel = 'Continue with ChatGPT';
 const localhost = 'https://127.0.0.1:2443';
+
+async function conversationLayout() {
+  const page = await render(1440, 'connector', undefined, {localChat:true, broker:true, origin:localhost});
+  const dock = await open(page);
+  const entry = dock.getByLabel('How can I help?');
+  const log = dock.getByRole('log');
+  const transcript = dock.locator('[data-manager-transcript]');
+  await entry.fill('Hello there');
+  await entry.press('Enter');
+  await log.getByText(/Hello Sam/).waitFor();
+
+  // Escape belongs to the page when focus is outside the docked conversation.
+  await entry.fill('Walk me through an example');
+  const filter = page.locator('#workspace-filter');
+  await filter.focus();
+  await page.keyboard.press('Escape');
+  assert(await dock.isVisible());
+  assert(await filter.evaluate(el => el === document.activeElement));
+  assert.equal(await entry.inputValue(), 'Walk me through an example');
+  assert.equal(await log.getByText(/Hello Sam/).count(), 1);
+
+  // A long answer should open at its beginning and offer a way to its end.
+  await entry.press('Enter');
+  const answer = log.getByText('Step 1. Review the example.', {exact:false});
+  await answer.waitFor();
+  const jump = button(dock, 'Jump to latest');
+  await jump.waitFor();
+  const visible = await transcript.boundingBox();
+  const reply = await answer.boundingBox();
+  assert(reply.y >= visible.y - 1 && reply.y + 20 <= visible.y + visible.height);
+  assert(reply.y + reply.height > visible.y + visible.height);
+  await jump.click();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-manager-transcript]');
+    return el.scrollHeight - el.clientHeight - el.scrollTop <= 1;
+  });
+
+  await page.setViewportSize({width:568, height:320});
+  await page.waitForFunction(() => document.querySelector('#manager-panel')?.matches(':modal'));
+  await dock.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  await entry.fill('One more question');
+  assert((await transcript.boundingBox()).height > 90);
+  for (const control of [entry, button(dock, 'Ask locally')]) {
+    assert(await control.evaluate(el => {
+      const {left, top, right, bottom} = el.getBoundingClientRect();
+      return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight
+        && el.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+    }), 'Composer control should be visible and reachable in landscape');
+  }
+  await page.close();
+}
 
 async function chatgptLogin() {
   const context = await browser.newContext({viewport:{width:375, height:720}, serviceWorkers:'block'});
@@ -163,6 +218,10 @@ async function chatgptLogin() {
     return popup;
   }
 
+  const buttons = await Promise.all([continueLabel, 'Connect a provider'].map(label => button(panel, label).boundingBox()));
+  assert.equal(buttons[0].height, buttons[1].height);
+  assert.equal(buttons[0].y, buttons[1].y);
+  assert(buttons[1].height >= 44 && buttons[1].width >= 44);
   await button(panel, 'Connect a provider').click();
   const primary = button(panel, continueLabel);
   await primary.waitFor();
@@ -239,14 +298,37 @@ async function chatgptLogin() {
   await button(otherPanel, 'Disconnect').click();
   await otherPanel.getByText(/Disconnected/).waitFor();
 
-  await panel.getByLabel('How can I help?').fill('open invitations https://foo.invalid/join#private');
+  const entry = panel.getByLabel('How can I help?');
+  await entry.fill('What model are you?');
+  await panel.getByText('Answered locally').waitFor();
+  await button(panel, 'Ask locally').click();
+  await panel.getByRole('log').getByText(/ChatGPT uses/).waitFor();
+  await page.setViewportSize({width:568, height:320});
+  await entry.fill('open invitations https://foo.invalid/join#private');
+  await panel.getByText('invitations, open', {exact:true}).waitFor();
+  const send = button(panel, 'Send previewed topics');
+  assert(await send.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    return box.bottom <= innerHeight && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  }));
+  await panel.getByRole('button', {name:/Chat mode:/}).click();
+  await button(panel, 'Disconnect').waitFor();
+  await panel.getByRole('link', {name:'Manage usage'}).waitFor();
+  await page.keyboard.press('Escape');
   await button(panel, 'Send previewed topics').click();
   await panel.getByText(/I can’t do that here/).waitFor();
+  const log = panel.getByRole('log');
+  await log.getByText('Topics for ChatGPT').waitFor();
+  assert.doesNotMatch(await log.innerText(), /foo.invalid|#private/);
+  await page.setViewportSize({width:375, height:640});
+  await entry.fill('Show open invitations');
   assert.equal(plans.length, 2);
   assert.deepEqual(plans[1], {...link, operation:'plan', topics:['invitations','open']});
   assert.equal(writes.length, 1);
   await button(panel, 'Disconnect').click();
   await panel.getByText(/Disconnected/).waitFor();
+  assert.equal(await entry.inputValue(), '');
+  await button(panel, continueLabel).waitFor();
   assert.deepEqual(calls.at(-1), {...link, operation:'disconnect', topics:[]});
   await context.close();
 }
@@ -290,6 +372,7 @@ try {
   });
   const dock = desktop.getByRole('dialog', {name:'Manager'});
   await dock.getByText('Workspace overview').waitFor();
+  await dock.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   const bounds = await dock.boundingBox();
   assert.equal(bounds.y, 0);
   assert.equal(bounds.x + bounds.width, 1440);
@@ -375,6 +458,8 @@ try {
   assert.doesNotMatch(await dock.innerText(), /Hello Sam/);
   await desktop.close();
 
+  await conversationLayout();
+
   const reader = await render(320, 'local', []);
   const warning = reader.getByRole('button', {name:/credential expiring within 7 days/});
   await warning.waitFor();
@@ -385,6 +470,13 @@ try {
   const read = await open(reader);
   assert.equal(await button(read, 'New shelf').count(), 0);
   assert.equal(await button(read, 'Connect a provider').count(), 0);
+  await read.getByRole('button', {name:/Scope:/}).click();
+  await read.getByText('Read only', {exact:true}).waitFor();
+  await reader.keyboard.press('Escape');
+  assert(await read.isVisible());
+  await read.getByRole('button', {name:/Workspace overview/}).click();
+  await read.getByRole('log').getByText('1 credential expires within 7 days').waitFor();
+  await button(read, 'Shortcuts').click();
   await button(read, 'Open invitations').click();
   await read.getByText('0 open').waitFor();
   await reader.close();
