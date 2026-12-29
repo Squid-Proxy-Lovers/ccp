@@ -23,7 +23,7 @@ Start the adapter, set `CCP_MANAGER=local` and `CCP_MANAGER_CHAT_SOCKET` to the 
 
 On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. The panel keeps up to 24 messages in memory and clears them on close or scope change. Keep secrets out of messages. Replies can include formatted text and lists. Check important claims against the workspace. Use the shortcuts for current counts and open invitations. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
 
-The external connector uses only the topics shown in the preview. Pairing a provider never sends the local conversation to it.
+Ordinary provider routing uses only the topics shown in the preview. Pairing a provider never sends the local conversation. A delegated task has a separate review step.
 
 ## Manager settings and model selection
 
@@ -32,6 +32,27 @@ Open the **Manager settings** gear at the top of the drawer to manage your conne
 Use the picker beside Send to switch between a configured local model and built-in shortcuts. When connected to a provider, choose **Low**, **Medium** or **High** reasoning effort for task selection. Medium is the default. Update the connector or browser sign-in service alongside the server before selecting Low or High. Older connectors reject those requests. Ask “What model are you?” to see the selected model and effort without making a provider call.
 
 Expand a routed task to see the topics shared with the provider. Counts and invitation details come directly from CCP. Select a result heading to collapse its details. Use **Next page** to continue through invitation results.
+
+## Use a workspace template
+
+Sign in with a workspace key that can create shelves, books and entries. Choose **Use a template**, or type a request such as `Set up a code review for the installer`, `Create a research handoff for release planning` or `Use hill climbing to reduce startup time, runs=5`.
+
+1. Check the suggested template and edit its fields. The panel fills these in locally.
+2. Choose **Preview template** for a dry run. Expand a book to inspect its starter entries.
+3. Choose **Apply template** to create the shelf, books and entries in a single transaction. Open **Context** to browse them. Guidance stays in a draft entry.
+
+The authenticated `POST /api/v1/admin/workspaces/template-preview` and `template-apply` routes use the same built-in manifests as setup. The server renders the plan again and checks the preview, destination and current permissions before applying it. Existing shelves are never overwritten. After an uncertain result, check Context before trying again.
+
+## Delegate a task
+
+Connect ChatGPT, then choose **Delegate task** or type `Delegate a plan for testing the installer on Linux`. After applying a template you can choose **Draft a follow-up task** to start from the fields you supplied.
+
+1. Pick **Planner**, **Reviewer**, **Researcher** or **Analyst**. These are role instructions for the same connected model. Each run works from the text in **Task brief**. It has no repository access, browsing, shell or background worker.
+2. Edit the brief. Keep private data, links and credentials out. **Run task** sends the full approved brief and role to ChatGPT and can use plan credits. A cancelled request may still finish at the provider. There is no automatic retry.
+3. Choose **Ask a reviewer** to prepare a new brief with the draft. You can edit it before approving another call. The reviewer sees only the submitted text.
+4. In an active workspace, choose **Save to book**. Select the shelf and book, edit the entry and choose **Review entry**, then **Confirm save**. This requires permission to create entries. Manager checks the destination again. A provider reply cannot write by itself.
+
+Delegation is available at instance level and in an active workspace with its own workspace key. An instance key inspecting a workspace cannot delegate there. Use **Manager settings** to disconnect. A connection lasts up to 15 minutes and ends in the panel on navigation or reload. Save work before closing the conversation.
 
 ## Optional provider connection
 
@@ -85,9 +106,9 @@ The terminal shows a summary only. The panel receives the completion status. Ful
 
 ### Sign in with ChatGPT
 
-Open Manager and select **Continue with ChatGPT**. In the OpenAI window, sign in and review the account, workspace and plan permission. Return to Manager. It connects automatically and shows **Using ChatGPT plan**. No terminal, pairing code or API key is needed at sign-in.
+Open Manager and select **Continue with ChatGPT**. In the OpenAI window, sign in and review the account, workspace and plan permission. Return to Manager. It connects automatically. Open **Manager settings** to see **Using ChatGPT plan**. No terminal, pairing code or API key is needed at sign-in.
 
-The first connection explains plan usage. Review the topics in the composer before sending a task. Eligible requests use your plan or credits. [Manage usage](https://chatgpt.com/settings/usage) is always available while connected. The model chooses a task from the previewed topics. CCP still checks permissions and asks before making changes.
+The first connection explains plan usage. Review the topics before routing a request or the full brief before delegating a task. Eligible requests use your plan or credits. [Manage usage](https://chatgpt.com/settings/usage) is always available while connected. For ordinary requests, the model chooses a task from the previewed topics. CCP still checks permissions and asks before making changes.
 
 If you close the OpenAI tab early, press **Cancel** in Manager. You can start again immediately. After a cancellation, close any remaining provider tab. A late response cannot connect the cancelled attempt. Select **Disconnect** to end the connection.
 
@@ -126,9 +147,11 @@ Provider connections require a private owner-only directory and socket and outbo
 
 The panel projects a question into a sorted set of allowed topics. For the invitation example, the topics are `invitations, list, open`. CCP receives the provider choice, operation, per-tab nonce, selected workspace ID, topics and non-default plan effort under the normal browser cookie and CSRF checks. The server binds a private socket name to the session, nonce, provider, workspace and current permissions. It rechecks the binding after each exchange. Connector planning frames carry the provider, operation, topics and optional reasoning effort. The browser sign-in broker also checks the origin and session binding. Confirmed CLI reads use a separate frame with an allowlisted read name and server-verified instance and workspace identifiers. The connector uses those IDs locally to check the target.
 
-The provider receives the previewed topics, reasoning effort, fixed classification instructions, a fixed task schema and normal API authentication and request metadata. No raw questions, names, IDs, workspace content, links, credentials from CCP, drafts or results are included. Provider data policies apply to submitted topics. Only a task enum can come back. Manager keeps no persistent chat log. Providers cannot choose command arguments, credentials or targets.
+For classification, the provider receives only previewed topics, effort, fixed instructions and task schema, and ordinary request metadata. The reply selects one allowed action.
 
-The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan`, `skill` and `disconnect`. This route has no write operation. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
+The separate ChatGPT-only `delegate` operation requires an explicit confirmation and an empty topics list. It sends the approved brief (up to 2,000 UTF-8 bytes), role instructions, reasoning effort and answer schema. No previous conversation, stored files or workspace details are attached. Text you put in the brief, including a previous answer you approve for review, is shared. Only a text answer up to 6,000 UTF-8 bytes is accepted. Provider data policies apply. Manager keeps no persistent chat log.
+
+The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan`, `delegate`, `skill` and `disconnect`. No provider operation writes to a workspace. Saving an answer uses the regular confirmed entry creation endpoint. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
 
 ## Offline checks
 

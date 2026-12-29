@@ -18,6 +18,7 @@ use std::{path::Path, sync::Mutex, time::Duration};
 
 mod template;
 use template::Template;
+pub(super) use template::{render, variables};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -123,7 +124,7 @@ fn create_owner(
 
 // Serde also accepts positional arrays for a struct. Setup requires named
 // fields, including an empty JSON object for a status check.
-fn object<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
+pub(super) fn object<T: serde::de::DeserializeOwned>(body: &[u8]) -> Result<T, Error> {
     if !body.trim_ascii_start().starts_with(b"{") {
         return Err(Error::BadRequest);
     }

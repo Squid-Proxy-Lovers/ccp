@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The broker owns OAuth and the loopback callback. The browser can only
-//! start a flow, deliver its one-time proof or use the topic-only protocol.
+//! The broker owns OAuth and the loopback callback. Classification uses
+//! only topics. Sending a brief requires a separate confirmed delegation.
 use super::*;
 
 pub(super) const SOCKET: &str = "chatgpt.sock";
@@ -51,15 +51,23 @@ pub(super) fn exchange(
     ))
     .map_err(|_encoding| Error::Unavailable)?;
     let account = format!("{:x}", Sha256::digest(identity));
-    let frame = request.encode_frame(serde_json::json!({
+    let mut frame = serde_json::json!({
         "provider": request.provider, "operation": request.operation,
         "nonce": request.nonce, "binding": binding.code, "account": account,
         "origin": origin, "topics": request.topics, "proof": request.proof,
-    }))?;
-    let limit = if request.operation == Operation::Prepare {
-        4096
-    } else {
-        256
+    });
+    if let Some(task) = &request.task {
+        frame
+            .as_object_mut()
+            .ok_or(Error::Unavailable)?
+            .insert("task".into(), serde_json::json!(task));
+    }
+    let frame = request.encode_frame(frame)?;
+    let limit = match request.operation {
+        Operation::Prepare => 4096,
+        // Allow JSON escapes in addition to the decoded answer's byte cap.
+        Operation::Delegate => 12 * 1024,
+        _ => 256,
     };
     socket::exchange(&directory.join(SOCKET), &frame, limit, 25)
 }

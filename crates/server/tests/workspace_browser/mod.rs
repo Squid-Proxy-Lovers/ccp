@@ -18,6 +18,7 @@ mod recovery_list;
 mod reported;
 mod settings;
 mod team;
+mod templates;
 mod transfer;
 
 const LOGIN: &str = "/api/v1/admin/session/login";

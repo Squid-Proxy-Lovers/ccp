@@ -5,11 +5,10 @@
 use rusqlite::OptionalExtension;
 
 use super::*;
-use super::{content::NodeWrite, entries::EntryWrite, keys::insert_key};
+use super::{keys::insert_key, templates::seed_workspace};
 use crate::foundation::admin::has_key_role;
 use crate::foundation::{
-    AdminKeyScope, BootstrappedInstance, EntryChange, EntryContent, EntryMutation, IssuedAdminKey,
-    LocalKeyReset, LocalKeyTarget,
+    AdminKeyScope, BootstrappedInstance, IssuedAdminKey, LocalKeyReset, LocalKeyTarget,
 };
 use crate::setup_templates::Manifest;
 
@@ -112,45 +111,6 @@ impl AccessStore<'_> {
             Ok(LocalKeyReset { key, scope, expires_at, revoked_keys: keys.len() })
         })
     }
-}
-
-// A built-in plan is already rendered and bounded. Guidance is an ordinary
-// entry in the first book, never a published instruction. All content belongs
-// to the same transaction as the owner and the one-time key receipt.
-fn seed_workspace(
-    tx: &Transaction<'_>,
-    owner: Actor,
-    workspace: Uuid,
-    plan: Manifest,
-    now: i64,
-) -> anyhow::Result<()> {
-    for shelf in plan.shelves {
-        let parent = NodeWrite::new(&shelf.name, &shelf.description, None)?
-            .create_shelf(tx, owner, workspace, now)?
-            .node;
-        for book in shelf.books {
-            let child = NodeWrite::new(&book.name, &book.description, None)?
-                .create_book(tx, owner, workspace, parent.id, now)?
-                .node;
-            for seed in book.seed_entries {
-                let request = EntryMutation {
-                    operation_id: Uuid::new_v4(),
-                    agent: None,
-                    change: EntryChange::Create {
-                        book_id: child.id,
-                        name: seed.name,
-                        content: EntryContent {
-                            text: seed.text,
-                            description: seed.description,
-                            labels: seed.labels,
-                        },
-                    },
-                };
-                EntryWrite::new(&request)?.apply(tx, owner, workspace, now)?;
-            }
-        }
-    }
-    Ok(())
 }
 
 fn reset_target(tx: &Connection, target: LocalKeyTarget) -> anyhow::Result<(Uuid, AdminKeyScope)> {

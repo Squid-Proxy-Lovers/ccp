@@ -44,7 +44,7 @@
     </div>
   {:else}
     <h3 class="text-base font-semibold tracking-tight">Connect a provider</h3>
-    <p class="text-muted-foreground">The provider sees only the topics you preview and a fixed task list.</p>
+    <p class="text-muted-foreground">Routing shares the topics you preview. {#if signIn}Delegating to ChatGPT shares the brief you approve.{/if}</p>
     {@render signIn?.()}
     <div class="grid gap-1.5">
       <p class="text-xs text-muted-foreground">Pair from the CCP host</p>

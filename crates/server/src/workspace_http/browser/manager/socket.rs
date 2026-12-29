@@ -78,7 +78,9 @@ pub(super) fn transfer<T: serde::de::DeserializeOwned>(
         })
         .map_err(|_timeout| Error::Timeout)?
         .map_err(|_socket| Error::Unavailable)?;
-    if reply.len() > limit {
+    // All Manager replies are JSON objects. Reject positional forms before
+    // Serde can interpret them as tagged variants.
+    if reply.len() > limit || !reply.trim_ascii_start().starts_with(b"{") {
         return Err(Error::Unavailable);
     }
     serde_json::from_slice(&reply).map_err(|_reply| Error::Unavailable)

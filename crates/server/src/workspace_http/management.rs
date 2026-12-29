@@ -15,6 +15,7 @@ use protocol::workspace as api;
 
 mod overview;
 mod read_summary;
+mod templates;
 
 pub(super) fn handles(path: &str) -> bool {
     matches!(
@@ -24,6 +25,8 @@ pub(super) fn handles(path: &str) -> bool {
             | "/api/v1/admin/workspaces/inspect"
             | overview::PATH
             | read_summary::PATH
+            | templates::PREVIEW
+            | templates::APPLY
             | "/api/v1/admin/workspaces/grants"
             | "/api/v1/admin/workspaces/archive"
             | "/api/v1/admin/workspaces/reactivate"
@@ -78,6 +81,7 @@ pub(super) fn dispatch(
         }
         overview::PATH => overview::read(store, actor, input, now),
         read_summary::PATH => read_summary::read(store, actor, input, now),
+        templates::PREVIEW | templates::APPLY => templates::dispatch(store, actor, input, now),
         "/api/v1/admin/workspaces/grants" => grants(store, actor, input, now),
         "/api/v1/admin/workspaces/archive" | "/api/v1/admin/workspaces/reactivate" => {
             let body: api::WorkspaceTarget = decode(&input.body)?;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {asksAboutModel, availableSkills, canSignIn, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
+import {briefError, reviewExcerpt, canDelegate, suggestTask, templateBrief, asksAboutModel, availableSkills, canSignIn, chatSafe, Denied, localPlan, localRequest, managerScope, modelInfo, permitted, preview, propose, visit} from '../crates/server/web/src/manager/manager.ts';
 
 const id = 'ab0918c2-9ac5-4e8a-9e9c-c984332faf01';
 const instance = 'd4c9e895-bbed-42dd-a3d5-68173f62aaac';
@@ -428,4 +428,61 @@ test('Manager sends selected effort only with external plans and omits the defau
   await assert.rejects(visit(app).provider(link, 'plan', 'invitations', 'unsupported'), /effort/);
   await assert.rejects(visit(app).provider(link, 'disconnect', '', 'high'), /effort/);
   assert.equal(calls, 3);
+});
+
+test('delegation is a one-use explicit brief with a single role and no ambient data', async t => {
+  const app = loginPanel(t);
+  const who = {provider:'chatgpt', nonce:crypto.randomUUID()};
+  const task = {role:'planner', brief:'Plan a release rehearsal.', confirmed:true};
+  assert(canDelegate(app, who));
+  assert(!canDelegate(app, link));
+  let calls = 0;
+  app.read = async (path, body) => {
+    calls++;
+    assert.equal(path, '/api/v1/admin/manager');
+    assert.deepEqual(body, {...who, operation:'delegate', effort:'low', workspace_id:id, topics:[], task});
+    return {status:'completed', answer:'1. Check the installer.'};
+  };
+  const request = visit(app);
+  assert.equal(await request.delegate(who, {...task, unknown:'ignored'}, 'low'), '1. Check the installer.');
+  await assert.rejects(request.delegate(who, task, 'low'));
+  for (const patch of [{role:'executor'}, {confirmed:false}, {brief:' '}, {brief:'https://host.invalid/'}, {brief:'é'.repeat(1001)}]) {
+    await assert.rejects(visit(app).delegate(who, {...task, ...patch}, 'low'));
+  }
+  assert.equal(calls, 1);
+  assert.equal(briefError('é'.repeat(1000)), '');
+  app.workspace.archived = true;
+  assert(!canDelegate(app, who));
+});
+
+test('Manager retires a late result and rejects a result carrying an action', async t => {
+  const app = loginPanel(t);
+  const who = {provider:'chatgpt', nonce:crypto.randomUUID()};
+  const task = {role:'reviewer', brief:'Check this proposal.', confirmed:true};
+  app.read = async () => ({status:'completed', answer:'A review', plan:'create_shelf'});
+  await assert.rejects(visit(app).delegate(who, task, 'medium'));
+  const pending = Promise.withResolvers();
+  app.read = () => pending.promise;
+  const result = visit(app).delegate(who, task, 'medium');
+  app.generation++;
+  pending.resolve({status:'completed', answer:'Late answer'});
+  await assert.rejects(result, /retired/);
+});
+
+test('template follow-up briefs use only fields the user provided', () => {
+  const plan = templateBrief({name:'hill-climbing',variables:{objective:'speed up startup',runs:'4',secret:'private'}});
+  assert.equal(plan.role, 'analyst');
+  assert.match(plan.brief, /speed up startup/);
+  assert.match(plan.brief, /4/);
+  assert.doesNotMatch(plan.brief, /private/);
+  assert.equal(templateBrief({name:'code-review',variables:{scope:'the installer'}}).role, 'reviewer');
+  assert.equal(templateBrief({name:'research-handoff',variables:{topic:'QA'}}).role, 'researcher');
+  assert.deepEqual(suggestTask('Delegate a plan for testing'), {role:'planner',brief:'a plan for testing'});
+});
+
+test('a review excerpt is visibly partial and stays inside the UTF-8 budget', () => {
+  const excerpt = reviewExcerpt('Review this draft and identify gaps.\n\n' + '🌊'.repeat(1500));
+  assert.equal(briefError(excerpt), '');
+  assert.match(excerpt, /^Review this excerpt/);
+  assert(excerpt.endsWith('🌊…'));
 });

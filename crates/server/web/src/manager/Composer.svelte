@@ -5,14 +5,14 @@
   import ChatGPT from './ChatGPT.svelte';
 
   let {field = $bindable(), question = $bindable(''), preferences = $bindable(),
-    localModel, selectedModel, provider, topics, modelQuestion, waiting, empty, compact, chatgpt, workspace,
+    localModel, selectedModel, provider, topics, modelQuestion, taskIntent, templateIntent, waiting, empty, compact, chatgpt, workspace,
     shortcuts, onsend, onmode}: {
     compact: boolean; chatgpt: boolean; workspace: boolean;
     field: HTMLTextAreaElement | undefined;
     question: string;
     preferences: ManagerPreferences;
     localModel: string | null; selectedModel: string; provider: string;
-    topics: string[]; modelQuestion: boolean; waiting: boolean; empty: boolean;
+    topics: string[]; modelQuestion: boolean; taskIntent: boolean; templateIntent: boolean; waiting: boolean; empty: boolean;
     shortcuts: Snippet<[() => void]>; onsend: (event: SubmitEvent) => void;
     onmode: (shortcuts: boolean) => void;
   } = $props();
@@ -124,7 +124,11 @@
       placeholder={provider ? 'Describe a task…' : activeChat ? preferences.includeWorkspace ? 'Ask Manager…' : 'Ask without workspace context…' : workspace ? 'Ask about this workspace…' : 'Ask about your workspaces…'}></textarea>
     {#if provider && question.trim()}
       <p class="mx-2 mb-2 text-[13px] leading-5 text-muted-foreground" id="manager-topics">
-        {#if modelQuestion}
+        {#if templateIntent}
+          Preview template in CCP
+        {:else if taskIntent}
+          Review the full brief before sharing
+        {:else if modelQuestion}
           Answered locally
         {:else if topics.length}
           Topics for {provider}
@@ -155,7 +159,7 @@
       {/if}
       <button type="submit" class="ml-auto grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-default disabled:opacity-35 xl:size-9"
         title={preferences.enterSends ? 'Send' : 'Send with Ctrl or ⌘ + Enter'}
-        aria-label={provider && !modelQuestion ? 'Send previewed topics' : 'Ask locally'} disabled={waiting || !question.trim()}>
+        aria-label={templateIntent ? 'Review template' : taskIntent ? 'Review task' : provider && !modelQuestion ? 'Send previewed topics' : 'Ask locally'} disabled={waiting || !question.trim()}>
         <ArrowUp class="size-[18px]" />
       </button>
     </div>
