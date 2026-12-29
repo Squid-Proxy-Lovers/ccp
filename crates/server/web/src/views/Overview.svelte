@@ -108,7 +108,7 @@
 
 <div class="@container page-stack">
   <div class="flex min-h-9 flex-wrap items-center justify-between gap-x-5 gap-y-3">
-    <div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1">
+    <div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 @max-[34rem]:basis-full">
       <h1 id="page-title" tabindex="-1" class="rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Overview</h1>
       {#if overview}
         <time class="flex items-center gap-1.5 text-xs text-muted-foreground" datetime={new Date(overview.generated_at * 1000).toISOString()} title={stamp(overview.generated_at)}>
@@ -178,7 +178,7 @@
         <div class="col-span-full grid grid-cols-subgrid"><Delayed><OverviewSkeleton /></Delayed></div>
       {/if}
       {#if overview && !showReports && !quiet}
-        <ActionBreakdown days={overview.activity} bind:measure />
+        <ActionBreakdown days={overview.activity} bind:measure stacked={overview.writers.length > 2} />
       {/if}
       {#if showReports}
         <Reports {reports} error={reportsError} onopen={() => open('reported')} onretry={() => void loadReports()} />
@@ -186,7 +186,7 @@
       {#if quiet && overview?.access.active_clients && !workspace?.archived}
         <QuietClients wide={!showReports} onopen={() => open('access')} />
       {:else if overview && !quiet}
-        <WritersCard writers={overview.writers} range={overview.days} {writes} wide={!showReports} />
+        <WritersCard writers={overview.writers} range={overview.days} {writes} />
       {/if}
     </div>
   {/if}

@@ -157,3 +157,8 @@
     </dl>
   {/if}
 </section>
+
+<style>
+  /* Keep the summary's height and screen-reader text while inspecting a day. */
+  section:has(:global([data-inline-inspection])) > dl { opacity: 0; }
+</style>

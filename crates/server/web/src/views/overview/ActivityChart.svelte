@@ -82,10 +82,11 @@
       onpointerleave={event => { if (event.pointerType === 'mouse') active = null; }}
       onkeydown={event => { if (event.key === 'Escape') event.currentTarget.blur(); }} />
     {#if active !== null}
-      <!-- A floating readout would cover the selected point on small plots. -->
-      <div aria-hidden="true" class={['pointer-events-none text-xs', width < 400 ? 'mt-4' :
-        ['absolute top-0 z-10 w-44 rounded-lg border bg-popover p-3 shadow-md', x(cursor) > width / 2 ? 'left-0' : 'right-0']]}>
-        <p class="mb-2 font-medium">{dayLabel(day.day, true)} UTC</p>
+      <!-- Small plots use the space reserved for the three summary rows below. -->
+      <div aria-hidden="true" data-inline-inspection={width < 400 ? '' : undefined}
+        class={['pointer-events-none absolute text-xs', width < 400 ? 'inset-x-0 top-full mt-5' :
+          ['top-0 z-10 w-44 rounded-lg border bg-popover p-3 shadow-md', x(cursor) > width / 2 ? 'left-0' : 'right-0']]}>
+        <p class={['font-medium', width < 400 ? 'mb-1' : 'mb-2']}>{dayLabel(day.day, true)} UTC</p>
         <div class={['grid gap-x-4 gap-y-1', width < 400 ? 'grid-cols-2' : 'grid-cols-1']}>
           <div class="flex justify-between font-semibold"><span>Entry writes</span><span>{whole.format(total(day))}</span></div>
           {#each ACTIONS as action (action.key)}
@@ -93,7 +94,7 @@
           {/each}
         </div>
         {#if prior && priorCounts}
-          <p class="mt-2 flex flex-wrap justify-between gap-x-2 text-muted-foreground">
+          <p class={['flex flex-wrap justify-between gap-x-2 text-muted-foreground', width < 400 ? 'mt-1' : 'mt-2']}>
             <span>{dayLabel(prior.day)}</span>
             <span>{whole.format(priorCounts[cursor] ?? 0)} {label.toLowerCase()}</span>
           </p>

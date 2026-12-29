@@ -415,9 +415,26 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   assert.equal(await writers.getByRole('listitem').count(), 1);
   assert.ok((await counts.boundingBox()).x > (await activity.boundingBox()).x);
   await checkMetricLayout();
-  assert.ok((await writers.boundingBox()).width > (await activity.boundingBox()).width);
-
+  // Keep each writer's time and totals beside the name, even for one writer.
   const actions = page.getByRole('region', {name: 'Writes by action'});
+  const writer = writers.getByRole('listitem').first();
+  async function checkWriterLayout() {
+    const name = await writer.locator('bdi').boundingBox();
+    const time = await writer.locator('time').boundingBox();
+    assert.ok(Math.abs(name.x - time.x) < 1);
+    assert.ok(time.y >= name.y + name.height && time.y - name.y - name.height <= 4);
+    assert.match(await writer.innerText(), /4\s+writes/);
+    assert.match(await writer.innerText(), /100%/);
+  }
+  await checkWriterLayout();
+  const byAction = await actions.boundingBox(), ranking = await writers.boundingBox();
+  const sidebar = await counts.boundingBox();
+  assert.equal(ranking.x, sidebar.x);
+  assert.equal(ranking.width, sidebar.width);
+  assert.equal(byAction.x, (await activity.boundingBox()).x);
+  assert.equal(byAction.width, (await activity.boundingBox()).width);
+  assert.equal(ranking.y, byAction.y);
+  assert.equal(ranking.x - (byAction.x + byAction.width), 32);
   const created = actions.getByRole('button', {name: /^Filter by created/});
   await created.click();
   assert.equal(await created.getAttribute('aria-pressed'), 'true');
@@ -437,7 +454,35 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   assert.match(await chart.getAttribute('aria-valuetext'), /Entry writes 0/);
   await chart.press('Escape');
 
+  await page.setViewportSize({width: 430, height: 820});
+  const month = page.getByRole('tab', {name: '30 days'});
+  const held = Promise.withResolvers();
+  const hold = async route => { await held.promise; await route.fallback(); };
+  const endpoint = '**/api/v1/admin/workspaces/overview';
+  await page.route(endpoint, hold);
+  const tabY = (await month.boundingBox()).y;
+  try {
+    await month.click();
+    await chart.waitFor({state: 'hidden'});
+    assert.equal((await month.boundingBox()).y, tabY);
+  } finally {
+    held.resolve();
+    await page.unroute(endpoint, hold);
+  }
+  await chart.and(page.locator('[max="29"]')).waitFor();
+  await compare.waitFor();
   await page.setViewportSize({width: 320, height: 820});
+  await checkWriterLayout();
+  await page.evaluate(() => scrollTo(0, 0));
+  const actionY = (await actions.boundingBox()).y;
+  await chart.focus();
+  const readout = activity.locator('[data-inline-inspection]');
+  await readout.waitFor();
+  assert.equal((await actions.boundingBox()).y, actionY);
+  const box = await readout.boundingBox();
+  assert.ok(box.y + box.height <= actionY);
+  await chart.press('Escape');
+  await readout.waitFor({state: 'hidden'});
   await page.getByRole('tab', {name: '90 days'}).click();
   await chart.and(page.locator('[max="89"]')).waitFor();
   assert.equal(await compare.count(), 0);

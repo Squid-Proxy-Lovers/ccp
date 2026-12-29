@@ -4,39 +4,39 @@
   import {share, whole, type Writer} from './types';
   import ClientMark from '../../components/ClientMark.svelte';
 
-  let {writers, range, writes, wide}: {writers: Writer[]; range: number; writes: number; wide: boolean} = $props();
+  let {writers, range, writes}: {writers: Writer[]; range: number; writes: number} = $props();
 </script>
 
-<section class={['@container/writers min-w-0', wide && 'col-span-full']} aria-label="Top writers">
-  <div class="grid grid-cols-[2rem_minmax(0,1fr)_auto] gap-x-3 @min-[34rem]/writers:grid-cols-[2rem_minmax(0,2fr)_1fr_0.7fr_0.7fr]">
-    <div class="col-span-full grid min-h-9 grid-cols-subgrid items-center text-sm text-muted-foreground">
-      <div class="col-span-full flex items-center justify-between gap-3 @min-[34rem]/writers:col-span-2 @min-[34rem]/writers:justify-start">
-        <h2 class="section-heading text-foreground">Top writers</h2>
-        <span class="tabular">{range} days</span>
-      </div>
-      {#if writers.length}
-        <span aria-hidden="true" class="hidden @min-[34rem]/writers:block">Last write</span>
-        <span aria-hidden="true" class="hidden text-right @min-[34rem]/writers:block">Writes</span>
-        <span aria-hidden="true" class="hidden text-right @min-[34rem]/writers:block">Share</span>
-      {/if}
-    </div>
-    {#if writers.length}
-      <ol class="col-span-full mt-1 grid grid-cols-subgrid gap-y-1">
-        {#each writers as writer (writer.client_id ?? 'admin')}
-          <li class="tabular col-span-full grid min-h-12 grid-cols-subgrid items-center content-center text-sm">
-            <div class="row-span-2 @min-[34rem]/writers:row-span-1"><ClientMark id={writer.client_id} /></div>
-            <bdi class="truncate font-medium" title={writer.label}>{clientLabel(writer.label, writer.client_id)}</bdi>
-            <time class="text-muted-foreground @max-[34rem]/writers:col-start-2 @max-[34rem]/writers:row-start-2 @max-[34rem]/writers:text-xs"
-              datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
-              <span class="sr-only">Last write </span>{relative(writer.last_write_at)}
-            </time>
-            <span class="text-right font-medium">{whole.format(writer.writes)}<span class="@min-[34rem]/writers:sr-only">&nbsp;{writer.writes === 1 ? 'write' : 'writes'}</span></span>
-            <span class="text-right text-muted-foreground @max-[34rem]/writers:text-xs">{share(writer.writes, writes)}<span class="sr-only"> of all writes</span></span>
-          </li>
-        {/each}
-      </ol>
-    {:else}
-      <p class="col-span-full mt-1 flex min-h-12 items-center text-sm text-muted-foreground">No writers in this period.</p>
-    {/if}
+<section class="@container/writers min-w-0" aria-label="Top writers">
+  <div class="flex min-h-9 items-center justify-between gap-3">
+    <h2 class="section-heading">Top writers</h2>
+    <span class="tabular text-sm text-muted-foreground">{range} days</span>
   </div>
+  {#if writers.length}
+    <ol class="mt-2 grid gap-1">
+      {#each writers as writer (writer.client_id ?? 'admin')}
+        <li class="tabular grid min-h-14 grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-3 py-1.5 text-sm">
+          <ClientMark id={writer.client_id} />
+          <div class="grid min-w-0 gap-0.5">
+            <bdi class="truncate font-semibold" title={writer.label}>{clientLabel(writer.label, writer.client_id)}</bdi>
+            <time class="text-xs text-muted-foreground" datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
+              <span class="@max-[19rem]/writers:sr-only">Last wrote&nbsp;</span>{relative(writer.last_write_at)}
+            </time>
+          </div>
+          <div class="grid justify-items-end gap-0.5">
+            <span class="font-medium">{whole.format(writer.writes)} {writer.writes === 1 ? 'write' : 'writes'}</span>
+            <span class="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <svg class="h-1.5 w-10 text-primary-ink @max-[17rem]/writers:w-7" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+                <rect width="100" height="8" rx="4" fill="currentColor" opacity="0.14" />
+                <rect width={writes ? Math.min(100, 100 * writer.writes / writes) : 0} height="8" rx="4" fill="currentColor" />
+              </svg>
+              <span class="min-w-9 text-right">{share(writer.writes, writes)}<span class="sr-only"> of all writes</span></span>
+            </span>
+          </div>
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <p class="mt-2 flex min-h-14 items-center text-sm text-muted-foreground">No writers in this period.</p>
+  {/if}
 </section>
