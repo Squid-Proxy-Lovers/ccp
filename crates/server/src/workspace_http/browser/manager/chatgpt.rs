@@ -51,12 +51,11 @@ pub(super) fn exchange(
     ))
     .map_err(|_encoding| Error::Unavailable)?;
     let account = format!("{:x}", Sha256::digest(identity));
-    let frame = serde_json::to_vec(&serde_json::json!({
+    let frame = request.encode_frame(serde_json::json!({
         "provider": request.provider, "operation": request.operation,
         "nonce": request.nonce, "binding": binding.code, "account": account,
         "origin": origin, "topics": request.topics, "proof": request.proof,
-    }))
-    .map_err(|_encoding| Error::Unavailable)?;
+    }))?;
     let limit = if request.operation == Operation::Prepare {
         4096
     } else {

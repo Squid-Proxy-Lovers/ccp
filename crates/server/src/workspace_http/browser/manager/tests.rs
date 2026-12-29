@@ -271,6 +271,67 @@ mod unix {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_effort_requires_a_plan_and_a_known_string() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        let original = input.body.clone();
+        for effort in [
+            Value::Null,
+            json!(""),
+            json!("xhigh"),
+            json!("High"),
+            json!("low "),
+            json!(1),
+            json!(true),
+            json!(["medium"]),
+            json!({"high":null}),
+        ] {
+            input.body = original.clone();
+            edit(
+                &mut input,
+                json!({"operation":"plan","topics":["grants"],"effort":effort}),
+            );
+            assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+        }
+        for change in [
+            json!({"operation":"prepare"}),
+            json!({"operation":"connect"}),
+            json!({"operation":"connect","provider":"chatgpt","proof":"d".repeat(64)}),
+            json!({"operation":"skill","provider":"codex_cli","skill":"grants"}),
+            json!({"operation":"disconnect"}),
+            json!({"operation":"plan","topics":[]}),
+            json!({"operation":"plan","topics":["private"]}),
+            json!({"operation":"plan","topics":["grants"],"prompt":"private"}),
+        ] {
+            input.body = original.clone();
+            edit(&mut input, change);
+            edit(&mut input, json!({"effort":"low"}));
+            assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_terminal_plans_forward_only_topics_and_optional_effort() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        let reply = json!({"status":"planned","plan":"grants"});
+        for provider in ["claude", "codex", "codex_cli"] {
+            edit(&mut input, json!({"provider":provider}));
+            for effort in [None, Some("low"), Some("medium"), Some("high")] {
+                let mut frame = json!({"provider":provider,"operation":"plan","topics":["grants"]});
+                if let Some(value) = effort {
+                    frame["effort"] = json!(value);
+                }
+                let result = f
+                    .exchange(&mut input, frame.clone(), frame, reply.clone(), || {})
+                    .await
+                    .unwrap();
+                assert_eq!(result, reply);
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn manager_simulated_plans_preserve_scopes_and_retire_on_session_loss() {
         let f = Fixture::new().await;
         let mut workspace = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));

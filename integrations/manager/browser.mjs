@@ -61,6 +61,9 @@ async function render(width, manager, permissions, {localChat, broker, origin = 
       const {question, history} = request.postDataJSON();
       assert.equal(localChat, true);
       assert.ok(!/SECRET/i.test(JSON.stringify(history)));
+      if (question === 'Format this') {
+        return ok({status:'answered',answer:'**Checklist**\n\n- Read the plan\n- Review the result'});
+      }
       if (question === 'Walk me through an example') {
         const steps = Array.from({length:48}, (_, i) => `Step ${i + 1}. Review the example.`);
         return ok({status:'answered', answer:steps.join('\n')});
@@ -102,8 +105,9 @@ async function open(page) {
   const launcher = button(page, 'Open Manager');
   await launcher.focus();
   await launcher.press('Enter');
-  const dialog = page.getByRole('dialog', {name:'Manager'});
+  const dialog = page.getByRole('dialog', {name:'Manager',exact:true});
   await dialog.getByText(/active,|active clients?,/).waitFor();
+  assert.equal((await dialog.locator('#manager-title').boundingBox()).height, 24);
   assert.equal(await page.evaluate(() => document.activeElement.id), 'manager-question');
   // The drawer translates in from the right. Measure its resting position.
   await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
@@ -153,6 +157,10 @@ async function conversationLayout() {
   await page.setViewportSize({width:568, height:320});
   await page.waitForFunction(() => document.querySelector('#manager-panel')?.matches(':modal'));
   await dock.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+  await entry.fill('Format this');
+  await entry.press('Enter');
+  await log.locator('strong').filter({hasText:'Checklist'}).waitFor();
+  assert.equal(await log.getByRole('listitem').count(), 2);
   await entry.fill('One more question');
   assert((await transcript.boundingBox()).height > 90);
   for (const control of [entry, button(dock, 'Ask locally')]) {
@@ -283,15 +291,26 @@ async function chatgptLogin() {
   const usage = 'https://chatgpt.com/settings/usage';
   assert.equal(await notice.getByRole('link', {name:'Manage usage'}).getAttribute('href'), usage);
   await button(notice, 'Got it').click();
+  const picker = panel.getByRole('button', {name:/Chat mode: GPT-6.3 Astra/});
+  await picker.waitFor();
+  const mark = picker.locator('svg[viewBox="0 0 180 180"]');
+  assert.equal(await mark.count(), 1);
+  assert(await mark.locator('path').evaluate(path => path.getBBox().width > 140 && path.getBBox().height > 140));
+  assert.equal(await button(panel,'Disconnect').count(), 0);
+  assert.equal(await panel.locator('form').getByRole('button',{name:'Manager settings'}).count(), 0);
+  await button(panel, 'Manager settings').click();
   await panel.getByText(/Using ChatGPT plan/).waitFor();
   assert.equal(await panel.getByRole('link', {name:'Manage usage'}).getAttribute('href'), usage);
   assert.equal(await button(panel, 'Run CLI skill').count(), 0);
   assert(!(await panel.innerText()).includes(proof));
+  await button(panel, 'Close options').click();
   const link = {provider:'chatgpt', nonce, workspace_id:null};
   assert.deepEqual(calls.filter(call => call.operation === 'connect'), [{...link, operation:'connect', topics:[], proof}]);
   await button(otherPanel, 'Cancel').waitFor();
   first = false;
   await complete(second, 'Approve');
+  await otherPanel.getByRole('button',{name:/Chat mode: GPT-6.3/}).waitFor();
+  await button(otherPanel, 'Manager settings').click();
   await otherPanel.getByText(/Using ChatGPT plan/).waitFor();
   assert.equal(await other.getByRole('dialog', {name:/using your ChatGPT plan/}).count(), 0);
   assert.deepEqual(calls.at(-1), {...link, nonce:otherNonce, operation:'connect', topics:[], proof});
@@ -311,7 +330,13 @@ async function chatgptLogin() {
     const box = el.getBoundingClientRect();
     return box.bottom <= innerHeight && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
   }));
-  await panel.getByRole('button', {name:/Chat mode:/}).click();
+  await picker.click();
+  assert(await panel.getByRole('radio', {name:/medium/i}).isChecked());
+  await panel.locator('[data-compose-menu]').getByText('high', {exact:true}).click();
+  assert(await panel.getByRole('radio', {name:/high/i}).isChecked());
+  await page.keyboard.press('Escape');
+  assert.match(await picker.getAttribute('aria-label'), /high reasoning/);
+  await button(panel, 'Manager settings').click();
   await button(panel, 'Disconnect').waitFor();
   await panel.getByRole('link', {name:'Manage usage'}).waitFor();
   await page.keyboard.press('Escape');
@@ -323,8 +348,9 @@ async function chatgptLogin() {
   await page.setViewportSize({width:375, height:640});
   await entry.fill('Show open invitations');
   assert.equal(plans.length, 2);
-  assert.deepEqual(plans[1], {...link, operation:'plan', topics:['invitations','open']});
+  assert.deepEqual(plans[1], {...link, operation:'plan', effort:'high', topics:['invitations','open']});
   assert.equal(writes.length, 1);
+  await button(panel, 'Manager settings').click();
   await button(panel, 'Disconnect').click();
   await panel.getByText(/Disconnected/).waitFor();
   assert.equal(await entry.inputValue(), '');
@@ -370,8 +396,8 @@ try {
     window.dispatchEvent(new Event('focus'));
     return new Promise(resolve => requestAnimationFrame(() => { button.click(); resolve(); }));
   });
-  const dock = desktop.getByRole('dialog', {name:'Manager'});
-  await dock.getByText('Workspace overview').waitFor();
+  const dock = desktop.getByRole('dialog', {name:'Manager',exact:true});
+  await dock.getByText('Workspace overview',{exact:true}).waitFor();
   await dock.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
   const bounds = await dock.boundingBox();
   assert.equal(bounds.y, 0);
@@ -402,7 +428,7 @@ try {
   await entry.fill('what model are you');
   await entry.press('Enter');
   await dock.getByRole('log').getByText(/Qwen2.5 1.5B Instruct/).waitFor();
-  await button(dock, 'Composer settings').click();
+  await button(dock, 'Manager settings').click();
   await dock.getByText('Detailed', {exact:true}).click();
   await dock.getByRole('switch', {name:'Workspace context'}).click();
   await dock.getByRole('switch', {name:'Enter to send'}).click();
@@ -417,7 +443,7 @@ try {
   assert.equal(body.include_workspace, false);
   assert.deepEqual(body.history, []);
   await dock.getByText('A follow-up answer',{exact:false}).waitFor();
-  await button(dock, 'Composer settings').click();
+  await button(dock, 'Manager settings').click();
   await dock.getByRole('switch', {name:'Enter to send'}).click();
   await dock.getByRole('switch', {name:'Workspace context'}).click();
   await desktop.keyboard.press('Escape');
@@ -435,13 +461,13 @@ try {
   assert.equal(await entry.inputValue(), 'Another question\n');
   await button(dock, 'Ask locally').click();
   await dock.getByText('A follow-up answer',{exact:false}).waitFor();
-  await button(dock, 'Composer settings').click();
+  await button(dock, 'Manager settings').click();
   await desktop.setViewportSize({width:375,height:720});
   await desktop.waitForFunction(() => document.querySelector('#manager-panel')?.matches(':modal'));
-  const options = dock.getByRole('group', {name:'Composer settings'});
+  const options = dock.getByRole('dialog', {name:'Manager settings'});
   await options.waitFor();
   assert(await options.evaluate(el => el.contains(document.activeElement)));
-  const touchTarget = await button(dock, 'Composer settings').boundingBox();
+  const touchTarget = await button(dock, 'Manager settings').boundingBox();
   assert(touchTarget.width >= 44 && touchTarget.height >= 44);
   await desktop.setViewportSize({width:568,height:320});
   await desktop.waitForFunction(() => innerHeight === 320);
@@ -475,10 +501,41 @@ try {
   await reader.keyboard.press('Escape');
   assert(await read.isVisible());
   await read.getByRole('button', {name:/Workspace overview/}).click();
+  const result = read.getByRole('region', {name:'Workspace overview'});
   await read.getByRole('log').getByText('1 credential expires within 7 days').waitFor();
+  assert.equal(await result.locator('dt').count(), 5);
+  assert.deepEqual(await result.locator('dd').allTextContents(), ['2','1','1','1','0']);
+  await result.locator('summary').click();
+  assert(!(await result.getByText('Shelves').isVisible()));
+  await result.locator('summary').click();
+  await result.getByText('Shelves').waitFor();
   await button(read, 'Shortcuts').click();
   await button(read, 'Open invitations').click();
   await read.getByText('0 open').waitFor();
+  // Results are paged, display only suffixes, and retire the previous Next button.
+  const cursor = crypto.randomUUID();
+  const requests = [];
+  await reader.route('**/api/v1/admin/invitations/list', r => {
+    const {after} = r.request().postDataJSON();
+    requests.push(after);
+    return r.fulfill({json:{api_version:1,data:{
+      invitations: after ? [] : [{kind:'initial_group',role:'read_write',secret:'PRIVATE',
+        status:{invitation_id:cursor,uses:1,max_uses:3,revoked:false,expired:false,initial_closed:false,
+          issuer_authorized:true,expires_at:null,target_client_id:null}}],
+      next_cursor:after ? null : cursor,
+    }}});
+  });
+  await button(read, 'Shortcuts').click();
+  await button(read, 'Open invitations').click();
+  const row = read.getByRole('listitem').filter({hasText:'Read/write'});
+  await row.waitFor();
+  assert((await row.innerText()).includes(cursor.slice(-8)));
+  assert(!(await read.innerText()).includes(cursor));
+  assert(!(await read.innerText()).includes('PRIVATE'));
+  await button(read, 'Next page').click();
+  await read.getByText('0 open on this page').waitFor();
+  assert.equal(await button(read, 'Next page').count(), 0);
+  assert.deepEqual(requests, [null, cursor]);
   await reader.close();
 
   const writer = await render(375, 'local', ['create_shelf']);
@@ -522,6 +579,7 @@ try {
   await button(panel, 'Review change').click();
   await button(panel, 'Cancel').click();
   assert.equal(writes.length, 1);
+  await button(panel, 'Manager settings').click();
   await button(panel, 'Disconnect').click();
   await panel.getByText(/Disconnected/).waitFor();
   await chatgptLogin();
@@ -608,7 +666,9 @@ try {
       skillStatus = status;
       await button(drawer, 'Confirm CLI skill').click();
       await drawer.getByText(status === 'disabled' ? /This read is not configured/ : /Connection unconfirmed/).waitFor();
+      await button(drawer, 'Manager settings').click();
       assert.equal(await button(drawer, 'Disconnect').count(), status === 'disabled' ? 1 : 0);
+      await mobile.keyboard.press('Escape');
       assert.deepEqual(skills.at(-1), {...sent, operation:'skill', topics:[], skill:permissions ? 'grants' : 'workspaces'});
     }
     assert.equal(skills.length, before + 3);

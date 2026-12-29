@@ -169,6 +169,10 @@ async fn chatgpt_frame_separates_the_session_from_the_saved_account() {
             json!({"status":"planned","plan":"workspaces"}),
         ),
         (
+            json!({"operation":"plan","topics":["workspaces"],"effort":"high"}),
+            json!({"status":"planned","plan":"workspaces"}),
+        ),
+        (
             json!({"operation":"disconnect"}),
             json!({"status":"disconnected"}),
         ),
@@ -187,14 +191,15 @@ async fn chatgpt_frame_separates_the_session_from_the_saved_account() {
                             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                     );
                 }
-                assert_eq!(
-                    frame,
-                    json!({
-                        "provider":"chatgpt", "operation":request["operation"], "nonce":nonce,
-                        "binding":binding, "account":account, "origin":ORIGIN,
-                        "proof":request["proof"], "topics":request["topics"],
-                    })
-                );
+                let mut expected = json!({
+                    "provider":"chatgpt", "operation":request["operation"], "nonce":nonce,
+                    "binding":binding, "account":account, "origin":ORIGIN,
+                    "proof":request["proof"], "topics":request["topics"],
+                });
+                if let Some(effort) = request.get("effort") {
+                    expected["effort"] = effort.clone();
+                }
+                assert_eq!(frame, expected);
             })
             .await
             .unwrap();

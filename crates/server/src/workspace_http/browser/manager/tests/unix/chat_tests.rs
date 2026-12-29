@@ -256,6 +256,7 @@ async fn chat_rejects_untrusted_fields_secrets_and_oversized_frames() {
         json!({"model":"remote"}),
         json!({"socket":"/tmp/chat"}),
         json!({"provider":"claude"}),
+        json!({"effort":"high"}),
         json!({"context":"client assertion"}),
         json!({"system":"system message"}),
         json!({"response_style":"custom instructions"}),

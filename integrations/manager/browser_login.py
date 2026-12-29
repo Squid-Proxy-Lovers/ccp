@@ -217,8 +217,7 @@ class Broker:
                 login.sign_out(self.revoke, client_id, tokens)
 
     def validate_binding(self, frame):
-        if not isinstance(frame, dict) or set(frame) != FIELDS:
-            raise ValueError
+        connector.validate_fields(frame, FIELDS)
         if frame["provider"] != "chatgpt" or frame["origin"] != self.origin:
             raise PermissionError
         tab, key, account = frame["nonce"], frame["binding"], frame["account"]
@@ -231,7 +230,7 @@ class Broker:
     @staticmethod
     def validate_operation(operation, proof, topics):
         if operation == "plan":
-            connector.inference("codex", topics)  # Check the closed vocabulary before use.
+            connector.validate_topics(topics)
         elif topics != []:
             raise ValueError
         if operation == "connect":
@@ -264,7 +263,8 @@ class Broker:
             self.active.pop(key).close(self.revoke)
             return {"status": "disconnected"}
         if operation == "plan":
-            return {"status": "planned", "plan": active.provider.plan(topics)}
+            plan = active.provider.plan(topics, effort=frame.get("effort", connector.EFFORT))
+            return {"status": "planned", "plan": plan}
         raise ValueError
 
 

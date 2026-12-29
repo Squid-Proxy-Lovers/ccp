@@ -203,13 +203,16 @@ test('manager filters invitation inventory and only projects verified summary fi
     return {invitations, next_cursor: null};
   };
   assert.deepEqual(await visit(app).summary('invitations'), {
-    title: 'Open invitations', details: '1 open', items: ['Individual (Read only) …332faf01'], next: null,
+    title: 'Open invitations', details: '1 open', invitations: [{kind:'Individual', access:'Read only', suffix:'332faf01'}], next: null,
   });
   const stats = {workspace_id: id, writers: [{label: 'private'}], totals: {shelves: 2, entries: 3, books: 4},
     access: {active_clients: 1, pending_invitations: 5, credentials_expiring_within_7d: 2}};
   app.read = async () => stats;
   const summary = await visit(app).summary('overview');
   assert.equal(summary.details, '2 shelves, 4 books, 3 entries');
+  assert.deepEqual(summary.counts, [{label:'Shelves', value:2}, {label:'Books', value:4}, {label:'Entries', value:3}]);
+  assert.deepEqual(summary.access, {active:1, pending:5});
+  assert.equal(summary.warning, '2 credentials expire within 7 days');
   assert.doesNotMatch(JSON.stringify(summary), /private/);
   stats.workspace_id = instance;
   await assert.rejects(visit(app).summary('overview'));
@@ -406,4 +409,23 @@ test('local chat context opt-out omits earlier turns and selects a bounded respo
   const answer = await visit(app).chat('How do I get started?', [{role:'assistant', content:'Sensitive summary'}],
     {style:'concise', includeWorkspace:false});
   assert.equal(answer,'Open Context.');
+});
+
+test('Manager sends selected effort only with external plans and omits the default', async () => {
+  const app = panel();
+  let calls = 0;
+  for (const effort of ['low','medium','high']) {
+    app.read = async (path, body) => {
+      calls++;
+      assert.equal(path, '/api/v1/admin/manager');
+      assert.deepEqual(body, {...link, workspace_id:id, operation:'plan', topics:['invitations'],
+        ...(effort === 'medium' ? {} : {effort})});
+      return {status:'planned', plan:'invitations'};
+    };
+    assert.equal(await visit(app).provider(link, 'plan', 'invitations https://private.test', effort), 'invitations');
+    assert(modelInfo(undefined, false, 'ChatGPT', effort).description.includes(effort + ' effort'));
+  }
+  await assert.rejects(visit(app).provider(link, 'plan', 'invitations', 'unsupported'), /effort/);
+  await assert.rejects(visit(app).provider(link, 'disconnect', '', 'high'), /effort/);
+  assert.equal(calls, 3);
 });

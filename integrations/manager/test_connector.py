@@ -78,6 +78,53 @@ class Tests(unittest.TestCase):
                 self.assertEqual(https.call_count, 2)
                 https.assert_called_with(host, timeout=15)
 
+    @patch("connector.api")
+    def test_effort_is_per_plan_and_only_changes_provider_settings(self, api):
+        topics = ["invitations", "open"]
+        for session, settings in (
+            (connector.Connector("claude", "private"), "output_config"),
+            (connector.Connector("codex", "private"), "reasoning"),
+            (connector.ChatGPT("private"), "reasoning"),
+        ):
+            session.connected = True
+            api.return_value = answer(session.provider)
+            expected = True, {"status": "planned", "plan": "invitations"}
+            self.assertEqual(send(session, "plan", topics), expected)
+            baseline = api.call_args.args[2]
+            self.assertEqual(baseline[settings]["effort"], "medium")
+            for options in ({"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {}):
+                with self.subTest(provider=session.provider, options=options):
+                    api.reset_mock()
+                    self.assertEqual(send(session, "plan", topics, **options), expected)
+                    api.assert_called_once()
+                    config = {**baseline[settings], "effort": options.get("effort", "medium")}
+                    self.assertEqual(api.call_args.args[2], {**baseline, settings: config})
+
+    @patch("connector.api", side_effect=ValueError)
+    def test_rejected_effort_is_not_retried_at_a_different_level(self, api):
+        session = connector.ChatGPT("private")
+        session.connected = True
+        self.assertEqual(
+            send(session, "plan", ["open"], effort="high"), (False, {"status": "unavailable"})
+        )
+        api.assert_called_once()
+        self.assertEqual(api.call_args.args[2]["reasoning"], {"effort": "high"})
+
+    @patch("connector.api")
+    def test_effort_must_be_a_supported_plan_option(self, api):
+        session = connector.Connector("codex", "private")
+        rejected = False, {"status": "unavailable"}
+        self.assertEqual(send(session, "connect", effort="low"), rejected)
+        session.connected = True
+        for effort in (None, "", "High", "max", "low ", 1, True, ["low"], {}):
+            with self.subTest(effort=effort):
+                self.assertEqual(send(session, "plan", ["open"], effort=effort), rejected)
+        self.assertEqual(send(session, "plan", ["open"], effort="high", other=1), rejected)
+        self.assertEqual(send(session, "disconnect", effort="medium"), rejected)
+        self.assertTrue(session.connected)
+        self.assertEqual(session.key, "private")
+        api.assert_not_called()
+
     def test_sonnet_requires_one_text_answer_even_with_thinking(self):
         result = answer("claude")
         for kind in ("thinking", "redacted_thinking"):
@@ -162,12 +209,12 @@ class NativeTests(unittest.TestCase):
                 (True, {"status": "planned", "plan": "guidance"}),
             )
             agent.verify.assert_called_once_with()
-            agent.plan.assert_called_once_with(["guidance"])
+            agent.plan.assert_called_once_with(["guidance"], effort="medium")
             reader.run.assert_not_called()
             self.assertEqual(send(session, "skill", **request), (True, {"status": "ran"}))
             reader.run.assert_called_once_with("guidance", "instance", "workspace")
             terminal.assert_called_with("Workspace guidance revision 4.", flush=True)
-            agent.plan.assert_called_once_with(["guidance"])
+            agent.plan.assert_called_once_with(["guidance"], effort="medium")
             self.assertEqual(send(session, "disconnect"), (False, {"status": "disconnected"}))
             self.assertFalse(send(session, "skill", **request)[0])
             reader.run.assert_called_once()
@@ -188,6 +235,7 @@ class NativeTests(unittest.TestCase):
             {"skill": "delete"},
             {"target": "other"},
             {"topics": ["guidance"]},
+            {"effort": "high"},
             {"argv": ["--confirm"]},
         ):
             self.assertEqual(

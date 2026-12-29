@@ -15,7 +15,17 @@ export const skills = ['grants', 'guidance', 'invitations', 'shelves', 'workspac
 export type Skill = typeof skills[number];
 export type Plan = Read | Change | Skill | 'unknown';
 export type Link = {provider: Provider; nonce: string};
-export type Summary = {title: string; details: string; items?: string[]; warning?: string; next?: string | null};
+export type Summary = {
+  title: string; details: string; warning?: string; next?: string | null;
+  counts?: {label: string; value: number}[];
+  access?: {active: number; pending: number};
+  invitations?: {kind: string; access: string; suffix: string}[];
+};
+export const efforts = ['low', 'medium', 'high'] as const;
+export type Effort = typeof efforts[number];
+export type ManagerPreferences = ChatPreferences & {
+  shortcutsOnly: boolean; pin: boolean; enterSends: boolean; effort: Effort;
+};
 export const endpoint = '/api/v1/admin/manager';
 
 export function native(provider: Provider) {
@@ -67,11 +77,11 @@ export interface ChatPreferences {
 }
 
 // The host knows which adapter it serves. Never ask a model to guess its identity.
-export function modelInfo(localName: string | undefined, local: boolean, provider: string) {
+export function modelInfo(localName: string | undefined, local: boolean, provider: string, effort: Effort = 'medium') {
   const name = localName?.trim();
   if (provider) {
     const model = provider === providers.claude ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
-    return {label: model, description: `${provider} uses ${model} at medium effort to route tasks. Only the previewed topics are shared.`};
+    return {label: model, description: `${provider} uses ${model} at ${effort} effort to route tasks. Only the previewed topics are shared.`};
   }
   if (!local) return {label: 'Shortcuts only', description: 'CCP is using its built-in shortcuts. No AI model is active.'};
   return {
@@ -195,14 +205,17 @@ export function visit(app: App) {
     }
   }
 
-  async function provider(link: Link, operation: 'prepare' | 'connect' | 'plan' | 'disconnect', question = '') {
+  async function provider(link: Link, operation: 'prepare' | 'connect' | 'plan' | 'disconnect', question = '', effort: Effort = 'medium') {
     if (app.session?.manager !== 'connector') throw new Error('Provider access disabled.');
     if (link.provider === 'chatgpt' && (!canSignIn(app) || operation === 'prepare' || operation === 'connect')) {
       throw new Error('Browser sign-in required.');
     }
+    if (!efforts.includes(effort) || (operation !== 'plan' && effort !== 'medium')) throw new Error('Invalid reasoning effort.');
     const topics = operation === 'plan' ? preview(question) : [];
     const result = await read<{pairing?: string; status?: string; plan?: Plan}>(endpoint, {
       provider: link.provider, nonce: link.nonce, workspace_id: activeWorkspace(app)?.id ?? null, operation, topics,
+      // The default keeps the original request compatible with existing connectors.
+      ...(effort !== 'medium' && {effort}),
     });
     if (operation === 'prepare' && result?.pairing && /^[a-f0-9]{32}$/.test(result.pairing)) return result.pairing;
     if (operation === 'connect' && result?.status === 'connected') return 'connected';
@@ -260,6 +273,7 @@ export function visit(app: App) {
       return {
         title: page.next_cursor ? 'First 100 workspaces' : 'Workspaces',
         details: `${page.workspaces.length - archived} active, ${archived} archived`,
+        counts: [{label: 'Active', value: page.workspaces.length - archived}, {label: 'Archived', value: archived}],
       };
     }
     const workspace_id = activeWorkspace(app)!.id;
@@ -270,10 +284,10 @@ export function visit(app: App) {
         && (s.max_uses === null || s.uses < s.max_uses)).map(({kind, role, status}) => {
         if (!isStrictUuid(status.invitation_id)) throw new Error('Invalid invitation.');
         const label = kind === 'initial_group' ? 'Group' : status.target_client_id ? 'Readmission' : 'Individual';
-        return `${label} (${role === 'read' ? 'Read only' : 'Read/write'}) …${status.invitation_id.slice(-8)}`;
+        return {kind: label, access: role === 'read' ? 'Read only' : 'Read/write', suffix: status.invitation_id.slice(-8)};
       });
       return {title: 'Open invitations', details: `${items.length} open${after || page.next_cursor ? ' on this page' : ''}`,
-        items, next: page.next_cursor};
+        invitations: items, next: page.next_cursor};
     }
     const stats = await read<Overview>('/api/v1/admin/workspaces/overview', {workspace_id, days: 1});
     const {shelves, books, entries} = stats.totals;
@@ -281,7 +295,8 @@ export function visit(app: App) {
     if (stats.workspace_id !== workspace_id || ![shelves, books, entries, active_clients, expiring, pending]
       .every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid overview.');
     return {title: 'Workspace overview', details: `${shelves} ${shelves === 1 ? 'shelf' : 'shelves'}, ${books} ${books === 1 ? 'book' : 'books'}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`,
-      items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`],
+      counts: [{label: 'Shelves', value: shelves}, {label: 'Books', value: books}, {label: 'Entries', value: entries}],
+      access: {active: active_clients, pending},
       warning: expiring ? `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days` : undefined};
   }
 

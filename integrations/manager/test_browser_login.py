@@ -181,6 +181,34 @@ class BrowserLoginTests(unittest.TestCase):
             self.api.call_args.args[2]["input"], [{"role": "user", "content": json.dumps(topics)}]
         )
 
+    def test_effort_is_limited_to_plans_and_forwards_to_chatgpt(self):
+        self.reject("prepare", effort="medium")
+        proof = self.authorize()
+        self.reject("connect", proof=proof, effort="high")
+        self.redeem.assert_not_called()
+        self.request("connect", proof=proof)
+        self.api.reset_mock()
+        self.api.return_value = answer("codex")
+        self.reject("disconnect", effort="low")
+        self.revoke.assert_not_called()
+        topics = ["open"]
+        for effort in (None, "max", "HIGH", True, ["low"]):
+            self.reject("plan", topics=topics, effort=effort)
+        self.reject("plan", topics=["private text"], effort="high")
+        self.api.assert_not_called()
+        for options in ({"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {}):
+            with self.subTest(options=options):
+                self.api.reset_mock()
+                self.assertEqual(
+                    self.request("plan", topics=topics, **options),
+                    {"status": "planned", "plan": "invitations"},
+                )
+                self.api.assert_called_once()
+                body = self.api.call_args.args[2]
+                self.assertEqual(body["reasoning"], {"effort": options.get("effort", "medium")})
+                self.assertEqual(body["input"], [{"role": "user", "content": json.dumps(topics)}])
+                self.assertTrue(body["stream"])
+
     def test_unknown_state_and_denied_consent_never_exchange_a_code(self):
         self.prepare()
         self.assertEqual(

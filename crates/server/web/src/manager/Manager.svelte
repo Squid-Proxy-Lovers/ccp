@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onDestroy, tick, untrack} from 'svelte';
   import {MediaQuery} from 'svelte/reactivity';
-  import {MessageCircle, X, SquarePen, ChevronDown, Square, ArrowDown, ArrowUpRight, Layers} from '@lucide/svelte';
+  import {MessageCircle, X, SquarePen, ChevronDown, Square, ArrowDown, ArrowUpRight, Layers, LoaderCircle} from '@lucide/svelte';
   import {app} from '../lib/app.svelte';
   import PixelArt from '../components/PixelArt.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -9,6 +9,10 @@
   import Dialog from '../lib/ui/Dialog.svelte';
   import {beginLogin, LoginError} from './browserLogin';
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
+  import ManagerSettings from './ManagerSettings.svelte';
+  import ChatGPT from './ChatGPT.svelte';
+  import ToolResult from './ToolResult.svelte';
+  import Markdown from '../views/guidance/Markdown.svelte';
   import Composer from './Composer.svelte';
   import ChangeForm from './Change.svelte';
   import Providers from './Providers.svelte';
@@ -16,7 +20,7 @@
   import {
     activeWorkspace, asksAboutModel, availableSkills, canPropose, canSignIn, chatSafe, Denied, localRequest, modelInfo,
     native, permitted, preview, providers, visit,
-    type Change, type ChatPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
+    type Change, type ManagerPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
   } from './manager';
 
   const workspace = $derived(activeWorkspace(app));
@@ -26,8 +30,8 @@
   const compact = new MediaQuery('(max-height: 32rem)');
   const docked = new MediaQuery('(min-width: 80rem)');
   const localModel = $derived(app.session?.manager_chat ? modelInfo(app.session.manager_chat_model, true, '').label : null);
-  let preferences = $state<ChatPreferences & {shortcutsOnly: boolean; pin: boolean; enterSends: boolean}>({
-    style: 'balanced', includeWorkspace: true, shortcutsOnly: false, pin: false, enterSends: true,
+  let preferences = $state<ManagerPreferences>({
+    style: 'balanced', effort: 'medium', includeWorkspace: true, shortcutsOnly: false, pin: false, enterSends: true,
   });
   const localChat = $derived(Boolean(localModel) && !preferences.shortcutsOnly);
   let dialog: HTMLDialogElement;
@@ -36,13 +40,20 @@
   let transcript: HTMLDivElement | undefined = $state();
   let opened = $state(false);
   // Only the local chat history goes to the model. Summaries stay in the view.
-  type Turn = ChatTurn | {role: 'user'; topics: string[]; provider: string} | {role: 'assistant'; summary: Summary};
+  type TopicTurn = {role: 'user'; topics: string[]; provider: string; action?: string};
+  const actionLabels: Partial<Record<string, string>> = {
+    workspaces: 'List workspaces', overview: 'Show workspace overview', invitations: 'Check open invitations',
+    create_workspace: 'New workspace', create_shelf: 'New shelf', grants: 'Check client access',
+    guidance: 'Find guidance', shelves: 'Find shelves',
+  };
+  type Turn = ChatTurn | TopicTurn | {role: 'assistant'; summary: Summary};
   let turns = $state.raw<Turn[]>([]);
   let latestBelow = $state(false);
   const connectors = $derived(app.session?.manager === 'connector');
   const scope = $derived(workspace?.name ?? 'All workspaces');
   let history = $state.raw<ChatTurn[]>([]);
   let loadingIntro = $state(false);
+  let reading = $state<Read>();
 
   let question = $state('');
   const topics = $derived(preview(question));
@@ -62,7 +73,7 @@
   const skills = $derived(pairing ? [] : availableSkills(app, link));
   let offered = $state<Skill>();
   let review = $state.raw<{link: Link; task: ReturnType<typeof visit>; suggested?: Skill} | null>(null);
-  const model = $derived(modelInfo(app.session?.manager_chat_model, localChat, providerName));
+  const model = $derived(modelInfo(app.session?.manager_chat_model, localChat, providerName, preferences.effort));
   let form = $state<Change | null>(null);
   let suggested = $state('');
   let sending = $state(false);
@@ -83,6 +94,7 @@
     closeLogin?.();
     closeLogin = null;
     pending = null;
+    reading = undefined;
     loadingIntro = false;
     offered = undefined;
     review?.task.cancel();
@@ -135,6 +147,7 @@
     } finally {
       if (pending === task) {
         pending = null;
+        reading = undefined;
         loadingIntro = false;
         if (message && !intro && !latestBelow) scrollToLatest();
       }
@@ -176,6 +189,7 @@
   function read(kind: Read, after: string | null = null, intro = false) {
     if (!after) summary = null;
     void run(async task => {
+      reading = kind;
       const result = await task.summary(kind, after).catch(error => {
         if (task.current()) retryRead = {kind, after};
         throw error;
@@ -419,10 +433,14 @@
     question = message = '';
     field?.focus();
     if (connected) {
-      void append({role: 'user', topics: words, provider: providerName});
+      const request: TopicTurn = {role: 'user', topics: words, provider: providerName};
+      void append(request);
       void run(async task => {
-        const plan = await task.provider(connected, 'plan', text);
-        if (task.current()) await show(plan, words);
+        const plan = await task.provider(connected, 'plan', text, preferences.effort);
+        if (!task.current()) return;
+        // Keep only the approved topic names and the resulting action in the transcript.
+        turns = turns.map(turn => turn === request ? {...request, action: actionLabels[plan]} : turn);
+        await show(plan, words);
       }, connected.provider);
       return;
     }
@@ -452,9 +470,8 @@
   }
 
   function changeMode(shortcutsOnly: boolean) {
-    if (waiting || (!link && shortcutsOnly === preferences.shortcutsOnly)) return;
-    if (link) disconnect();
-    else stop();
+    if (waiting || link || shortcutsOnly === preferences.shortcutsOnly) return;
+    stop();
     preferences.shortcutsOnly = shortcutsOnly;
     history = [];
     options = false;
@@ -478,24 +495,13 @@
 <svelte:window onbeforeunload={warnIfSending} onkeydown={escape} onpagehide={() => { if (closeLogin) stop(); }} />
 
 {#snippet signInButton()}
-  <Button class="min-h-11 rounded-full! px-5" disabled={waiting} onclick={signIn}>Continue with ChatGPT</Button>
+  <Button class="min-h-11 rounded-full! bg-black! px-5 text-white! hover:opacity-90 dark:bg-white! dark:text-black!" disabled={waiting} onclick={signIn}>
+    <ChatGPT /> Continue with ChatGPT
+  </Button>
 {/snippet}
 
 {#snippet usage()}
   <a class="underline underline-offset-2" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">Manage usage</a>
-{/snippet}
-
-{#snippet connection()}
-  {#if link}
-    <div class="flex items-center justify-between gap-1 pl-1 text-xs text-muted-foreground">
-      {#if link.provider === 'chatgpt'}
-        <span class="flex flex-wrap gap-x-2">Using ChatGPT plan {@render usage()}</span>
-      {:else}
-        <span>{providerName}{native(link.provider) ? '' : ' API key'}</span>
-      {/if}
-      <Button size="sm" variant="ghost" class="px-2 max-xl:min-h-11" disabled={!!pending} onclick={disconnect}>Disconnect</Button>
-    </div>
-  {/if}
 {/snippet}
 
 {#snippet shortcuts(close: () => void, expanded = false)}
@@ -512,7 +518,9 @@
       <span class="grid gap-0.5">
         <span>{summary?.title ?? (workspace ? 'Workspace overview' : 'Workspaces')}</span>
         {#if summary}
-          <span class="text-[13px] font-normal text-muted-foreground">{summary.items?.[0] ?? summary.details}</span>
+          <span class="text-[13px] font-normal text-muted-foreground">{#if summary.access}
+            {summary.access.active} active {summary.access.active === 1 ? 'client' : 'clients'}, {summary.access.pending} pending {summary.access.pending === 1 ? 'invitation' : 'invitations'}
+          {:else}{summary.details}{/if}</span>
           {#if summary.warning}<span class="text-[13px] font-normal text-warning-text">{summary.warning}</span>{/if}
         {/if}
       </span>
@@ -580,10 +588,10 @@
   oncancel={event => { if (sending) event.preventDefault(); }}
   class="manager-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[var(--manager-width)] overflow-hidden border-l bg-background p-0 text-sm text-foreground backdrop:bg-black/35">
   <div class="flex h-full min-h-0 flex-col [overflow-wrap:anywhere]">
-    <div class="flex h-14 shrink-0 items-center gap-1 pl-4 pr-2 sm:pl-5 sm:pr-3">
-      <h2 id="manager-title" class="section-heading mr-auto">Manager</h2>
+    <div class="flex h-14 shrink-0 items-center gap-0.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
+      <h2 id="manager-title" class="section-heading mr-auto shrink-0">Manager</h2>
       <div class="min-w-0">
-        <Popover label={'Scope: ' + scope} class="w-[min(16rem,calc(100vw-7rem))] text-[13px]"
+        <Popover label={'Scope: ' + scope} class="right-[-5.5rem]! w-[min(16rem,calc(100vw-4rem))] text-[13px]"
           triggerClass="flex w-full min-h-11 items-center gap-1.5 rounded-lg px-2 hover:bg-muted xl:min-h-9">
           {#snippet trigger()}
             {#if workspace}
@@ -591,7 +599,7 @@
             {:else}
               <Layers class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/if}
-            <bdi class="truncate font-medium">{scope}</bdi>
+            <bdi class="truncate font-medium max-[360px]:hidden">{scope}</bdi>
             <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           {/snippet}
           {#snippet children()}
@@ -606,6 +614,10 @@
         <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="New conversation" title="New conversation" disabled={sending} onclick={newChat}>
           <SquarePen aria-hidden="true" />
         </Button>
+      {/if}
+      {#if !form && !review && !options && !closeLogin}
+        <ManagerSettings bind:preferences {connectors} provider={link?.provider} local={localChat && !link}
+          {waiting} oncontext={setContext} onconnect={chooseProvider} ondisconnect={disconnect} />
       {/if}
       <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="Close Manager" title="Close and clear conversation" disabled={sending} onclick={() => dialog.close()}><X /></Button>
     </div>
@@ -635,45 +647,39 @@
               {#each turns as turn}
                 {#if turn.role === 'user'}
                   {#if 'topics' in turn}
-                    <div class="ml-auto max-w-[92%] space-y-1.5 text-right">
-                      <p class="text-xs text-muted-foreground">Topics for {turn.provider}</p>
-                      <ul class="flex flex-wrap justify-end gap-1">
-                        {#each turn.topics as topic}
-                          <li class="rounded-full bg-muted px-3 py-1 text-sm">{topic}</li>
-                        {/each}
-                      </ul>
-                    </div>
+                    <details class="group ml-auto w-fit max-w-[92%] rounded-2xl bg-muted">
+                      <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-3.5 py-2 text-sm focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                        {#if turn.provider === 'ChatGPT'}<span class="text-black dark:text-white"><ChatGPT /></span>{/if}
+                        {turn.action ?? 'Topics for ' + turn.provider}
+                        <ChevronDown class="size-3.5 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                      </summary>
+                      <div class="px-3.5 pb-3 text-[13px] leading-5">
+                        {#if turn.action}<p class="text-muted-foreground">Topics for {turn.provider}</p>{/if}
+                        {turn.topics.join(', ')}
+                      </div>
+                    </details>
                   {:else}
                     <p class="ml-auto w-fit max-w-[88%] rounded-[18px] bg-muted px-4 py-2.5 whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
                   {/if}
                 {:else}
-                  <div class="grid gap-2">
-                    <div class="flex items-center gap-2 text-sm font-semibold">
-                      <PixelArt icon="squid" class="w-4 shrink-0 text-primary-ink" />
-                      {#if 'summary' in turn}
-                        <h3 class="text-base tracking-tight">{turn.summary.title}</h3>
-                      {:else}Manager{/if}
-                    </div>
-                    {#if 'summary' in turn}
-                      <div class="space-y-1 tabular-nums">
-                        <p>{turn.summary.details}</p>
-                        {#each turn.summary.items ?? [] as item}
-                          <p class="text-sm text-muted-foreground">{item}</p>
-                        {/each}
-                        {#if turn.summary.warning}
-                          <p class="text-sm text-warning-text">{turn.summary.warning}</p>
-                        {/if}
+                  {#if 'summary' in turn}
+                    <ToolResult result={turn.summary} {waiting}
+                      next={turn.summary.next && turn.summary === summary && !retryRead ? () => {
+                        read('invitations', turn.summary.next); field?.focus();
+                      } : undefined} />
+                  {:else}
+                    <div class="grid min-w-0 gap-2">
+                      <div class="flex items-center gap-2 text-sm font-semibold">
+                        <PixelArt icon="squid" class="w-4 shrink-0 text-primary-ink" />Manager
                       </div>
-                    {:else}
-                      <p class="whitespace-pre-wrap">{turn.content}</p>
-                    {/if}
-                  </div>
+                      <div class="min-w-0 overflow-x-auto">
+                        <Markdown text={turn.content} />
+                      </div>
+                    </div>
+                  {/if}
                 {/if}
               {/each}
             </div>
-            {#if !options && summary?.next && !retryRead}
-              <Button size="sm" variant="outline" disabled={waiting} onclick={() => { read('invitations', summary?.next); field?.focus(); }}>Next page</Button>
-            {/if}
             {#if offered && !pending}
               <Button variant="outline" class="max-xl:min-h-11" onclick={() => reviewSkill(offered)}>Review {offered} skill</Button>
             {/if}
@@ -691,7 +697,11 @@
             {/if}
             {#if pending}
               <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
-                <span>{closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : loadingIntro ? 'Checking workspace…' : 'Working…'}</span>
+                <span class="flex items-center gap-2">
+                  <LoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
+                  {closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : reading === 'invitations' ? 'Checking invitations…'
+                    : reading === 'workspaces' ? 'Listing workspaces…' : reading ? 'Reading workspace overview…' : 'Working…'}
+                </span>
                 {#if closeLogin}
                   <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
                 {:else if !options}
@@ -715,11 +725,10 @@
 
     {#if !form && !review && !options && !closeLogin}
       <div class="grid max-h-[min(55dvh,calc(100dvh-9.5rem))] shrink-0 gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 [@media(max-height:32rem)]:pb-2">
-        <Composer compact={compact.current} {connection} workspace={!!workspace}
+        <Composer compact={compact.current} chatgpt={link?.provider === 'chatgpt'} workspace={!!workspace}
           bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
-          provider={providerName} {topics} {modelQuestion} {waiting} empty={!turns.length} {connectors}
-          {shortcuts} onsend={ask} onmode={changeMode} oncontext={setContext} onconnect={chooseProvider} />
-        {#if !compact.current}{@render connection()}{/if}
+          provider={providerName} {topics} {modelQuestion} {waiting} empty={!turns.length}
+          {shortcuts} onsend={ask} onmode={changeMode} />
       </div>
     {/if}
   </div>

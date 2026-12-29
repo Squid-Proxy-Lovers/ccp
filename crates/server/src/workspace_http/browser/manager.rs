@@ -102,6 +102,14 @@ enum Operation {
     Disconnect,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -112,7 +120,9 @@ struct Request {
     workspace_id: Option<String>,
     nonce: String,
     topics: Vec<String>,
-    #[serde(default, deserialize_with = "skill::present")]
+    #[serde(default, deserialize_with = "optional_word")]
+    effort: Option<Effort>,
+    #[serde(default, deserialize_with = "optional_word")]
     skill: Option<Skill>,
     #[serde(default, deserialize_with = "present")]
     proof: Option<String>,
@@ -131,6 +141,12 @@ fn word<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
 ) -> Result<T, D::Error> {
     use serde::de::IntoDeserializer;
     T::deserialize(String::deserialize(de)?.into_deserializer())
+}
+
+fn optional_word<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    de: D,
+) -> Result<Option<T>, D::Error> {
+    word(de).map(Some)
 }
 
 // This is the entire classifier vocabulary. Canonical order and uniqueness
@@ -171,6 +187,7 @@ impl Request {
                 .is_some_and(|proof| !chatgpt::proof(proof))
             || self.skill.is_some() != (self.operation == Operation::Skill)
             || (self.skill.is_some() && !matches!(self.provider, Provider::CodexCli))
+            || (self.effort.is_some() && self.operation != Operation::Plan)
             || self.topics.is_empty() == (self.operation == Operation::Plan)
             || self.topics.len() > TOPICS.len()
             || !self.topics.iter().is_sorted_by(|a, b| a < b)
@@ -182,6 +199,17 @@ impl Request {
             return Err(Error::BadRequest);
         }
         Ok(())
+    }
+
+    fn encode_frame(&self, mut frame: serde_json::Value) -> Result<Vec<u8>, Error> {
+        // Preserve the original frame when the caller leaves effort to the connector.
+        if let Some(effort) = &self.effort {
+            frame
+                .as_object_mut()
+                .ok_or(Error::Unavailable)?
+                .insert("effort".into(), serde_json::json!(effort));
+        }
+        serde_json::to_vec(&frame).map_err(|_encoding| Error::Unavailable)
     }
 }
 
