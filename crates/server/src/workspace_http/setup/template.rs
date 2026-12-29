@@ -21,12 +21,20 @@ pub(super) struct Template {
 
 impl Template {
     pub(super) fn render(self) -> Result<Manifest, Error> {
-        let mut plan = builtin(&self.name).map_err(|_unknown| Error::BadRequest)?;
-        let _note = plan
-            .render(self.variables, None)
-            .map_err(|_invalid| Error::BadRequest)?;
-        Ok(plan)
+        render(&self.name, self.variables)
     }
+}
+
+// Setup and workspace management both render only the server's built-ins.
+pub(in crate::workspace_http) fn render(
+    name: &str,
+    variables: Variables,
+) -> Result<Manifest, Error> {
+    let mut plan = builtin(name).map_err(|_unknown| Error::BadRequest)?;
+    let _note = plan
+        .render(variables, None)
+        .map_err(|_invalid| Error::BadRequest)?;
+    Ok(plan)
 }
 
 // Omission means an empty workspace. Reject null and positional arrays for
@@ -51,7 +59,9 @@ pub(super) fn present<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Templat
 
 // An ordinary map deserializer silently accepts duplicate keys, so two
 // clients could disagree about which value the preview represents.
-fn variables<'de, D: Deserializer<'de>>(de: D) -> Result<Variables, D::Error> {
+pub(in crate::workspace_http) fn variables<'de, D: Deserializer<'de>>(
+    de: D,
+) -> Result<Variables, D::Error> {
     struct Unique;
 
     impl<'de> Visitor<'de> for Unique {

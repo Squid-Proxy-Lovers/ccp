@@ -20,7 +20,7 @@ fn authorize() -> String {
 }
 
 impl Fixture {
-    fn broker(&mut self) -> UnixListener {
+    pub(super) fn broker(&mut self) -> UnixListener {
         let directory = self.dir.path().canonicalize().unwrap();
         Arc::get_mut(&mut self.state)
             .unwrap()

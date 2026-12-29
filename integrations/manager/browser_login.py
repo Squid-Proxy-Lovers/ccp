@@ -26,10 +26,12 @@ if __name__ == "__main__":
 
 import chatgpt_login as login
 import connector
+import delegation
 
 SIGN_IN_SECONDS = 600
 SESSION_SECONDS = 900
 MAX_PENDING = 16
+MAX_REQUEST_BYTES = 8192
 FIELDS = {"provider", "operation", "nonce", "binding", "account", "origin", "topics", "proof"}
 FAILURES = (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, RecursionError)
 
@@ -56,6 +58,14 @@ class Connection:
     tokens: dict
     provider: connector.ChatGPT
     deadline: float
+
+    def delegate(self, task, effort):
+        if self.deadline <= time.monotonic():
+            raise PermissionError
+        result = delegation.run(self.provider, task, effort)
+        if self.deadline <= time.monotonic():
+            raise PermissionError
+        return result
 
     def close(self, revoke):
         self.provider.key = None
@@ -217,7 +227,11 @@ class Broker:
                 login.sign_out(self.revoke, client_id, tokens)
 
     def validate_binding(self, frame):
-        connector.validate_fields(frame, FIELDS)
+        if isinstance(frame, dict) and frame.get("operation") == "delegate":
+            if set(frame) not in (FIELDS | {"task"}, FIELDS | {"task", "effort"}):
+                raise ValueError
+        else:
+            connector.validate_fields(frame, FIELDS)
         if frame["provider"] != "chatgpt" or frame["origin"] != self.origin:
             raise PermissionError
         tab, key, account = frame["nonce"], frame["binding"], frame["account"]
@@ -262,10 +276,40 @@ class Broker:
         if operation == "disconnect":
             self.active.pop(key).close(self.revoke)
             return {"status": "disconnected"}
+        if operation == "delegate":
+            return active.delegate(frame["task"], frame.get("effort", connector.EFFORT))
         if operation == "plan":
             plan = active.provider.plan(topics, effort=frame.get("effort", connector.EFFORT))
             return {"status": "planned", "plan": plan}
         raise ValueError
+
+
+def read_frame(stream):
+    raw = stream.read(MAX_REQUEST_BYTES + 1)
+    if len(raw) > MAX_REQUEST_BYTES:
+        raise ValueError
+    frame = json.loads(raw, object_pairs_hook=connector.unique_object)
+    # Only a confirmed assignment needs room for an escaped, 2,000-byte brief.
+    if len(raw) > 2048 and (not isinstance(frame, dict) or frame.get("operation") != "delegate"):
+        raise ValueError
+    return frame
+
+
+def exchange(peer, broker):
+    peer.settimeout(3)
+    try:
+        signal.alarm(21)
+        with peer.makefile("rb") as stream:
+            frame = read_frame(stream)
+        result = broker.handle(frame)
+    except PermissionError:
+        result = {"status": "denied"}
+    except FAILURES:
+        result = {"status": "unavailable"}
+    finally:
+        signal.alarm(0)
+    with suppress(OSError):
+        peer.sendall(json.dumps(result, ensure_ascii=False).encode())
 
 
 def serve(directory, broker):
@@ -284,24 +328,7 @@ def serve(directory, broker):
                 except TimeoutError:
                     continue
                 with peer:
-                    peer.settimeout(3)
-                    try:
-                        signal.alarm(21)
-                        with peer.makefile("rb") as stream:
-                            raw = stream.read(2049)
-                        if len(raw) > 2048:
-                            raise ValueError
-                        result = broker.handle(
-                            json.loads(raw, object_pairs_hook=connector.unique_object)
-                        )
-                    except PermissionError:
-                        result = {"status": "denied"}
-                    except FAILURES:
-                        result = {"status": "unavailable"}
-                    finally:
-                        signal.alarm(0)
-                    with suppress(OSError):
-                        peer.sendall(json.dumps(result).encode())
+                    exchange(peer, broker)
         finally:
             path.unlink(missing_ok=True)
 

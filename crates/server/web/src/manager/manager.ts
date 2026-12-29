@@ -81,7 +81,7 @@ export function modelInfo(localName: string | undefined, local: boolean, provide
   const name = localName?.trim();
   if (provider) {
     const model = provider === providers.claude ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
-    return {label: model, description: `${provider} uses ${model} at ${effort} effort to route tasks. Only the previewed topics are shared.`};
+    return {label: model, description: `${provider} uses ${model} at ${effort} effort to route tasks. Delegated tasks require a separate brief.`};
   }
   if (!local) return {label: 'Shortcuts only', description: 'CCP is using its built-in shortcuts. No AI model is active.'};
   return {
@@ -91,6 +91,68 @@ export function modelInfo(localName: string | undefined, local: boolean, provide
   };
 }
 
+export const taskRoles = {
+  planner: {name: 'Planner', hint: 'Turn a goal into a plan with milestones and acceptance checks.'},
+  reviewer: {name: 'Reviewer', hint: 'Check a proposal for gaps and suggest fixes.'},
+  researcher: {name: 'Researcher', hint: 'Separate evidence from assumptions and identify open questions.'},
+  analyst: {name: 'Analyst', hint: 'Compare options or design a measurable experiment.'},
+};
+export type TaskRole = keyof typeof taskRoles;
+export type Brief = {role: TaskRole; brief: string};
+
+export function canDelegate(app: App, link: Link | null) {
+  if (link?.provider !== 'chatgpt' || !canSignIn(app)) return false;
+  const workspace = activeWorkspace(app);
+  return app.instanceScope ? !workspace : !!workspace && !workspace.archived;
+}
+
+export function briefError(brief: string) {
+  if (!brief.trim()) return 'Describe the task.';
+  if (new TextEncoder().encode(brief.trim()).length > 2000) return 'Shorten the brief to 2,000 bytes or less.';
+  if (!chatSafe(brief.trim())) return 'Use plain text. Remove links, keys, private codes and markup.';
+  return '';
+}
+
+// An excerpt is always chosen explicitly, marked as partial and editable.
+export function reviewExcerpt(text: string) {
+  const label = 'Review this excerpt from a longer draft.\n\n';
+  let size = label.length;
+  let result = '';
+  const encoder = new TextEncoder();
+  for (const char of text.replace(/^Review this draft and identify gaps\.\s*/, '').trim()) {
+    size += encoder.encode(char).length;
+    if (size > 1996) break;
+    result += char;
+  }
+  return label + result.trimEnd() + '…';
+}
+
+export function suggestTask(text: string): Brief {
+  const role = /\b(review|reviewer|critique|audit|evaluate)\b/i.test(text) ? 'reviewer'
+    : /\b(research|researcher|evidence|synthesi[sz]e)\b/i.test(text) ? 'researcher'
+    : /\b(analy[sz]e|analyst|compare|experiment|benchmark)\b/i.test(text) ? 'analyst' : 'planner';
+  return {role, brief: text.replace(/^\/?delegate\b\s*:?\s*/i, '').trim()};
+}
+
+export type AppliedTemplate = {name: string; variables: Record<string, string>};
+
+// Generate an editable handoff from the user's fields only. No stored content
+// or workspace metadata is included, even after a successful template write.
+export function templateBrief({name, variables}: AppliedTemplate): Brief {
+  if (name === 'research-handoff') return {role: 'researcher',
+    brief: 'Draft a research brief on ' + (variables.topic || 'the investigation')
+      + '. Include the decision to make, key questions, scope and the evidence needed. Flag unknowns.'};
+  if (name === 'code-review') return {role: 'reviewer',
+    brief: 'Create a review checklist for ' + (variables.scope || 'the current changes')
+      + '. Cover correctness, architecture, tests and performance. Include a way to verify each finding.'};
+  const parameters = [variables.runs && 'Runs per experiment: ' + variables.runs,
+    variables.eval_command && 'Evaluation command: ' + variables.eval_command,
+    variables.noise_floor && 'Baseline variability: ' + variables.noise_floor,
+    variables.constraints && 'Constraints: ' + variables.constraints].filter(Boolean);
+  return {role: 'analyst', brief: ['Design an experiment to ' + variables.objective + '.',
+    ...parameters, 'Specify a baseline, a first change and the decision rule.'].join('\n')};
+}
+
 export function asksAboutModel(text: string) {
   return /\b(?:what|which|whose)\s+(?:(?:ai|language|local|chat|llm|model)\s+){0,2}(?:model|llm|ai)\s+(?:is|are|do|am|does|runs?|powers?)\b|\b(?:your|active|current) (?:ai )?model\b|^\/?model[?!.]*$/i.test(text.trim());
 }
@@ -98,8 +160,12 @@ export function asksAboutModel(text: string) {
 // Keep credentials, private links and codes out of the transcript and local model.
 // The external classifier still accepts only the canonical topic vocabulary.
 export function chatSafe(text: string) {
+  return text.length <= 2000 && plainText(text);
+}
+
+function plainText(text: string) {
   const compact = text.replace(/\s+/g, '');
-  return Boolean(compact) && text.length <= 2000
+  return Boolean(compact) && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(text)
     && !/[<>{}\x60\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(text)
     && !/(?:ccp[_:]|:\/\/|www\.|(?:join|recover)#|\/api\/v1\/|bearer|csrf|-----begin|api[_-]key|sk-|%2f|%5f|(?:authorization|cookie|password|secret|token|key)[:=])/i.test(compact)
     && !/[0-9a-f]{32}/i.test(compact.replaceAll('-', ''));
@@ -231,6 +297,26 @@ export function visit(app: App) {
     throw new Error('Unavailable.');
   }
 
+  // The only path that can send a brief to a provider. Caller review is bound
+  // to the chosen link, role, effort and exact text, and is never auto-retried.
+  let delegated = false;
+  async function delegate(link: Link, task: Brief & {confirmed: true}, effort: Effort) {
+    if (delegated || !current() || !canDelegate(app, link) || task.confirmed !== true ||
+        !Object.hasOwn(taskRoles, task.role) || !efforts.includes(effort) ||
+        typeof task.brief !== 'string' || briefError(task.brief)) throw new Error('Invalid task.');
+    delegated = true;
+    const result = await read<{status: string; answer?: string}>(endpoint, {
+      provider: 'chatgpt', operation: 'delegate', nonce: link.nonce, workspace_id: activeWorkspace(app)?.id ?? null,
+      topics: [], ...(effort !== 'medium' && {effort}),
+      task: {role: task.role, brief: task.brief.trim(), confirmed: true},
+    });
+    if (result?.status === 'denied') throw new Denied();
+    if (!canDelegate(app, link) || result?.status !== 'completed' || Object.keys(result).length !== 2 ||
+        typeof result.answer !== 'string' || new TextEncoder().encode(result.answer).length > 6000 ||
+        !plainText(result.answer)) throw new Error('Task response unavailable.');
+    return result.answer.trim();
+  }
+
   // A separate action, never a consequence of classification. No arguments,
   // topics or output can pass through the skill selector.
   async function skill(link: Link, name: Skill) {
@@ -300,7 +386,7 @@ export function visit(app: App) {
       warning: expiring ? `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days` : undefined};
   }
 
-  return {current, cancel: () => { live = false; }, summary, login, provider, skill, chat};
+  return {current, cancel: () => { live = false; }, summary, login, provider, delegate, skill, chat};
 }
 
 export class Denied extends Error {}

@@ -48,6 +48,7 @@ mod unix {
     use super::*;
     mod chat_tests;
     mod chatgpt_tests;
+    mod delegate_tests;
     use crate::foundation::{
         AdminAppointment, BootstrappedInstance, InitialOwner, PermissionTarget,
     };

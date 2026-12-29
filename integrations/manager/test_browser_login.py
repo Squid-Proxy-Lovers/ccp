@@ -5,6 +5,7 @@ import http.client
 import io
 import json
 import re
+import socket
 import sys
 import tempfile
 import time
@@ -208,6 +209,136 @@ class BrowserLoginTests(unittest.TestCase):
                 self.assertEqual(body["reasoning"], {"effort": options.get("effort", "medium")})
                 self.assertEqual(body["input"], [{"role": "user", "content": json.dumps(topics)}])
                 self.assertTrue(body["stream"])
+
+    def test_delegate_requires_the_existing_tab_and_account(self):
+        task = {"role": "planner", "brief": "Plan the rollout", "confirmed": True}
+        self.reject("delegate", task=task)
+        proof = self.authorize()
+        self.reject("delegate", task=task)
+        self.api.assert_not_called()
+        self.request("connect", proof=proof)
+        for changes in (
+            {"binding": "f" * 32},
+            {"nonce": str(uuid.uuid4())},
+            {"origin": "https://localhost:8443"},
+            {"account": "d" * 64},
+            {"provider": "codex"},
+        ):
+            self.reject("delegate", task=task, **changes)
+        self.request("disconnect")
+        self.reject("delegate", task=task)
+        self.connect(first=False)
+        with patch.object(b, "time") as clock:
+            clock.monotonic.return_value = time.monotonic() + b.SESSION_SECONDS + 1
+            self.reject("delegate", task=task)
+        self.assertEqual(self.api.call_count, 2)  # Model checks only.
+
+    def test_delegate_drops_an_answer_after_expiry(self):
+        self.connect()
+        task = {"role": "analyst", "brief": "Compare the designs", "confirmed": True}
+
+        def delayed_answer(*_args, **_kwargs):
+            self.broker.active[self.frame["binding"]].deadline = 0
+            return answer("codex", '{"answer":"Check the sample."}')
+
+        self.api.side_effect = delayed_answer
+        self.reject("delegate", task=task)
+        self.assertEqual(self.api.call_count, 2)
+
+    def test_delegation_socket_preserves_utf8_and_hides_errors(self):
+        self.connect()
+        task = {"role": "planner", "brief": "é" * 1000, "confirmed": True}
+        frame = {**self.frame, "operation": "delegate", "task": task}
+
+        def exchange():
+            client, peer = socket.socketpair()
+            with client, peer, patch.object(b.signal, "alarm"):
+                client.sendall(json.dumps(frame).encode())
+                client.shutdown(socket.SHUT_WR)
+                b.exchange(peer, self.broker)
+                peer.shutdown(socket.SHUT_WR)
+                with client.makefile("rb") as stream:
+                    data = stream.read(12 * 1024 + 1)
+            self.assertLessEqual(len(data), 12 * 1024)
+            return json.loads(data)
+
+        for text in ("é" * 3000, '"' * 6000):
+            self.api.return_value = answer("codex", json.dumps({"answer": text}))
+            self.assertEqual(exchange(), {"status": "completed", "answer": text})
+        self.api.side_effect = TimeoutError("simulated-timeout")
+        self.assertEqual(exchange(), {"status": "unavailable"})
+        self.api.side_effect = PermissionError("simulated-refusal")
+        self.assertEqual(exchange(), {"status": "denied"})
+        self.assertEqual(self.api.call_count, 5)
+        self.assertNotIn("simulated-", self.logs.getvalue())
+
+    def test_delegate_requires_explicit_confirmation_and_exact_fields(self):
+        proof = self.connect()
+        task = {"role": "planner", "brief": "Plan the rollout", "confirmed": True}
+        self.reject("delegate")
+        self.reject("delegate", task=task, topics=["open"])
+        self.reject("delegate", task=task, proof=proof)
+        self.reject("delegate", task=task, history=[])
+        self.reject("plan", task=task, topics=["open"])
+        self.reject("disconnect", task=task)
+        for effort in (None, True, "max", ["medium"]):
+            self.reject("delegate", task=task, effort=effort)
+        for invalid in (
+            None,
+            [],
+            {"role": "planner", "brief": "Plan the rollout"},
+            {**task, "confirmed": False},
+            {**task, "confirmed": 1},
+            {**task, "confirmed": "true"},
+            {**task, "role": "admin"},
+            {**task, "role": ["planner"]},
+            {**task, "brief": " not trimmed"},
+            {**task, "brief": "é" * 1001},
+            {**task, "context": "additional information"},
+        ):
+            self.reject("delegate", task=invalid)
+        self.api.assert_called_once()
+
+    def test_delegate_sends_only_the_confirmed_brief_and_fixed_role(self):
+        self.connect()
+        brief = "Review the pilot.\nFour of ten users reported delays."
+        text = "## Evidence\n- Four reports.\n## Next step\n- Check reporting coverage."
+        self.api.return_value = answer("codex", json.dumps({"answer": text}))
+        for role, options in (
+            ("planner", {}),
+            ("reviewer", {"effort": "high"}),
+            ("researcher", {"effort": "medium"}),
+            ("analyst", {"effort": "low"}),
+        ):
+            self.api.reset_mock()
+            task = {"role": role, "brief": brief, "confirmed": True}
+            result = self.request("delegate", task=task, **options)
+            self.assertEqual(result, {"status": "completed", "answer": text})
+            self.api.assert_called_once()
+            provider, key, body = self.api.call_args.args
+            self.assertEqual((provider, key), ("codex", "simulated-access"))
+            self.assertEqual(
+                set(body),
+                {"model", "input", "reasoning", "instructions", "text", "stream", "store"},
+            )
+            self.assertEqual(body["model"], b.connector.MODELS["codex"][1])
+            self.assertEqual(body["input"], [{"role": "user", "content": brief}])
+            self.assertEqual(body["reasoning"], {"effort": options.get("effort", "medium")})
+            self.assertEqual(
+                body["instructions"], b.delegation.INSTRUCTIONS + b.delegation.ROLES[role]
+            )
+            self.assertTrue(body["stream"])
+            self.assertFalse(body["store"])
+            fmt = body["text"]["format"]
+            self.assertTrue(fmt["strict"])
+            self.assertEqual(fmt["schema"]["required"], ["answer"])
+            self.assertFalse(fmt["schema"]["additionalProperties"])
+            for field in ("origin", "account", "nonce", "binding"):
+                self.assertNotIn(self.frame[field], json.dumps(body))
+        for value in ("reported delays", "reporting coverage"):
+            self.assertNotIn(value, self.logs.getvalue())
+            for path in self.directory.rglob("*.json"):
+                self.assertNotIn(value, path.read_text())
 
     def test_unknown_state_and_denied_consent_never_exchange_a_code(self):
         self.prepare()

@@ -1,37 +1,16 @@
 <script module lang="ts">
-  import type {PixelIcon} from './PixelArt.svelte';
-
-  type Field = {key: string; label: string; hint: string; required?: boolean};
-  type Starter = {name: string; label: string; icon: PixelIcon; description: string; fields: Field[]};
-  type Book = {name: string; description: string; seed_entries: {name: string; description?: string; text: string; labels: string[]}[]};
-  type Shelf = {name: string; books: Book[]};
+  import type {Starter, Field, Shelf} from './templateFields';
   export type Selection = Pick<Starter, 'label' | 'icon'> & {
     template: {name: string; variables: Record<string, string>}; shelf: string;
   };
-
-  // Only the setup questions live here. The server renders the same plans as the CLI.
-  const starters: Starter[] = [
-    {name: 'empty', label: 'Blank workspace', icon: 'squid', description: 'Organize your own shelves and books.', fields: []},
-    {name: 'code-review', label: 'Code review', icon: 'search', description: 'Check changes and verify findings.',
-      fields: [{key: 'scope', label: 'What are you reviewing?', hint: 'Current changes'}]},
-    {name: 'research-handoff', label: 'Research handoff', icon: 'book', description: 'Collect evidence and open questions.',
-      fields: [{key: 'topic', label: 'Research topic', hint: 'Investigation'}]},
-    {name: 'hill-climbing', label: 'Hill climbing', icon: 'peaks', description: 'Compare experiments against a baseline.',
-      fields: [
-        {key: 'objective', label: 'What do you want to improve?', hint: 'Reduce build time', required: true},
-        {key: 'eval_command', label: 'Evaluation command', hint: 'e.g. time make build'},
-        {key: 'runs', label: 'Runs per experiment', hint: '3'},
-        {key: 'noise_floor', label: 'Baseline variability', hint: 'e.g. 2%'},
-        {key: 'constraints', label: 'Constraints', hint: 'Keep the test data fixed'},
-      ]},
-  ];
 </script>
 
 <script lang="ts">
   import {onMount, tick} from 'svelte';
-  import {ArrowLeft, BookOpen, Check, ChevronDown, ChevronRight, CircleAlert, Eye, Info} from '@lucide/svelte';
+  import {ArrowLeft, Check, ChevronDown, ChevronRight, CircleAlert, Eye} from '@lucide/svelte';
   import Button from '../lib/ui/Button.svelte';
-  import Popover from '../lib/ui/Popover.svelte';
+  import TemplateShelf from './TemplateShelf.svelte';
+  import {starters, templateSelection} from './templateFields';
   import Input from '../lib/ui/Input.svelte';
   import {setupRequest, SetupError} from '../lib/setup.js';
   import PixelArt from './PixelArt.svelte';
@@ -46,7 +25,6 @@
   let busy = $state(false);
   let error = $state('');
   let title: HTMLHeadingElement;
-  const count = $derived(shelf?.books.reduce((n, book) => n + book.seed_entries.length, 0) ?? 0);
 
   async function focusTitle() {
     await tick();
@@ -70,20 +48,12 @@
     void focusTitle();
   }
 
-  function selection(item: Starter) {
-    const variables: Record<string, string> = {};
-    for (const {key} of item.fields) {
-      const value = values[key]?.trim();
-      if (value) variables[key] = value;
-    }
-    return {name: item.name, variables};
-  }
   async function preview() {
     if (!selected || busy || shelf) return;
     busy = true;
     error = '';
     try {
-      const plan = await setupRequest('preview', selection(selected));
+      const plan = await setupRequest('preview', templateSelection(selected, values));
       shelf = plan.shelves[0];
       void focusTitle();
     } catch (cause) {
@@ -93,7 +63,7 @@
   }
   function accept() {
     if (!selected || !shelf) return;
-    onchoose({template: selection(selected), shelf: shelf.name, label: selected.label, icon: selected.icon});
+    onchoose({template: templateSelection(selected, values), shelf: shelf.name, label: selected.label, icon: selected.icon});
   }
 </script>
 
@@ -115,44 +85,7 @@
   <p role="status" class="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
     <Eye class="size-4 text-primary-ink" aria-hidden="true" /> Dry run. Nothing has been created.
   </p>
-  <div class="mt-7 flex items-center gap-3">
-    <PixelArt icon={selected.icon} class="w-8 shrink-0 text-primary-ink" />
-    <div class="min-w-0">
-      <h2 class="text-lg font-medium [overflow-wrap:anywhere]">{shelf.name}</h2>
-      <p class="text-sm text-muted-foreground">{shelf.books.length} books and {count} starter notes</p>
-    </div>
-  </div>
-  <div class="mt-4 grid gap-0.5">
-    {#each shelf.books as book (book.name)}
-      <details class="group">
-        <summary class="-mx-2 flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-md px-2 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-          <BookOpen class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span class="min-w-0 flex-1 font-medium capitalize [overflow-wrap:anywhere]">{book.name}</span>
-          <span class="text-sm text-muted-foreground">{book.seed_entries.length} {book.seed_entries.length === 1 ? 'note' : 'notes'}</span>
-          <ChevronDown class="size-4 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <div class="space-y-3 pb-4 pl-7 text-sm leading-relaxed [overflow-wrap:anywhere]">
-          <p class="text-muted-foreground">{book.description}</p>
-          {#each book.seed_entries as note (note.name)}
-            <section>
-              <div class="flex items-center justify-between gap-2">
-                <h3 class="font-medium">{note.name}</h3>
-                {#if note.description}
-                  <Popover label={'About ' + note.name} class="w-56 max-w-[calc(100vw-6rem)] p-3 shadow-sm"
-                    triggerClass="-my-2 grid size-9 place-items-center rounded-md text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground">
-                    {#snippet trigger()}<Info class="size-4" aria-hidden="true" />{/snippet}
-                    {#snippet children()}<p>{note.description}</p>{/snippet}
-                  </Popover>
-                {/if}
-              </div>
-              <p class="mt-1 whitespace-pre-wrap text-muted-foreground">{note.text}</p>
-              {#if note.labels?.length}<p class="mt-1 text-xs text-primary-ink">{note.labels.join(', ')}</p>{/if}
-            </section>
-          {/each}
-        </div>
-      </details>
-    {/each}
-  </div>
+  <div class="mt-7"><TemplateShelf {shelf} {selected} /></div>
   <Button id="use-template" class="mt-6 h-11 w-full" onclick={accept}>Use this template <Check aria-hidden="true" /></Button>
 {:else if selected}
   <p class="mt-2 text-muted-foreground">{selected.description}</p>

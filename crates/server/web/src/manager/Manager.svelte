@@ -13,11 +13,17 @@
   import ChatGPT from './ChatGPT.svelte';
   import ToolResult from './ToolResult.svelte';
   import Markdown from '../views/guidance/Markdown.svelte';
+  import Delegate from './Delegate.svelte';
+  import Template from './Template.svelte';
+  import {canUseTemplate, detectTemplate} from './template';
+  import SaveAnswer from './SaveAnswer.svelte';
+  import {canSaveAnswer} from './saveAnswer';
   import Composer from './Composer.svelte';
   import ChangeForm from './Change.svelte';
   import Providers from './Providers.svelte';
   import SkillReview from './Skill.svelte';
   import {
+    canDelegate, suggestTask, taskRoles, templateBrief, type TaskRole, type Brief, type AppliedTemplate,
     activeWorkspace, asksAboutModel, availableSkills, canPropose, canSignIn, chatSafe, Denied, localRequest, modelInfo,
     native, permitted, preview, providers, visit,
     type Change, type ManagerPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
@@ -46,7 +52,8 @@
     create_workspace: 'New workspace', create_shelf: 'New shelf', grants: 'Check client access',
     guidance: 'Find guidance', shelves: 'Find shelves',
   };
-  type Turn = ChatTurn | TopicTurn | {role: 'assistant'; summary: Summary};
+  type Turn = ChatTurn | {role: 'user'; brief: string; specialist: TaskRole} | {role: 'assistant'; content: string; specialist: TaskRole}
+    | {role: 'assistant'; applied: AppliedTemplate} | TopicTurn | {role: 'assistant'; summary: Summary};
   let turns = $state.raw<Turn[]>([]);
   let latestBelow = $state(false);
   const connectors = $derived(app.session?.manager === 'connector');
@@ -74,11 +81,79 @@
   let offered = $state<Skill>();
   let review = $state.raw<{link: Link; task: ReturnType<typeof visit>; suggested?: Skill} | null>(null);
   const model = $derived(modelInfo(app.session?.manager_chat_model, localChat, providerName, preferences.effort));
-  let form = $state<Change | null>(null);
+  let form = $state<Change | 'template' | 'save' | 'delegate' | null>(null);
   let suggested = $state('');
   let sending = $state(false);
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let options = $state(false);
+
+  const templates = $derived(canUseTemplate(app));
+  const delegateEnabled = $derived(canDelegate(app, link));
+  const hasTaskIntent = $derived(/^\/?(delegate|run (?:a )?task|ask (?:a |the )?(?:planner|researcher|reviewer|analyst))\b/i.test(question.trim()));
+  const templateIntent = $derived(!hasTaskIntent && detectTemplate(question.trim()));
+  const taskIntent = $derived(delegateEnabled && !modelQuestion && !templateIntent
+    && (hasTaskIntent || !topics.length || /^(?:please )?(?:draft|plan|review|research|analy[sz]e|compare|write)\b/i.test(question.trim())));
+  let assignment = $state.raw<Brief | null>(null);
+  let saving = $state.raw<{answer: string; title: string} | null>(null);
+  let running = $state<TaskRole>();
+
+  function openForm(next: 'template' | 'delegate' | 'save') {
+    stop();
+    form = next;
+    message = '';
+    void tick().then(() => transcript?.scrollTo({top: 0}));
+  }
+
+  function startTemplate(text = '') {
+    if (!templates || waiting || sending) return;
+    suggested = text;
+    openForm('template');
+  }
+
+  function startTask(value: Brief) {
+    if (!delegateEnabled || sending || waiting) return;
+    assignment = value;
+    if (question.trim() === value.brief) question = '';
+    openForm('delegate');
+  }
+
+  function startSave(answer: string, title: string) {
+    if (waiting || sending || !canSaveAnswer(app)) return;
+    const timestamp = new Date().toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'medium'});
+    saving = {answer, title: title + ', ' + timestamp};
+    openForm('save');
+  }
+
+  function runTask(value: Brief) {
+    const connected = link, effort = preferences.effort;
+    if (form !== 'delegate' || waiting || !connected || !delegateEnabled || !assignment) return;
+    form = assignment = null;
+    summary = null;
+    if (value.brief.includes('\n') || value.brief.length > 160) {
+      void append({role: 'user', brief: value.brief, specialist: value.role});
+    } else add('user', value.brief);
+    void run(async task => {
+      running = value.role;
+      try {
+        const answer = await task.delegate(connected, {...value, confirmed: true}, effort);
+        if (task.current() && link === connected) {
+          void append({role: 'assistant', content: answer, specialist: value.role});
+        }
+      } catch (error) {
+        if (!task.current()) return;
+        if (error instanceof Denied) {
+          forget();
+          reconnect = true;
+          message = 'ChatGPT access ended. Sign in again to start a new task.';
+        } else {
+          message = 'No result was confirmed. The task may have used your plan. It won’t run again automatically.';
+        }
+      } finally {
+        if (task.current()) running = undefined;
+      }
+    });
+    void tick().then(() => field?.focus({preventScroll: true}));
+  }
 
   function warnIfSending(event: BeforeUnloadEvent) {
     if (sending) {
@@ -94,7 +169,7 @@
     closeLogin?.();
     closeLogin = null;
     pending = null;
-    reading = undefined;
+    reading = running = undefined;
     loadingIntro = false;
     offered = undefined;
     review?.task.cancel();
@@ -115,7 +190,7 @@
     stop();
     question = message = suggested = '';
     reconnect = false;
-    summary = form = null;
+    summary = form = saving = assignment = null;
     turns = [];
     latestBelow = false;
     history = [];
@@ -239,6 +314,11 @@
     if (!opened || sending || event.key !== 'Escape' || event.defaultPrevented) return;
     if (docked.current && !dialog.contains(event.target as Node)) return;
     if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal:not(#manager-panel), [role=menu]:not([hidden])')) return;
+    if (form === 'delegate' || form === 'template' || form === 'save') {
+      event.preventDefault();
+      finish('Cancelled.');
+      return;
+    }
     if (review || options || closeLogin) {
       event.preventDefault();
       if (closeLogin) cancelLogin();
@@ -261,7 +341,7 @@
       summary = null;
       forget();
       options = false;
-      if (!sending) form = null;
+      if (!sending) form = saving = assignment = null;
       if (opened && !turns.length) read(workspace ? 'overview' : 'workspaces', null, true);
     });
     lastView = view;
@@ -285,7 +365,8 @@
     expiry = setTimeout(() => {
       stop();
       forget();
-      if (!sending) { form = null; message = 'Connection expired. Manager is local again.'; }
+      if (form === 'delegate') form = assignment = null;
+      if (!sending) message = 'Connection expired. Manager is local again.';
     }, 15 * 60_000);
   }
 
@@ -408,6 +489,22 @@
     if (welcome || waiting || pairing || !text) return;
     reconnect = false;
     const words = topics, connected = link;
+    if (templateIntent || taskIntent || hasTaskIntent) {
+      if (!chatSafe(text)) {
+        message = 'Use plain text. Remove links, keys and private codes.';
+      } else if (templateIntent) {
+        if (templates) { startTemplate(text); question = ''; return; }
+        message = 'Open a workspace with permission to create shelves, books and entries.';
+      } else if (delegateEnabled) {
+        startTask(suggestTask(text));
+        question = '';
+        return;
+      } else {
+        message = 'Connect ChatGPT in Manager settings to delegate a task in an active workspace or at instance level.';
+      }
+      scrollToLatest();
+      return;
+    }
     if (!chatSafe(text) && (!connected || !words.length)) {
       message = 'Remove links, keys and private codes before sending.';
       scrollToLatest();
@@ -484,9 +581,14 @@
     history = [];
   }
 
-  function finish(result: string) {
-    form = null;
-    message = result;
+  function finish(result: string, applied?: AppliedTemplate) {
+    form = saving = assignment = null;
+    suggested = '';
+    message = applied ? '' : result;
+    if (applied) {
+      summary = null;
+      void append({role: 'assistant', applied});
+    }
     scrollToLatest();
     void tick().then(() => field?.focus());
   }
@@ -527,6 +629,18 @@
     {:else}Summary{/if}
     {@render arrow()}
   </button>
+  {#if templates}
+    <button type="button" class={action} disabled={waiting} onclick={() => { close(); startTemplate(); }}>
+      {#if expanded}<PixelArt icon="channel" class="w-5 shrink-0 text-primary-ink" />{/if}
+      Use a template {@render arrow()}
+    </button>
+  {/if}
+  {#if delegateEnabled}
+    <button type="button" class={action} disabled={waiting} onclick={() => { close(); startTask(suggestTask(question)); }}>
+      {#if expanded}<PixelArt icon="message" class="w-5 shrink-0 text-primary-ink" />{/if}
+      Delegate task {@render arrow()}
+    </button>
+  {/if}
   {#if allowed.includes('invitations')}
     <button type="button" class={action} disabled={waiting}
       onclick={() => { close(); quickRead('invitations'); }}>
@@ -626,7 +740,13 @@
       <div bind:this={transcript} data-manager-transcript onscroll={trackScroll}
         class="h-full overflow-y-auto overscroll-contain px-4 pt-3 pb-2 sm:px-5">
         <div class="flex min-h-full flex-col gap-6">
-          {#if form}
+          {#if form === 'delegate' && assignment}
+            <Delegate initial={assignment} effort={preferences.effort} run={runTask} cancel={() => finish('Cancelled.')} />
+          {:else if form === 'template'}
+            <Template prompt={suggested} bind:sending {finish} />
+          {:else if form === 'save' && saving}
+            <SaveAnswer answer={saving.answer} title={saving.title} bind:sending {finish} />
+          {:else if form === 'create_shelf' || form === 'create_workspace'}
             <ChangeForm kind={form} {suggested} bind:sending {finish} />
           {:else if review}
             <SkillReview {skills} suggested={review.suggested} confirm={confirmSkill} cancel={cancelReview} />
@@ -646,7 +766,15 @@
             <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-6 text-[15px] leading-6 empty:hidden">
               {#each turns as turn}
                 {#if turn.role === 'user'}
-                  {#if 'topics' in turn}
+                  {#if 'brief' in turn}
+                    <details class="group ml-auto w-fit max-w-[92%] rounded-2xl bg-muted">
+                      <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-3.5 py-2 text-sm focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+                        Brief for {taskRoles[turn.specialist].name}
+                        <ChevronDown class="size-3.5 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
+                      </summary>
+                      <div class="overflow-x-auto px-4 pt-1 pb-3"><Markdown text={turn.brief} /></div>
+                    </details>
+                  {:else if 'topics' in turn}
                     <details class="group ml-auto w-fit max-w-[92%] rounded-2xl bg-muted">
                       <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-3.5 py-2 text-sm focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
                         {#if turn.provider === 'ChatGPT'}<span class="text-black dark:text-white"><ChatGPT /></span>{/if}
@@ -662,7 +790,18 @@
                     <p class="ml-auto w-fit max-w-[88%] rounded-[18px] bg-muted px-4 py-2.5 whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
                   {/if}
                 {:else}
-                  {#if 'summary' in turn}
+                  {#if 'applied' in turn}
+                    <div class="grid justify-items-start gap-2 rounded-2xl bg-muted/65 p-4">
+                      <h3 class="flex items-center gap-2 font-semibold">
+                        <PixelArt icon="book" class="w-5 text-primary-ink" />Template applied
+                      </h3>
+                      <p class="text-sm text-muted-foreground">Refresh Context to see the new shelf and books.</p>
+                      {#if delegateEnabled}
+                        <Button variant="outline" class="mt-1 max-xl:min-h-11" disabled={waiting}
+                          onclick={() => startTask(templateBrief(turn.applied))}>Draft a follow-up task</Button>
+                      {/if}
+                    </div>
+                  {:else if 'summary' in turn}
                     <ToolResult result={turn.summary} {waiting}
                       next={turn.summary.next && turn.summary === summary && !retryRead ? () => {
                         read('invitations', turn.summary.next); field?.focus();
@@ -670,11 +809,28 @@
                   {:else}
                     <div class="grid min-w-0 gap-2">
                       <div class="flex items-center gap-2 text-sm font-semibold">
-                        <PixelArt icon="squid" class="w-4 shrink-0 text-primary-ink" />Manager
+                        {#if 'specialist' in turn}
+                          <ChatGPT />{taskRoles[turn.specialist].name}
+                          <span class="ml-auto text-xs font-normal text-success-text">Completed</span>
+                        {:else}
+                          <PixelArt icon="squid" class="w-4 shrink-0 text-primary-ink" />Manager
+                        {/if}
                       </div>
                       <div class="min-w-0 overflow-x-auto">
                         <Markdown text={turn.content} />
                       </div>
+                      {#if 'specialist' in turn}
+                        <div class="mt-1 flex flex-wrap gap-2">
+                          {#if canSaveAnswer(app)}
+                            <Button variant="outline" class="max-xl:min-h-11" disabled={waiting || app.busy}
+                              onclick={() => startSave(turn.content, taskRoles[turn.specialist].name + ' notes')}>Save to book</Button>
+                          {/if}
+                          {#if delegateEnabled && turn.specialist !== 'reviewer'}
+                            <Button variant="ghost" class="max-xl:min-h-11" disabled={waiting}
+                              onclick={() => startTask({role: 'reviewer', brief: 'Review this draft and identify gaps.\n\n' + turn.content})}>Ask a reviewer</Button>
+                          {/if}
+                        </div>
+                      {/if}
                     </div>
                   {/if}
                 {/if}
@@ -699,13 +855,13 @@
               <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
                 <span class="flex items-center gap-2">
                   <LoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-                  {closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : reading === 'invitations' ? 'Checking invitations…'
+                  {closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : running ? taskRoles[running].name + ' is working…' : reading === 'invitations' ? 'Checking invitations…'
                     : reading === 'workspaces' ? 'Listing workspaces…' : reading ? 'Reading workspace overview…' : 'Working…'}
                 </span>
                 {#if closeLogin}
                   <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
                 {:else if !options}
-                  <Button size="sm" variant="ghost" onclick={() => { stop(); message = 'Cancelled.'; field?.focus(); }}>
+                  <Button size="sm" variant="ghost" onclick={() => { message = running ? 'Stopped waiting. The request may still use your plan.' : 'Cancelled.'; stop(); field?.focus(); }}>
                     <Square class="size-3" aria-hidden="true" /> Cancel
                   </Button>
                 {/if}
@@ -727,7 +883,7 @@
       <div class="grid max-h-[min(55dvh,calc(100dvh-9.5rem))] shrink-0 gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 [@media(max-height:32rem)]:pb-2">
         <Composer compact={compact.current} chatgpt={link?.provider === 'chatgpt'} workspace={!!workspace}
           bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
-          provider={providerName} {topics} {modelQuestion} {waiting} empty={!turns.length}
+          {taskIntent} {templateIntent} provider={providerName} {topics} {modelQuestion} {waiting} empty={!turns.length}
           {shortcuts} onsend={ask} onmode={changeMode} />
       </div>
     {/if}
@@ -735,7 +891,7 @@
 </dialog>
 
 <Dialog bind:open={welcome} title="You’re using your ChatGPT plan" size="sm" onclose={() => field?.focus()}
-  description="When you send a task, Manager uses your ChatGPT plan or credits. Only the topics you preview and a fixed task list go to ChatGPT.">
+  description="Routing shares previewed topics. Delegating shares the full brief you approve. Both can use your ChatGPT plan or credits.">
   {#snippet footer()}
     <div class="flex w-full items-center justify-between gap-2 text-sm">
       {@render usage()}

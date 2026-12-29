@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Browser-only topic classification, explicit native reads and local chat.
+//! Browser-only classification, native reads, local chat and confirmed delegation.
 //! Only a native read can send scope IDs to the paired terminal.
 use super::*;
 use crate::foundation::{AdminKeyIdentity, AdminKeyScope};
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 mod chat;
 mod chatgpt;
+mod delegate;
 mod skill;
 mod socket;
 pub(super) use chat::handle as chat;
@@ -39,7 +40,7 @@ impl Manager {
     }
 
     fn local_chat_path(&self) -> Option<&Path> {
-        // Never send conversation text to a broker reserved for topic IDs.
+        // The ChatGPT broker must never receive local chat history or context.
         self.chat_socket.as_deref().filter(|path| {
             self.directory
                 .as_ref()
@@ -98,6 +99,7 @@ enum Operation {
     Prepare,
     Connect,
     Plan,
+    Delegate,
     Skill,
     Disconnect,
 }
@@ -124,6 +126,8 @@ struct Request {
     effort: Option<Effort>,
     #[serde(default, deserialize_with = "optional_word")]
     skill: Option<Skill>,
+    #[serde(default, deserialize_with = "delegate::task")]
+    task: Option<delegate::Task>,
     #[serde(default, deserialize_with = "present")]
     proof: Option<String>,
 }
@@ -187,7 +191,13 @@ impl Request {
                 .is_some_and(|proof| !chatgpt::proof(proof))
             || self.skill.is_some() != (self.operation == Operation::Skill)
             || (self.skill.is_some() && !matches!(self.provider, Provider::CodexCli))
-            || (self.effort.is_some() && self.operation != Operation::Plan)
+            || self.task.is_some() != (self.operation == Operation::Delegate)
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|task| !matches!(self.provider, Provider::Chatgpt) || !task.valid())
+            || (self.effort.is_some()
+                && !matches!(self.operation, Operation::Plan | Operation::Delegate))
             || self.topics.is_empty() == (self.operation == Operation::Plan)
             || self.topics.len() > TOPICS.len()
             || !self.topics.iter().is_sorted_by(|a, b| a < b)
@@ -240,6 +250,9 @@ enum Outcome {
             skip_serializing_if = "Option::is_none"
         )]
         first: Option<bool>,
+    },
+    Completed {
+        answer: String,
     },
     Disconnected {},
     Denied {},
@@ -340,6 +353,11 @@ fn bind(
         archived,
     } = authority(state, store, input, request.workspace_id.as_deref(), now)?;
     let workspace = matches!(identity.scope, AdminKeyScope::Workspace(_));
+    // A workspace key already has to match the selection in authority().
+    // Instance admins can delegate only from the instance view.
+    if request.operation == Operation::Delegate && (archived || workspace != selected.is_some()) {
+        return Err(Error::Forbidden);
+    }
     // A socket name is useful only to this browser session and this tab's
     // fresh pairing nonce. The connector never gets a CCP credential.
     let context = serde_json::to_vec(&(
@@ -408,7 +426,10 @@ pub(super) fn handle(
     };
     let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
     let current = bind(state, store, input, &request, now)?;
-    if current.code != before.code {
+    if current.code != before.code
+        || current.identity.key_id != before.identity.key_id
+        || current.identity.principal_id != before.identity.principal_id
+    {
         return Err(Error::Forbidden);
     }
     match (&request.operation, outcome) {
@@ -419,6 +440,11 @@ pub(super) fn handle(
         }
         (Operation::Connect, Outcome::Connected { first }) if first.is_some() == chatgpt => {
             response::success(Outcome::Connected { first })
+        }
+        (Operation::Delegate, Outcome::Completed { answer })
+            if chatgpt && delegate::valid_answer(&answer) =>
+        {
+            response::success(Outcome::Completed { answer })
         }
         (Operation::Skill, Outcome::Denied {}) => Err(Error::Unavailable),
         (Operation::Plan, Outcome::Planned { plan }) if !current.permits(&plan) => {

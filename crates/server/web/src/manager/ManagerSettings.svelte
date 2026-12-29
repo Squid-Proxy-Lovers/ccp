@@ -43,7 +43,7 @@
           {#if provider === 'chatgpt'}<ChatGPT />{:else}<Plug class="size-4" aria-hidden="true" />{/if}
           {provider === 'chatgpt' ? 'Using ChatGPT plan' : providers[provider]}
         </div>
-        <p class="mt-1 text-[13px] leading-5 text-muted-foreground">Only previewed topics and a fixed task list are shared.</p>
+        <p class="mt-1 text-[13px] leading-5 text-muted-foreground">{provider === 'chatgpt' ? 'Routing shares topics. Delegation shares the brief you approve.' : 'Only previewed topics and a fixed task list are shared.'}</p>
         <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 text-[13px]">
           {#if provider === 'chatgpt'}
             <a class="inline-flex min-h-9 items-center gap-1 underline-offset-4 hover:underline" href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer noopener">

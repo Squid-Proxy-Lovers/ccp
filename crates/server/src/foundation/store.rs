@@ -30,6 +30,7 @@ mod retention;
 mod shelves;
 mod structure_policy;
 mod team;
+mod templates;
 mod work_status;
 mod workspace_deletion;
 

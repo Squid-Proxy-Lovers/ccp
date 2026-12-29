@@ -196,6 +196,9 @@ async function chatgptLogin() {
     assert.equal(body.provider, 'chatgpt');
     calls.push(body);
     if (body.operation === 'plan') return route.fallback();
+    if (body.operation === 'delegate') {
+      return route.fulfill({json:{api_version:1,data:{status:'completed',answer:'**Check** the installer.'}}});
+    }
     const data = body.operation === 'prepare' ? {status:'authorize', url:destination}
       : body.operation === 'connect' ? {status:'connected', first} : {status:'disconnected'};
     return route.fulfill({json:{api_version:1, data}});
@@ -318,6 +321,25 @@ async function chatgptLogin() {
   await otherPanel.getByText(/Disconnected/).waitFor();
 
   const entry = panel.getByLabel('How can I help?');
+  const prior = calls.length;
+  await entry.fill('Delegate a plan for the installer');
+  await button(panel, 'Review task').click();
+  await button(panel, 'Cancel').click();
+  assert.equal(calls.length, prior);
+  await button(panel, 'Delegate task').click();
+  await panel.getByLabel('Task brief').fill('Plan the installer test.');
+  assert.equal(calls.length, prior);
+  await button(panel, 'Run task').click();
+  await button(panel, 'Ask a reviewer').waitFor();
+  assert.equal(calls.length, prior + 1);
+  assert.deepEqual(calls.at(-1), {...link, operation:'delegate', topics:[],
+    task:{role:'planner', brief:'Plan the installer test.', confirmed:true}});
+  assert.equal(await button(panel, 'Save to book').count(), 0);
+  await button(panel, 'Ask a reviewer').click();
+  assert(await panel.getByRole('radio',{name:'Reviewer',exact:true}).isChecked());
+  assert((await panel.getByLabel('Task brief').inputValue()).includes('**Check** the installer.'));
+  await button(panel, 'Cancel').click();
+  assert.equal(calls.length, prior + 1);
   await entry.fill('What model are you?');
   await panel.getByText('Answered locally').waitFor();
   await button(panel, 'Ask locally').click();
@@ -485,6 +507,35 @@ try {
   await desktop.close();
 
   await conversationLayout();
+  const trial = await render(375,'connector',['create_entry','create_book','create_shelf'],{broker:true,origin:localhost});
+  const preview = await open(trial);
+  const operations = [];
+  await trial.route('**/api/v1/admin/workspaces/template-*', r => {
+    const req = r.request(), body = req.postDataJSON();
+    const applying = req.url().endsWith('template-apply');
+    operations.push(body);
+    const data = applying ? {workspace_id:id,shelf_id:crypto.randomUUID()} : {
+      workspace_id:id,name:'code-review',version:1,description:'Review',expected_preview:'a'.repeat(64),
+      shelves:[{name:'code-review: the installer', description:'Review', books:[
+        {name:'Tests', description:'Checks',seed_entries:[{name:'Test gaps',description:'',labels:[],text:'Record the results.'}]}]}],
+    };
+    return r.fulfill({json:{api_version:1,data}});
+  });
+  const before = plans.length;
+  await preview.getByLabel('How can I help?').fill('Set up a code review for the installer');
+  await button(preview,'Review template').click();
+  assert.equal(await preview.locator('#manager-template-scope').inputValue(),'the installer');
+  assert.deepEqual(operations, []);
+  await button(preview,'Preview template').click();
+  await button(preview,'Apply template').waitFor();
+  const selection = {workspace_id:id, name:'code-review', variables:{scope:'the installer'}};
+  assert.deepEqual(operations, [selection]);
+  await button(preview,'Apply template').click();
+  await preview.getByText('Template applied',{exact:true}).waitFor();
+  assert.deepEqual(operations, [selection,{...selection,expected_preview:'a'.repeat(64)}]);
+  assert.equal(plans.length, before);
+  await trial.close();
+
 
   const reader = await render(320, 'local', []);
   const warning = reader.getByRole('button', {name:/credential expiring within 7 days/});

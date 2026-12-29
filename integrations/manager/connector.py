@@ -119,6 +119,15 @@ def unique_object(pairs):
     return value
 
 
+def response_message(result):
+    if result["status"] != "completed" or result.get("error"):
+        raise ValueError
+    (message,) = [item for item in result["output"] if item["type"] != "reasoning"]
+    if message["type"] != "message" or message["role"] != "assistant":
+        raise ValueError
+    return message
+
+
 def parse_plan(provider, result):
     if provider == "claude":
         if result["stop_reason"] != "end_turn":
@@ -132,11 +141,7 @@ def parse_plan(provider, result):
         if block["type"] != "text":
             raise ValueError
     else:
-        if result["status"] != "completed" or result.get("error"):
-            raise ValueError
-        (message,) = [item for item in result["output"] if item["type"] != "reasoning"]
-        if message["type"] != "message" or message["role"] != "assistant":
-            raise ValueError
+        message = response_message(result)
         (block,) = message["content"]
         if block["type"] != "output_text":
             raise ValueError
@@ -146,7 +151,7 @@ def parse_plan(provider, result):
     return plan["plan"]
 
 
-def api(provider, key, body, *, chatgpt=False):
+def api(provider, key, body, *, chatgpt=False, limit=65536):
     host, model, endpoint = MODELS[provider]
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + key}
     if provider == "claude":
@@ -166,7 +171,8 @@ def api(provider, key, body, *, chatgpt=False):
                 print("Check ChatGPT limits at https://chatgpt.com/settings/usage")
             if response.status != 200:
                 raise ValueError
-            limit = 2_097_152 if chatgpt and body is None else 65536
+            if chatgpt and body is None:
+                limit = 2_097_152
             data = response.read(limit + 1)
             if len(data) > limit:
                 raise ValueError
@@ -178,7 +184,7 @@ def api(provider, key, body, *, chatgpt=False):
 
 
 def completed_response(data):
-    """Only the completed Responses event can supply a plan. Never act on deltas."""
+    """Only the completed Responses event can supply an answer. Never act on deltas."""
     result = None
     for line in data.splitlines():
         if not line or line.startswith((b":", b"event:")):

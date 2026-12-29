@@ -57,7 +57,13 @@ enum Answer {
 }
 
 fn plain(value: &str) -> bool {
-    if value.trim().is_empty() || value.chars().count() > 2000 {
+    value.chars().count() <= 2000 && plain_text(value)
+}
+
+// Local chat counts characters. Delegation applies distinct UTF-8 byte
+// limits to the brief and answer before using the same text filter.
+pub(super) fn plain_text(value: &str) -> bool {
+    if value.trim().is_empty() {
         return false;
     }
     if value.chars().any(|c| {
