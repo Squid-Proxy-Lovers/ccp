@@ -34,7 +34,14 @@ const LOGOUT: &str = "/api/v1/admin/session/logout";
 pub(super) fn handles(path: &str) -> bool {
     matches!(
         path,
-        LOGIN | STATUS | LOGOUT | SERVER_INFO | UPDATES | manager::PATH | manager::CHAT_PATH
+        LOGIN
+            | STATUS
+            | LOGOUT
+            | SERVER_INFO
+            | UPDATES
+            | manager::PATH
+            | manager::CHAT_PATH
+            | manager::HISTORY_PATH
     ) || path.starts_with("/api/v1/admin/oauth/")
 }
 
@@ -53,6 +60,7 @@ pub(super) fn dispatch(
     match (&input.method, input.path.as_str()) {
         (&Method::POST, manager::PATH) => manager::handle(state, store, input, now),
         (&Method::POST, manager::CHAT_PATH) => manager::chat(state, store, input, now),
+        (&Method::POST, manager::HISTORY_PATH) => manager::history(state, store, input, now),
         (&Method::GET, SERVER_INFO) => {
             let session = resolve(state, store, input)?;
             let metadata = handlers::identity(store, session.key_id, now)?;

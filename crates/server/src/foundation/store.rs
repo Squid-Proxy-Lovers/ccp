@@ -17,6 +17,7 @@ mod keys;
 mod limits;
 mod local;
 mod management;
+pub(crate) mod manager_history;
 mod native_provenance;
 pub(crate) mod oauth;
 mod overview;

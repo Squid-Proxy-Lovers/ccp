@@ -192,7 +192,7 @@ async fn deletion_https_strict_admin_only_boundary_and_current_global_authority(
     f.finish().await;
 }
 
-async fn restart(f: Fixture) -> Fixture {
+pub(super) async fn restart(f: Fixture) -> Fixture {
     let Fixture {
         directory,
         setup,

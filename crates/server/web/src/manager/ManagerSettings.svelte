@@ -86,6 +86,6 @@
       <span>Enter to send{#if !preferences.enterSends}<span class="block text-xs text-muted-foreground">Ctrl or ⌘ + Enter sends</span>{/if}</span>
       {@render switchTrack(preferences.enterSends)}
     </button>
-    <p class="px-2 py-2 text-xs leading-5 text-muted-foreground">Closing Manager clears this conversation.</p>
+    <p class="px-2 py-2 text-xs leading-5 text-muted-foreground">Chats are saved on this server. Start a temporary chat from History to skip saving.</p>
   {/snippet}
 </Popover>

@@ -29,8 +29,6 @@
     </div>
   {:else if !reports}
     <p role="status" class="mt-2 flex min-h-14 items-center text-sm text-muted-foreground">Loading reports…</p>
-  {:else if !recent.length}
-    <p class="mt-2 flex min-h-14 items-center text-sm text-muted-foreground">No client reports yet.</p>
   {:else}
     <ul class="mt-2 grid grid-cols-1 gap-1">
       {#each recent as report (report.status_id)}

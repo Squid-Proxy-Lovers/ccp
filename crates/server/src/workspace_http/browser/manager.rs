@@ -12,6 +12,8 @@ use uuid::Uuid;
 mod chat;
 mod chatgpt;
 mod delegate;
+mod history;
+pub(super) use history::handle as history;
 mod skill;
 mod socket;
 pub(super) use chat::handle as chat;
@@ -19,6 +21,7 @@ use skill::Skill;
 
 pub(super) const PATH: &str = "/api/v1/admin/manager";
 pub(super) const CHAT_PATH: &str = "/api/v1/admin/manager/chat";
+pub(super) const HISTORY_PATH: &str = "/api/v1/admin/manager/history";
 
 pub(super) struct Manager {
     directory: Option<PathBuf>,

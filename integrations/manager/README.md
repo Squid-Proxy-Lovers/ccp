@@ -21,9 +21,21 @@ For free-form questions, run the separate CPU model adapter on a trusted Linux h
 
 Start the adapter, set `CCP_MANAGER=local` and `CCP_MANAGER_CHAT_SOCKET` to the absolute path of its `chat.sock` file, then start CCP. To turn off chat, unset the socket path and restart CCP. No model download or inference runs during a standard CCP install. The optional adapter uses Qwen2.5-1.5B-Instruct. Set `CCP_MANAGER_CHAT_MODEL="Qwen2.5 1.5B Instruct"` on the CCP host to label this model in the composer. Omit the variable if the model is unknown. This is independent of your external provider's model selection.
 
-On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. The panel keeps up to 24 messages in memory and clears them on close or scope change. Keep secrets out of messages. Replies can include formatted text and lists. Check important claims against the workspace. Use the shortcuts for current counts and open invitations. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
+On-host chat sends the question, up to six recent conversation messages and a short summary of authorized counts and permissions to the local socket. Keep secrets out of messages. Replies can include formatted text and lists. Check important claims against the workspace. Use the shortcuts for current counts and open invitations. A chat answer cannot perform an action. Creating a shelf or workspace still requires review and confirmation.
 
 Ordinary provider routing uses only the topics shown in the preview. Pairing a provider never sends the local conversation. A delegated task has a separate review step.
+
+## Chat history
+
+Open **Chat history** in the Manager header to search titles and messages, reopen a conversation, rename it, or delete it. **New chat** starts a blank thread. The first message supplies the suggested title. Reopening a chat displays past results without repeating a command, confirming a change or calling a provider. Run a shortcut again for current counts.
+
+CCP saves regular chats on the server, including the text of approved task briefs and replies. Ordinary routed requests store the selected action or topic labels. Saved tool summaries omit invitation identifiers. Unsent drafts, sign-in data and confirmations are excluded. Anyone who shares the same admin key and scope may see its history. Use individual keys and protect the instance database and backups. History is separate across keys, linked accounts, effective access levels and workspaces. A permission change can make an older chat unavailable.
+
+Choose **Temporary chat** in History before writing a message to skip server history. Closing Manager or starting another chat clears the temporary thread. Provider data policies and confirmed workspace writes still apply. Deleting a chat does not delete entries you explicitly saved in a book.
+
+Each scope holds up to 100 chats, with up to 200 messages or 256 KiB per chat. A full history or conflicting change in another tab stops further saves to that thread. No older chats are silently removed. Copy unsaved work before switching and reopen the latest version from History.
+
+The session-only `POST /api/v1/admin/manager/history` endpoint supports `list`, `get`, `append`, `rename` and `delete`. Searches return metadata only. Writes check the expected revision. Workspace deletion also removes the associated history.
 
 ## Manager settings and model selection
 
@@ -52,7 +64,7 @@ Connect ChatGPT, then choose **Delegate task** or type `Delegate a plan for test
 3. Choose **Ask a reviewer** to prepare a new brief with the draft. You can edit it before approving another call. The reviewer sees only the submitted text.
 4. In an active workspace, choose **Save to book**. Select the shelf and book, edit the entry and choose **Review entry**, then **Confirm save**. This requires permission to create entries. Manager checks the destination again. A provider reply cannot write by itself.
 
-Delegation is available at instance level and in an active workspace with its own workspace key. An instance key inspecting a workspace cannot delegate there. Use **Manager settings** to disconnect. A connection lasts up to 15 minutes and ends in the panel on navigation or reload. Save work before closing the conversation.
+Delegation is available at instance level and in an active workspace with its own workspace key. An instance key inspecting a workspace cannot delegate there. Use **Manager settings** to disconnect. A connection lasts up to 15 minutes and ends in the panel on navigation or reload. Use **Save to book** to share a result with workspace readers. The private conversation is separate.
 
 ## Optional provider connection
 
@@ -70,7 +82,7 @@ python3 -I -S connector.py codex "$HOME/.ccp-planner"
 4. Enter the code from **your own** Manager tab, then your own provider API key, at the hidden terminal prompts. Keep both private. Use only the private terminal prompt for a provider key. Never put a key in a command argument or in the panel. Never pair with someone else's code. Wait for **Ready**, then press **Connect**. This checks model access via the provider's model lookup. Inference is billed to the provider account.
 5. Type a question, check the exact topics beneath it, then send. **Disconnect** ends the connection and clears any unsent provider draft. Open **Manager settings** for connection controls. Ctrl+C in the terminal also stops the connector. Revoke the API key at the provider to invalidate the key itself.
 
-The private connector serves one pairing for up to 15 minutes. Closing the panel clears the conversation, unsent text, reads and proposals. A connected provider remains selected for the same view until disconnect, expiry, refresh, navigation, session change or a permission change. A dropped tab or interrupted disconnect can leave the separate process waiting until its own timeout. Stop it in the terminal to end it immediately. Cancelling a request discards its result. Already transmitted topics may still be processed and billed. On a failed sign-in, timeout, refusal or malformed response, check the terminal, stop any old process and pair again. Local tasks remain available. There is no automatic resend or provider switch.
+The private connector serves one pairing for up to 15 minutes. Closing the panel clears unsent text, pending reads, proposals and temporary chats. Saved chats remain in History. A connected provider remains selected for the same view until disconnect, expiry, refresh, navigation, session change or a permission change. A dropped tab or interrupted disconnect can leave the separate process waiting until its own timeout. Stop it in the terminal to end it immediately. Cancelling a request discards its result. Already transmitted topics may still be processed and billed. On a failed sign-in, timeout, refusal or malformed response, check the terminal, stop any old process and pair again. Local tasks remain available. There is no automatic resend or provider switch.
 
 ### Codex CLI pairing
 
@@ -149,7 +161,7 @@ The panel projects a question into a sorted set of allowed topics. For the invit
 
 For classification, the provider receives only previewed topics, effort, fixed instructions and task schema, and ordinary request metadata. The reply selects one allowed action.
 
-The separate ChatGPT-only `delegate` operation requires an explicit confirmation and an empty topics list. It sends the approved brief (up to 2,000 UTF-8 bytes), role instructions, reasoning effort and answer schema. No previous conversation, stored files or workspace details are attached. Text you put in the brief, including a previous answer you approve for review, is shared. Only a text answer up to 6,000 UTF-8 bytes is accepted. Provider data policies apply. Manager keeps no persistent chat log.
+The separate ChatGPT-only `delegate` operation requires an explicit confirmation and an empty topics list. It sends the approved brief (up to 2,000 UTF-8 bytes), role instructions, reasoning effort and answer schema. No previous conversation, stored files or workspace details are attached. Text you put in the brief, including a previous answer you approve for review, is shared. Only a text answer up to 6,000 UTF-8 bytes is accepted. Provider data policies apply. Regular chats save the approved brief and reply in CCP. Use a temporary chat to skip this storage.
 
 The optional session field `manager` is `local` or `connector`. Only connector mode enables browser POST `/api/v1/admin/manager` with `prepare`, `connect`, `plan`, `delegate`, `skill` and `disconnect`. No provider operation writes to a workspace. Saving an answer uses the regular confirmed entry creation endpoint. Reads use the existing workspace list, overview and invitation list. Confirmations use the existing `/api/v1/admin/workspaces/create` and `/api/v1/content/shelves/create` contracts, with current server-side authorization and normal audit records.
 

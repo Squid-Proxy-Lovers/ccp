@@ -173,6 +173,26 @@ fn seed_permissions(f: &mut Fixture, owner_key: Uuid) -> IssuedAdminKey {
     capped
 }
 
+fn seed_history(f: &mut Fixture, key: Uuid) {
+    use crate::foundation::manager_history::{Change, Message, Operation, Outcome, Role};
+    let operation = Operation::Edit {
+        id: Uuid::new_v4(),
+        expected_revision: 0,
+        change: Change::Append {
+            title: Some("PRIVATE_TITLE".into()),
+            messages: vec![Message {
+                role: Role::User,
+                content: "PRIVATE_CHAT".into(),
+            }],
+        },
+    };
+    let result = AccessStore::new(&mut f.connection)
+        .unwrap()
+        .manager_history(Actor::AdminKey(key), Some(f.workspace), operation, NOW)
+        .unwrap();
+    assert!(matches!(result, Outcome::Saved(_)));
+}
+
 fn seed_discord_route(f: &Fixture, key: Uuid) {
     f.connection
         .execute(
@@ -200,6 +220,7 @@ fn bounded_cleanup_removes_all_payload_and_history_preserving_shared_identity_an
     let original = seed(&mut f, &client);
     let capped = seed_permissions(&mut f, k.id);
     seed_discord_route(&f, k.id);
+    seed_history(&mut f, k.id);
     for (table, scope) in PAYLOAD {
         let count: i64 = f
             .connection

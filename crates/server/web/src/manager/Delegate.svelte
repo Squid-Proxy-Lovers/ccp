@@ -54,7 +54,7 @@
       </Button>
     {/if}
     {#if error && brief}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
-    <p id="task-sharing" class="text-[13px] leading-5 text-muted-foreground">Run once with your ChatGPT plan. Only this brief and the selected role are shared as task input. Review the result before saving.</p>
+    <p id="task-sharing" class="text-[13px] leading-5 text-muted-foreground">Run once with your ChatGPT plan. Only this brief and the selected role are shared as task input. Review the result before sharing it in a book.</p>
   </div>
   <div class="flex flex-wrap justify-end gap-2">
     <Button variant="ghost" class="max-xl:min-h-11" onclick={cancel}>Cancel</Button>

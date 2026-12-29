@@ -86,6 +86,7 @@ pub use recovery::{
 pub use retention::{EntryRetentionChange, EntryRetentionPolicy, TimedEntryPurge};
 pub use store::AccessStore;
 pub(crate) use store::discord;
+pub(crate) use store::manager_history;
 pub(crate) use store::oauth;
 pub use team::{
     AdminAppointment, AdminKeyPage, AdminKeySummary, AdminPage, AdminSummary, PrincipalSelection,
@@ -122,6 +123,7 @@ pub(crate) fn migrate(transaction: &Transaction<'_>) -> anyhow::Result<()> {
     transaction.execute_batch(include_str!("structure_policy.sql"))?;
     transaction.execute_batch(include_str!("oauth.sql"))?;
     transaction.execute_batch(include_str!("discord.sql"))?;
+    transaction.execute_batch(include_str!("manager_history.sql"))?;
     workspace_deletion::migrate(transaction)?;
     let audit_columns = transaction
         .prepare("PRAGMA table_info(ccp_access_audit)")?

@@ -39,6 +39,7 @@ import './server_updates_panel.mjs';
 import './oauth_panel.mjs';
 import './discord_panel.mjs';
 import './manager_panel.mjs';
+import './manager_history.mjs';
 import './save_answer.mjs';
 import './manager_template.mjs';
 import {clientLabel} from '../crates/server/web/src/lib/clientLabel.ts';
