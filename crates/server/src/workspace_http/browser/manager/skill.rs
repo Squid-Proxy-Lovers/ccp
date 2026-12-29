@@ -26,11 +26,6 @@ impl Skill {
     }
 }
 
-// Serde defaults a missing field to None. Explicit null must fail.
-pub(super) fn present<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Skill>, D::Error> {
-    word(de).map(Some)
-}
-
 impl Request {
     pub(super) fn frame(&self, state: &State, binding: &Binding) -> Result<Vec<u8>, Error> {
         let frame = if let Some(skill) = self.skill {
@@ -46,6 +41,6 @@ impl Request {
                 "provider": self.provider, "operation": self.operation, "topics": self.topics
             })
         };
-        serde_json::to_vec(&frame).map_err(|_encoding| Error::Unavailable)
+        self.encode_frame(frame)
     }
 }

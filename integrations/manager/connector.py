@@ -20,6 +20,7 @@ MODELS = {
     "codex": ("api.openai.com", "gpt-6.3-astra", "/v1/responses"),
 }
 EFFORT = "medium"
+EFFORTS = ("low", "medium", "high")
 TOPICS = {
     "access",
     "active",
@@ -62,14 +63,32 @@ INSTRUCTIONS = (
 )
 
 
-def inference(provider, topics):
-    """Build the complete model context from the canonical vocabulary only."""
+def validate_fields(frame, fields):
+    """Allow an optional effort only on classifier requests."""
+    if not isinstance(frame, dict):
+        raise ValueError
+    if "effort" in frame:
+        if frame.get("operation") != "plan" or frame["effort"] not in EFFORTS:
+            raise ValueError
+        fields = fields | {"effort"}
+    if set(frame) != fields:
+        raise ValueError
+
+
+def validate_topics(topics):
     if (
         not isinstance(topics, list)
         or not topics
         or any(type(word) is not str or word not in TOPICS for word in topics)
         or topics != sorted(set(topics))
     ):
+        raise ValueError
+
+
+def inference(provider, topics, *, effort=EFFORT):
+    """Build the complete model context from the canonical vocabulary only."""
+    validate_topics(topics)
+    if effort not in EFFORTS:
         raise ValueError
     _, model, _ = MODELS[provider]
     message = [{"role": "user", "content": json.dumps(topics)}]
@@ -80,13 +99,13 @@ def inference(provider, topics):
             "max_tokens": 1024,
             "system": INSTRUCTIONS,
             "messages": message,
-            "output_config": {"format": fmt, "effort": EFFORT},
+            "output_config": {"format": fmt, "effort": effort},
         }
     return {
         "model": model,
         "store": False,
         "max_output_tokens": 1024,
-        "reasoning": {"effort": EFFORT},
+        "reasoning": {"effort": effort},
         "instructions": INSTRUCTIONS,
         "input": message,
         "text": {"format": {**fmt, "name": "task", "strict": True}},
@@ -196,18 +215,15 @@ class Connector:
         if api(self.provider, self.key, None)["id"] != MODELS[self.provider][1]:
             raise ValueError
 
-    def classify(self, topics):
-        return api(self.provider, self.key, inference(self.provider, topics))
+    def classify(self, topics, *, effort=EFFORT):
+        return api(self.provider, self.key, inference(self.provider, topics, effort=effort))
 
-    def plan(self, topics):
-        return parse_plan(self.provider, self.classify(topics))
+    def plan(self, topics, *, effort=EFFORT):
+        return parse_plan(self.provider, self.classify(topics, effort=effort))
 
     def handle(self, frame):
-        if (
-            not isinstance(frame, dict)
-            or set(frame) != {"operation", "topics", "provider"}
-            or frame["provider"] != self.provider
-        ):
+        validate_fields(frame, {"operation", "topics", "provider"})
+        if frame["provider"] != self.provider:
             raise ValueError
         operation, topics = frame["operation"], frame["topics"]
         if operation == "disconnect" and topics == []:
@@ -219,7 +235,8 @@ class Connector:
             self.connected = True
             return {"status": "connected"}
         if operation == "plan" and self.connected:
-            return {"status": "planned", "plan": self.plan(topics)}
+            plan = self.plan(topics, effort=frame.get("effort", EFFORT))
+            return {"status": "planned", "plan": plan}
         raise ValueError
 
     def exchange(self, peer):
@@ -257,8 +274,8 @@ class Native(Connector):
     def verify(self):
         self.key.verify()
 
-    def plan(self, topics):
-        return self.key.plan(topics)
+    def plan(self, topics, *, effort=EFFORT):
+        return self.key.plan(topics, effort=effort)
 
     def handle(self, frame):
         if not isinstance(frame, dict) or frame.get("operation") != "skill":
@@ -294,8 +311,8 @@ class ChatGPT(Connector):
         ):
             raise PermissionError
 
-    def classify(self, topics):
-        body = inference(self.provider, topics)
+    def classify(self, topics, *, effort=EFFORT):
+        body = inference(self.provider, topics, effort=effort)
         # The ChatGPT plan route requires streaming and excludes max_output_tokens.
         del body["max_output_tokens"]
         body["stream"] = True

@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 import connector
 import native_agents
+from test_connector import send
 
 _FAKE = r"""
 import json
@@ -187,6 +188,34 @@ class Tests(unittest.TestCase):
                     self.assertIn(flag, flags)
             self.assertFalse(home.exists())
         self.credentials.assert_not_called()
+
+    def test_plan_effort_only_changes_codex_reasoning_flag(self):
+        with self.session() as agent:
+            session = connector.Native("codex_cli", agent)
+            self.assertEqual(send(session, "connect"), (True, {"status": "connected"}))
+            _, probe = self.calls()
+            default = 'model_reasoning_effort="medium"'
+            self.assertIn(default, probe["argv"])
+            for effort in (None, "max", "low ", 1):
+                with self.assertRaises(ValueError):
+                    agent.plan(["open"], effort=effort)
+                self.assertEqual(
+                    send(session, "plan", ["open"], effort=effort),
+                    (False, {"status": "unavailable"}),
+                )
+            self.assertEqual(len(self.calls()), 2)
+            for options in ({"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {}):
+                with self.subTest(options=options):
+                    self.assertEqual(
+                        send(session, "plan", ["open"], **options),
+                        (True, {"status": "planned", "plan": "invitations"}),
+                    )
+                    call = self.calls()[-1]
+                    expected = list(probe["argv"])
+                    effort = options.get("effort", "medium")
+                    expected[expected.index(default)] = f'model_reasoning_effort="{effort}"'
+                    self.assertEqual(call["argv"], expected)
+                    self.assertEqual(json.loads(call["stdin"]), ["open"])
 
     def test_invalid_key_path_provider_or_topics_never_launch(self):
         for provider, path in [("other", self.cli), ("codex_cli", "codex")]:

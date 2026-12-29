@@ -7,7 +7,7 @@ import type {Invitation} from '../views/access/actions';
 import type {Overview} from '../views/overview/types';
 import {creationConfirmedText} from '../views/context/creationConfirm.js';
 
-export const providers = {claude: 'Claude', codex: 'OpenAI', codex_cli: 'Codex CLI'};
+export const providers = {claude: 'Claude', codex: 'OpenAI', codex_cli: 'Codex CLI', chatgpt: 'ChatGPT'};
 export type Provider = keyof typeof providers;
 export type Change = 'create_workspace' | 'create_shelf';
 export type Read = 'overview' | 'invitations' | 'workspaces';
@@ -15,7 +15,17 @@ export const skills = ['grants', 'guidance', 'invitations', 'shelves', 'workspac
 export type Skill = typeof skills[number];
 export type Plan = Read | Change | Skill | 'unknown';
 export type Link = {provider: Provider; nonce: string};
-export type Summary = {title: string; details: string; items?: string[]; next?: string | null};
+export type Summary = {
+  title: string; details: string; warning?: string; next?: string | null;
+  counts?: {label: string; value: number}[];
+  access?: {active: number; pending: number};
+  invitations?: {kind: string; access: string; suffix: string}[];
+};
+export const efforts = ['low', 'medium', 'high'] as const;
+export type Effort = typeof efforts[number];
+export type ManagerPreferences = ChatPreferences & {
+  shortcutsOnly: boolean; pin: boolean; enterSends: boolean; effort: Effort;
+};
 export const endpoint = '/api/v1/admin/manager';
 
 export function native(provider: Provider) {
@@ -51,7 +61,7 @@ export function activeWorkspace(app: App) {
 export function managerScope(app: App) {
   const who = app.session?.identity;
   return JSON.stringify([app.sessionEpoch, activeWorkspace(app)?.id, activeWorkspace(app)?.archived,
-    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager, app.session?.manager_chat]);
+    who?.scope, who?.permissions, who?.key_restricted, app.session?.manager, app.session?.manager_chat, app.session?.manager_chatgpt]);
 }
 
 // A navigation retires pending operations even when the conversation stays in scope.
@@ -67,11 +77,11 @@ export interface ChatPreferences {
 }
 
 // The host knows which adapter it serves. Never ask a model to guess its identity.
-export function modelInfo(localName: string | undefined, local: boolean, provider: string) {
+export function modelInfo(localName: string | undefined, local: boolean, provider: string, effort: Effort = 'medium') {
   const name = localName?.trim();
   if (provider) {
     const model = provider === providers.claude ? 'Claude Sonnet 5.6' : 'GPT-6.3 Astra';
-    return {label: model, description: `${provider} uses ${model} at medium effort to route tasks. Only the previewed topics are shared.`};
+    return {label: model, description: `${provider} uses ${model} at ${effort} effort to route tasks. Only the previewed topics are shared.`};
   }
   if (!local) return {label: 'Shortcuts only', description: 'CCP is using its built-in shortcuts. No AI model is active.'};
   return {
@@ -146,6 +156,12 @@ export function localRequest(text: string, allowed: Plan[], chat: boolean): Plan
   return 'chat';
 }
 
+export function canSignIn(app: App) {
+  return app.session?.manager === 'connector' && app.session.manager_chatgpt === true
+    && globalThis.location?.protocol === 'https:' && ['127.0.0.1', 'localhost'].includes(location.hostname)
+    && permitted(app).length > 0;
+}
+
 // The same verified, cancellable request primitive as the mounted views.
 // Also retire on effective permission changes within a session.
 export function visit(app: App) {
@@ -159,11 +175,47 @@ export function visit(app: App) {
     return data;
   }
 
-  async function provider(link: Link, operation: 'prepare' | 'connect' | 'plan' | 'disconnect', question = '') {
+  // The proof is consumed by connect only. Neither it nor the authorization
+  // URL belongs in the active link, the transcript or later plan requests.
+  async function login({nonce, authorize}: {nonce: string; authorize: (url: string) => Promise<string>}) {
+    if (!current() || !canSignIn(app) || !isStrictUuid(nonce)) throw new Error('Sign-in disabled.');
+    const scope = managerScope(app);
+    const body = {provider: 'chatgpt', nonce, workspace_id: activeWorkspace(app)?.id ?? null, topics: []};
+    let connected = false;
+    try {
+      const start = await read<{status: string; url?: string}>(endpoint, {...body, operation: 'prepare'});
+      if (start?.status !== 'authorize' || typeof start.url !== 'string' || Object.keys(start).length !== 2) {
+        throw new Error('Unavailable.');
+      }
+      const proof = await authorize(start.url);
+      if (typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) throw new Error('Invalid sign-in receipt.');
+      const result = await read<{status: string; first?: boolean}>(endpoint, {...body, operation: 'connect', proof});
+      if (result?.status !== 'connected' || typeof result.first !== 'boolean' || Object.keys(result).length !== 2) {
+        throw new Error('Unavailable.');
+      }
+      connected = true;
+      return result.first;
+    } finally {
+      // Cancellation retires this visit. Only release its nonce under the same
+      // identity and authority, even if the user has navigated to another view.
+      const sameScope = () => !app.locked && app.session === session && managerScope(app) === scope;
+      if (!connected && sameScope()) {
+        void app.read(endpoint, {...body, operation: 'disconnect'}, sameScope).catch(() => {});
+      }
+    }
+  }
+
+  async function provider(link: Link, operation: 'prepare' | 'connect' | 'plan' | 'disconnect', question = '', effort: Effort = 'medium') {
     if (app.session?.manager !== 'connector') throw new Error('Provider access disabled.');
+    if (link.provider === 'chatgpt' && (!canSignIn(app) || operation === 'prepare' || operation === 'connect')) {
+      throw new Error('Browser sign-in required.');
+    }
+    if (!efforts.includes(effort) || (operation !== 'plan' && effort !== 'medium')) throw new Error('Invalid reasoning effort.');
     const topics = operation === 'plan' ? preview(question) : [];
     const result = await read<{pairing?: string; status?: string; plan?: Plan}>(endpoint, {
       provider: link.provider, nonce: link.nonce, workspace_id: activeWorkspace(app)?.id ?? null, operation, topics,
+      // The default keeps the original request compatible with existing connectors.
+      ...(effort !== 'medium' && {effort}),
     });
     if (operation === 'prepare' && result?.pairing && /^[a-f0-9]{32}$/.test(result.pairing)) return result.pairing;
     if (operation === 'connect' && result?.status === 'connected') return 'connected';
@@ -221,6 +273,7 @@ export function visit(app: App) {
       return {
         title: page.next_cursor ? 'First 100 workspaces' : 'Workspaces',
         details: `${page.workspaces.length - archived} active, ${archived} archived`,
+        counts: [{label: 'Active', value: page.workspaces.length - archived}, {label: 'Archived', value: archived}],
       };
     }
     const workspace_id = activeWorkspace(app)!.id;
@@ -231,10 +284,10 @@ export function visit(app: App) {
         && (s.max_uses === null || s.uses < s.max_uses)).map(({kind, role, status}) => {
         if (!isStrictUuid(status.invitation_id)) throw new Error('Invalid invitation.');
         const label = kind === 'initial_group' ? 'Group' : status.target_client_id ? 'Readmission' : 'Individual';
-        return `${label} (${role === 'read' ? 'Read only' : 'Read/write'}) …${status.invitation_id.slice(-8)}`;
+        return {kind: label, access: role === 'read' ? 'Read only' : 'Read/write', suffix: status.invitation_id.slice(-8)};
       });
       return {title: 'Open invitations', details: `${items.length} open${after || page.next_cursor ? ' on this page' : ''}`,
-        items, next: page.next_cursor};
+        invitations: items, next: page.next_cursor};
     }
     const stats = await read<Overview>('/api/v1/admin/workspaces/overview', {workspace_id, days: 1});
     const {shelves, books, entries} = stats.totals;
@@ -242,10 +295,12 @@ export function visit(app: App) {
     if (stats.workspace_id !== workspace_id || ![shelves, books, entries, active_clients, expiring, pending]
       .every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error('Invalid overview.');
     return {title: 'Workspace overview', details: `${shelves} ${shelves === 1 ? 'shelf' : 'shelves'}, ${books} ${books === 1 ? 'book' : 'books'}, ${entries} ${entries === 1 ? 'entry' : 'entries'}`,
-      items: [`${active_clients} active ${active_clients === 1 ? 'client' : 'clients'}, ${pending} pending ${pending === 1 ? 'invitation' : 'invitations'}`, `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days`]};
+      counts: [{label: 'Shelves', value: shelves}, {label: 'Books', value: books}, {label: 'Entries', value: entries}],
+      access: {active: active_clients, pending},
+      warning: expiring ? `${expiring} ${expiring === 1 ? 'credential expires' : 'credentials expire'} within 7 days` : undefined};
   }
 
-  return {current, cancel: () => { live = false; }, summary, provider, skill, chat};
+  return {current, cancel: () => { live = false; }, summary, login, provider, skill, chat};
 }
 
 export class Denied extends Error {}

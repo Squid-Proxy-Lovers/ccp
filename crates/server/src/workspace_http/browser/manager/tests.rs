@@ -47,6 +47,7 @@ fn manager_off_by_default_and_closed_vocabulary() {
 mod unix {
     use super::*;
     mod chat_tests;
+    mod chatgpt_tests;
     use crate::foundation::{
         AdminAppointment, BootstrappedInstance, InitialOwner, PermissionTarget,
     };
@@ -92,14 +93,18 @@ mod unix {
         }
 
         fn input(&self, key: Uuid, workspace: Option<Uuid>) -> Input {
+            self.input_at(key, workspace, ORIGIN)
+        }
+
+        fn input_at(&self, key: Uuid, workspace: Option<Uuid>, origin: &str) -> Input {
             let issued = self
                 .state
                 .browser_sessions
-                .issue(key, workspace, ORIGIN, None, now())
+                .issue(key, workspace, origin, None, now())
                 .unwrap();
             Input {
                 method: Method::POST, query: None, accepts_gzip: false, authorization: None,
-                path: PATH.into(), target_origin: ORIGIN.into(), origin_present: true,
+                path: PATH.into(), target_origin: origin.into(), origin_present: true,
                 csrf: Some(issued.session.csrf),
                 cookie: Some(format!("{}={}", cookie::name(&self.state), issued.token)),
                 body: serde_json::to_vec(&json!({
@@ -263,6 +268,67 @@ mod unix {
         assert!(matches!(f.send(&input).await, Err(Error::Unauthorized)));
         input.authorization = Some(format!("Bearer {}", f.setup.owner_key.secret()));
         assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_effort_requires_a_plan_and_a_known_string() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        let original = input.body.clone();
+        for effort in [
+            Value::Null,
+            json!(""),
+            json!("xhigh"),
+            json!("High"),
+            json!("low "),
+            json!(1),
+            json!(true),
+            json!(["medium"]),
+            json!({"high":null}),
+        ] {
+            input.body = original.clone();
+            edit(
+                &mut input,
+                json!({"operation":"plan","topics":["grants"],"effort":effort}),
+            );
+            assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+        }
+        for change in [
+            json!({"operation":"prepare"}),
+            json!({"operation":"connect"}),
+            json!({"operation":"connect","provider":"chatgpt","proof":"d".repeat(64)}),
+            json!({"operation":"skill","provider":"codex_cli","skill":"grants"}),
+            json!({"operation":"disconnect"}),
+            json!({"operation":"plan","topics":[]}),
+            json!({"operation":"plan","topics":["private"]}),
+            json!({"operation":"plan","topics":["grants"],"prompt":"private"}),
+        ] {
+            input.body = original.clone();
+            edit(&mut input, change);
+            edit(&mut input, json!({"effort":"low"}));
+            assert!(matches!(f.send(&input).await, Err(Error::BadRequest)));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn manager_terminal_plans_forward_only_topics_and_optional_effort() {
+        let f = Fixture::new().await;
+        let mut input = f.input(f.setup.owner_key.id, Some(f.setup.workspace_id));
+        let reply = json!({"status":"planned","plan":"grants"});
+        for provider in ["claude", "codex", "codex_cli"] {
+            edit(&mut input, json!({"provider":provider}));
+            for effort in [None, Some("low"), Some("medium"), Some("high")] {
+                let mut frame = json!({"provider":provider,"operation":"plan","topics":["grants"]});
+                if let Some(value) = effort {
+                    frame["effort"] = json!(value);
+                }
+                let result = f
+                    .exchange(&mut input, frame.clone(), frame, reply.clone(), || {})
+                    .await
+                    .unwrap();
+                assert_eq!(result, reply);
+            }
+        }
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

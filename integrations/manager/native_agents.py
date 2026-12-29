@@ -13,6 +13,8 @@ from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import connector
+
 _LOGIN_SECONDS = 600
 _PLAN_SECONDS = 18
 _OUTPUT_LIMIT = 65536
@@ -50,8 +52,6 @@ _CODEX_POLICY = (
 
 
 def _object(data):
-    import connector
-
     result = json.loads(data, object_pairs_hook=connector.unique_object)
     if not isinstance(result, dict):
         raise ValueError
@@ -97,9 +97,7 @@ def _read_output(child, deadline):
     raise ValueError
 
 
-def _codex_flags(home, model):
-    import connector
-
+def _codex_flags(home, model, effort):
     instructions = home / "instructions.txt"
     instructions.write_text(connector.INSTRUCTIONS, encoding="utf-8")
     schema = home / "schema.json"
@@ -107,7 +105,7 @@ def _codex_flags(home, model):
     settings = (
         *_CODEX_POLICY,
         "model_instructions_file=" + json.dumps(str(instructions)),
-        "model_reasoning_effort=" + json.dumps(connector.EFFORT),
+        "model_reasoning_effort=" + json.dumps(effort),
     )
     return [
         "exec",
@@ -181,13 +179,11 @@ class _Session:
         # A completed probe checks the actual model, flags and structured output.
         self.plan(["overview"])
 
-    def plan(self, topics):
-        import connector
-
+    def plan(self, topics, *, effort=connector.EFFORT):
         if not self.env:
             raise PermissionError
-        body = connector.inference("codex", topics)
-        flags = _codex_flags(self.home, body["model"])
+        body = connector.inference("codex", topics, effort=effort)
+        flags = _codex_flags(self.home, body["model"], effort)
         answer = _codex_answer(self._run(flags, body["input"][0]["content"]))
         if (
             not isinstance(answer, dict)
@@ -201,8 +197,6 @@ class _Session:
 @contextmanager
 def native_session(provider, directory, executable):
     """Authenticate interactively before opening the Manager socket."""
-    import connector
-
     path = Path(executable)
     if (
         provider != "codex_cli"

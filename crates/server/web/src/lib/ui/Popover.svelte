@@ -14,6 +14,10 @@
   const close = () => { open = false; button?.focus(); };
   function outside(event: PointerEvent) { if (open && !root.contains(event.target as Node)) open = false; }
   function focusout(event: FocusEvent) {
+    // A label click can briefly focus the parent dialog before its control.
+    // Likewise keep focus through a switch between modal and docked layouts.
+    const dialog = root.closest('dialog');
+    if (dialog && (!dialog.open || event.relatedTarget === dialog)) return;
     if (open && event.relatedTarget instanceof Node && !root.contains(event.relatedTarget)) open = false;
   }
   $effect(() => {

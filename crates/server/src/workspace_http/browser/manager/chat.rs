@@ -4,8 +4,6 @@
 //! conversation text is untrusted, including history with role "assistant".
 use super::*;
 
-mod socket;
-
 const MAX_INPUT: usize = 32 * 1024;
 
 #[derive(Deserialize)]
@@ -273,7 +271,7 @@ pub(in crate::workspace_http::browser) fn handle(
         .manager
         .as_ref()
         .ok_or(Error::NotFound)?;
-    let path = manager.chat_socket.as_deref().ok_or(Error::NotFound)?;
+    let path = manager.local_chat_path().ok_or(Error::NotFound)?;
     let request = Question::parse(&input.body)?;
     let selection = request.workspace_id.as_deref();
     let before = authority(state, store, input, selection, now)?;
@@ -282,7 +280,7 @@ pub(in crate::workspace_http::browser) fn handle(
         .try_acquire()
         .map_err(|_busy| Error::Unavailable)?;
     let bytes = request.frame(&before, store, now)?;
-    let answer = socket::exchange(path, &bytes);
+    let answer = socket::exchange::<Answer>(path, &bytes, 12 * 1024, 22);
     let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
     let current = authority(state, store, input, selection, now)?;
     if !before.unchanged(&current) {

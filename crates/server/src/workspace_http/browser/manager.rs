@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 mod chat;
+mod chatgpt;
 mod skill;
+mod socket;
 pub(super) use chat::handle as chat;
 use skill::Skill;
 
@@ -36,8 +38,24 @@ impl Manager {
         Some(manager)
     }
 
+    fn local_chat_path(&self) -> Option<&Path> {
+        // Never send conversation text to a broker reserved for topic IDs.
+        self.chat_socket.as_deref().filter(|path| {
+            self.directory
+                .as_ref()
+                .is_none_or(|directory| directory.join(chatgpt::SOCKET) != *path)
+        })
+    }
+
     pub(super) fn chat_enabled(&self) -> bool {
-        self.chat_socket.as_deref().is_some_and(chat::private)
+        self.local_chat_path().is_some_and(chat::private)
+    }
+
+    pub(super) fn chatgpt_enabled(&self, origin: &str) -> bool {
+        chatgpt::panel_origin(origin)
+            && self.directory.as_ref().is_some_and(|directory| {
+                socket::trusted(&directory.join(chatgpt::SOCKET)).is_some()
+            })
     }
 
     fn parse(setting: PathBuf) -> Option<Self> {
@@ -71,6 +89,7 @@ enum Provider {
     Claude,
     Codex,
     CodexCli,
+    Chatgpt,
 }
 
 #[derive(Deserialize, Serialize, PartialEq)]
@@ -83,6 +102,14 @@ enum Operation {
     Disconnect,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Effort {
+    Low,
+    Medium,
+    High,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
@@ -93,8 +120,19 @@ struct Request {
     workspace_id: Option<String>,
     nonce: String,
     topics: Vec<String>,
-    #[serde(default, deserialize_with = "skill::present")]
+    #[serde(default, deserialize_with = "optional_word")]
+    effort: Option<Effort>,
+    #[serde(default, deserialize_with = "optional_word")]
     skill: Option<Skill>,
+    #[serde(default, deserialize_with = "present")]
+    proof: Option<String>,
+}
+
+// Optional wire fields can be absent, but never explicitly null.
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    de: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(de).map(Some)
 }
 
 // Require string names, excluding Serde's alternate object form for unit variants.
@@ -103,6 +141,12 @@ fn word<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
 ) -> Result<T, D::Error> {
     use serde::de::IntoDeserializer;
     T::deserialize(String::deserialize(de)?.into_deserializer())
+}
+
+fn optional_word<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(
+    de: D,
+) -> Result<Option<T>, D::Error> {
+    word(de).map(Some)
 }
 
 // This is the entire classifier vocabulary. Canonical order and uniqueness
@@ -133,9 +177,17 @@ const TOPICS: &[&str] = &[
 
 impl Request {
     fn validate(&self) -> Result<(), Error> {
+        let linking =
+            matches!(self.provider, Provider::Chatgpt) && self.operation == Operation::Connect;
         if dispatch::id(&self.nonce)?.to_string() != self.nonce
+            || self.proof.is_some() != linking
+            || self
+                .proof
+                .as_deref()
+                .is_some_and(|proof| !chatgpt::proof(proof))
             || self.skill.is_some() != (self.operation == Operation::Skill)
             || (self.skill.is_some() && !matches!(self.provider, Provider::CodexCli))
+            || (self.effort.is_some() && self.operation != Operation::Plan)
             || self.topics.is_empty() == (self.operation == Operation::Plan)
             || self.topics.len() > TOPICS.len()
             || !self.topics.iter().is_sorted_by(|a, b| a < b)
@@ -147,6 +199,17 @@ impl Request {
             return Err(Error::BadRequest);
         }
         Ok(())
+    }
+
+    fn encode_frame(&self, mut frame: serde_json::Value) -> Result<Vec<u8>, Error> {
+        // Preserve the original frame when the caller leaves effort to the connector.
+        if let Some(effort) = &self.effort {
+            frame
+                .as_object_mut()
+                .ok_or(Error::Unavailable)?
+                .insert("effort".into(), serde_json::json!(effort));
+        }
+        serde_json::to_vec(&frame).map_err(|_encoding| Error::Unavailable)
     }
 }
 
@@ -167,13 +230,26 @@ enum Plan {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 enum Outcome {
-    Connected {},
+    Authorize {
+        url: String,
+    },
+    Connected {
+        #[serde(
+            default,
+            deserialize_with = "present",
+            skip_serializing_if = "Option::is_none"
+        )]
+        first: Option<bool>,
+    },
     Disconnected {},
     Denied {},
     Unavailable {},
     Ran {},
     Disabled {},
-    Planned { plan: Plan },
+    Planned {
+        #[serde(deserialize_with = "word")]
+        plan: Plan,
+    },
 }
 
 struct Binding {
@@ -316,21 +392,34 @@ pub(super) fn handle(
     let request: Request = dispatch::decode(&input.body)?;
     request.validate()?;
     let before = bind(state, store, input, &request, now)?;
-    if request.operation == Operation::Prepare {
+    let chatgpt = matches!(request.provider, Provider::Chatgpt);
+    if !chatgpt && request.operation == Operation::Prepare {
         return response::success(serde_json::json!({"pairing": before.code}));
     }
     let _slot = manager
         .slots
         .try_acquire()
         .map_err(|_busy| Error::Unavailable)?;
-    let frame = request.frame(state, &before)?;
-    let outcome = exchange(directory, &before.code, &frame)?;
+    let outcome = if chatgpt {
+        chatgpt::exchange(directory, state, &request, &before, &input.target_origin)?
+    } else {
+        let frame = request.frame(state, &before)?;
+        exchange(directory, &before.code, &frame)?
+    };
     let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
     let current = bind(state, store, input, &request, now)?;
     if current.code != before.code {
         return Err(Error::Forbidden);
     }
     match (&request.operation, outcome) {
+        (Operation::Prepare, Outcome::Authorize { url })
+            if chatgpt && chatgpt::authorize_url(&url) =>
+        {
+            response::success(Outcome::Authorize { url })
+        }
+        (Operation::Connect, Outcome::Connected { first }) if first.is_some() == chatgpt => {
+            response::success(Outcome::Connected { first })
+        }
         (Operation::Skill, Outcome::Denied {}) => Err(Error::Unavailable),
         (Operation::Plan, Outcome::Planned { plan }) if !current.permits(&plan) => {
             response::success(Outcome::Planned {
@@ -339,7 +428,6 @@ pub(super) fn handle(
         }
         (Operation::Plan, value @ Outcome::Planned { .. })
         | (Operation::Skill, value @ (Outcome::Ran {} | Outcome::Disabled {}))
-        | (Operation::Connect, value @ Outcome::Connected {})
         | (Operation::Disconnect, value @ Outcome::Disconnected {})
         | (_, value @ (Outcome::Denied {} | Outcome::Unavailable {})) => response::success(value),
         _ => Err(Error::Unavailable),
@@ -349,7 +437,6 @@ pub(super) fn handle(
 #[cfg(unix)]
 fn exchange(directory: &Path, code: &str, bytes: &[u8]) -> Result<Outcome, Error> {
     use std::os::unix::fs::{FileTypeExt, MetadataExt};
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let path = directory.join(code);
     let dir = directory
         .symlink_metadata()
@@ -365,26 +452,7 @@ fn exchange(directory: &Path, code: &str, bytes: &[u8]) -> Result<Outcome, Error
     {
         return Err(Error::Unavailable);
     }
-    // Dispatch runs on the blocking pool. Bound the whole exchange, including
-    // connect and a slow/trickling reply. No DB transaction is held here.
-    let transfer = async {
-        let mut stream = tokio::net::UnixStream::connect(path).await?;
-        stream.write_all(bytes).await?;
-        stream.shutdown().await?;
-        let mut reply = Vec::new();
-        stream.take(257).read_to_end(&mut reply).await?;
-        Ok::<_, std::io::Error>(reply)
-    };
-    let reply = tokio::runtime::Handle::current()
-        .block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(25), transfer).await
-        })
-        .map_err(|_timeout| Error::Timeout)?
-        .map_err(|_socket| Error::Unavailable)?;
-    if reply.len() > 256 {
-        return Err(Error::Unavailable);
-    }
-    serde_json::from_slice(&reply).map_err(|_reply| Error::Unavailable)
+    socket::transfer(&path, bytes, None, 256, 25)
 }
 
 #[cfg(not(unix))]

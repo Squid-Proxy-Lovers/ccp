@@ -87,7 +87,7 @@ def save_record(path, record):
         json.dump(record, stream)
 
 
-def select_account(directory):
+def registration_directory(directory):
     profile = directory / "chatgpt"
     profile.mkdir(mode=0o700, exist_ok=True)
     info = profile.lstat()
@@ -103,6 +103,11 @@ def select_account(directory):
     identifier = uuid.UUID(host_id)
     if identifier.version != 4 or identifier.urn != host_id:
         raise ValueError
+    return host_id, profile
+
+
+def select_account(directory):
+    host_id, profile = registration_directory(directory)
     labels = sorted(
         path.stem[8:]
         for path in profile.glob("account-*.json")
@@ -187,7 +192,11 @@ def authorize(host_id, client):
         url, state, nonce, verifier = authorization_request(host_id, client, redirect)
         print("Open this private link on this machine. Never share it.\n" + url, flush=True)
         issued, code = receive(listener, host, state, client)
-    tokens = auth_request(
+    return issued, nonce, redeem(issued, code, verifier, redirect)
+
+
+def redeem(issued, code, verifier, redirect):
+    return auth_request(
         EXCHANGE,
         {
             "grant_type": "authorization_code",
@@ -198,7 +207,6 @@ def authorize(host_id, client):
             "resource": RESOURCE,
         },
     )
-    return issued, nonce, tokens
 
 
 def verify_identity(jwt, token, client, nonce):
