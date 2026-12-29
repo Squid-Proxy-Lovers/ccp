@@ -30,7 +30,7 @@
               datetime={new Date(writer.last_write_at * 1000).toISOString()} title={stamp(writer.last_write_at)}>
               <span class="sr-only">Last write </span>{relative(writer.last_write_at)}
             </time>
-            <span class="text-right font-medium">{whole.format(writer.writes)}<span class="sr-only"> writes</span></span>
+            <span class="text-right font-medium">{whole.format(writer.writes)}<span class="@min-[34rem]/writers:sr-only">&nbsp;{writer.writes === 1 ? 'write' : 'writes'}</span></span>
             <span class="text-right text-muted-foreground @max-[34rem]/writers:text-xs">{share(writer.writes, writes)}<span class="sr-only"> of all writes</span></span>
           </li>
         {/each}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import {ACTIONS, dayLabel, whole, type ActivityDay, type Measure} from './types';
+  import {ACTIONS, compact, dayLabel, whole, type ActivityDay, type Measure} from './types';
 
   let {days, measure = $bindable()}: {days: ActivityDay[]; measure: Measure} = $props();
   const rows = $derived(ACTIONS.map(({key, label}) => {
@@ -18,14 +18,17 @@
         onclick={() => measure = 'all'}>All writes</button>
     {/if}
   </div>
-  <div class="-mx-2.5 mt-1 grid grid-cols-1 gap-0.5 @min-[44rem]:grid-cols-5 @min-[44rem]:gap-5">
+  <div class="-mx-2.5 mt-1 grid grid-cols-1 gap-0.5 @min-[44rem]:grid-cols-5 @min-[44rem]:gap-3">
     {#each rows as row (row.key)}
-      <button type="button" aria-pressed={measure === row.key} aria-label={'Filter by ' + row.label.toLowerCase() + ', ' + row.total + ' writes'}
+      <button type="button" aria-pressed={measure === row.key} aria-label={'Filter by ' + row.label.toLowerCase() + ', ' + row.total + (row.total === 1 ? ' write' : ' writes')}
         title={row.last ? 'Last write on ' + row.last : 'No writes in this period'}
         onclick={() => measure = measure === row.key ? 'all' : row.key}
-        class="grid min-h-11 min-w-0 cursor-pointer grid-cols-[6rem_minmax(0,1fr)_3rem] items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:text-foreground @min-[44rem]:grid-cols-[minmax(0,1fr)_auto]">
+        class="grid min-h-11 min-w-0 cursor-pointer grid-cols-[6rem_minmax(0,1fr)_4rem] items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground outline-none hover:bg-muted/65 focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-muted aria-pressed:text-foreground @min-[44rem]:grid-cols-[auto_minmax(0,1fr)] @min-[44rem]:gap-x-2">
         <span>{row.label}</span>
-        <span class="col-start-3 row-start-1 text-right text-base font-medium text-foreground tabular-nums @min-[44rem]:col-start-2">{whole.format(row.total)}</span>
+        <span title={whole.format(row.total)}
+          class="col-start-3 row-start-1 text-right text-base font-semibold text-foreground tabular-nums @min-[44rem]:col-start-2 @min-[44rem]:text-left">
+          {row.total < 10000 ? whole.format(row.total) : compact.format(row.total)}
+        </span>
         <svg viewBox={'0 0 ' + days.length * 6 + ' 16'} preserveAspectRatio="none" aria-hidden="true"
           class="col-start-2 row-start-1 h-4 w-full text-primary-ink @min-[44rem]:col-span-full @min-[44rem]:row-start-2">
           {#each row.counts as amount, i}

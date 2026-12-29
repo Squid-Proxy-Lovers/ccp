@@ -391,6 +391,20 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   const compare = button(page, 'Compare with previous period');
   const chart = page.getByRole('slider', {name: 'Inspect daily writes'});
   const activity = page.getByRole('region', {name: 'Entry activity'});
+  const metric = activity.getByRole('button', {name: /^Activity metric,/});
+  async function checkMetricLayout() {
+    // The total belongs to its metric and each summary value to its own row.
+    const total = await metric.getByText(/^[0-9,]+$/, {exact:true}).boundingBox();
+    const unit = await metric.getByText(/^(entry writes?|entr(y|ies) created)$/).boundingBox();
+    assert.ok(total.x + total.width <= unit.x && unit.x - total.x - total.width <= 12);
+    assert.ok(Math.abs(total.y + total.height - unit.y - unit.height) < 8);
+    const summary = activity.locator('dl > div');
+    assert.equal(await summary.count(), 3);
+    for (const row of await summary.all()) {
+      const label = await row.locator('dt').boundingBox(), value = await row.locator('dd').boundingBox();
+      assert.ok(value.x >= label.x + label.width && Math.abs(value.y - label.y) < 3);
+    }
+  }
   const counts = page.getByRole('region', {name: 'Workspace counts'});
   const writers = page.getByRole('region', {name: 'Top writers'});
   await chart.waitFor();
@@ -400,12 +414,15 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   assert.ok(await button(page.getByRole('navigation', {name: 'Main'}), 'Reported work').isVisible());
   assert.equal(await writers.getByRole('listitem').count(), 1);
   assert.ok((await counts.boundingBox()).x > (await activity.boundingBox()).x);
+  await checkMetricLayout();
   assert.ok((await writers.boundingBox()).width > (await activity.boundingBox()).width);
 
   const actions = page.getByRole('region', {name: 'Writes by action'});
   const created = actions.getByRole('button', {name: /^Filter by created/});
   await created.click();
   assert.equal(await created.getAttribute('aria-pressed'), 'true');
+  assert.equal(await metric.getAttribute('aria-label'), 'Activity metric, 1 entry created');
+  await checkMetricLayout();
   await button(actions, 'All writes').click();
   assert.equal(await created.getAttribute('aria-pressed'), 'false');
   await compare.press('Space');
@@ -424,6 +441,7 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   await page.getByRole('tab', {name: '90 days'}).click();
   await chart.and(page.locator('[max="89"]')).waitFor();
   assert.equal(await compare.count(), 0);
+  await checkMetricLayout();
   assert.ok((await counts.boundingBox()).y > (await activity.boundingBox()).y);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await button(page, 'Show table').press('Enter');
