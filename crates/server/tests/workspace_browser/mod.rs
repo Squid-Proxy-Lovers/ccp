@@ -11,6 +11,7 @@ mod initial_window;
 mod invitation_list;
 mod lifecycle;
 mod manager;
+mod manager_history;
 mod overview;
 mod panel;
 mod permissions;

@@ -386,6 +386,115 @@ test('workspace, instance and migrated owner flows in the embedded panel', {time
   await button(confirm, 'Restore entry').click();
   await button(page, 'Edit entry').waitFor();
 
+  // A single active day still gets the daily graph. Comparison is optional.
+  await navigate(page, 'Overview');
+  const compare = button(page, 'Compare with previous period');
+  const chart = page.getByRole('slider', {name: 'Inspect daily writes'});
+  const activity = page.getByRole('region', {name: 'Entry activity'});
+  const metric = activity.getByRole('button', {name: /^Activity metric,/});
+  async function checkMetricLayout() {
+    // The total belongs to its metric and each summary value to its own row.
+    const total = await metric.getByText(/^[0-9,]+$/, {exact:true}).boundingBox();
+    const unit = await metric.getByText(/^(entry writes?|entr(y|ies) created)$/).boundingBox();
+    assert.ok(total.x + total.width <= unit.x && unit.x - total.x - total.width <= 12);
+    assert.ok(Math.abs(total.y + total.height - unit.y - unit.height) < 8);
+    const summary = activity.locator('dl > div');
+    assert.equal(await summary.count(), 3);
+    for (const row of await summary.all()) {
+      const label = await row.locator('dt').boundingBox(), value = await row.locator('dd').boundingBox();
+      assert.ok(value.x >= label.x + label.width && Math.abs(value.y - label.y) < 3);
+    }
+  }
+  const counts = page.getByRole('region', {name: 'Workspace counts'});
+  const writers = page.getByRole('region', {name: 'Top writers'});
+  await chart.waitFor();
+  assert.equal(await compare.getAttribute('aria-pressed'), 'true');
+  assert.match(await chart.getAttribute('aria-valuetext'), /Entry writes 0/);
+  await page.getByRole('region', {name: 'Reported work'}).waitFor({state: 'hidden'});
+  assert.ok(await button(page.getByRole('navigation', {name: 'Main'}), 'Reported work').isVisible());
+  assert.equal(await writers.getByRole('listitem').count(), 1);
+  assert.ok((await counts.boundingBox()).x > (await activity.boundingBox()).x);
+  await checkMetricLayout();
+  // Keep each writer's time and totals beside the name, even for one writer.
+  const actions = page.getByRole('region', {name: 'Writes by action'});
+  const writer = writers.getByRole('listitem').first();
+  async function checkWriterLayout() {
+    const name = await writer.locator('bdi').boundingBox();
+    const time = await writer.locator('time').boundingBox();
+    assert.ok(Math.abs(name.x - time.x) < 1);
+    assert.ok(time.y >= name.y + name.height && time.y - name.y - name.height <= 4);
+    assert.match(await writer.innerText(), /4\s+writes/);
+    assert.match(await writer.innerText(), /100%/);
+  }
+  await checkWriterLayout();
+  const byAction = await actions.boundingBox(), ranking = await writers.boundingBox();
+  const sidebar = await counts.boundingBox();
+  assert.equal(ranking.x, sidebar.x);
+  assert.equal(ranking.width, sidebar.width);
+  assert.equal(byAction.x, (await activity.boundingBox()).x);
+  assert.equal(byAction.width, (await activity.boundingBox()).width);
+  assert.equal(ranking.y, byAction.y);
+  assert.equal(ranking.x - (byAction.x + byAction.width), 32);
+  const created = actions.getByRole('button', {name: /^Filter by created/});
+  await created.click();
+  assert.equal(await created.getAttribute('aria-pressed'), 'true');
+  assert.equal(await metric.getAttribute('aria-label'), 'Activity metric, 1 entry created');
+  await checkMetricLayout();
+  await button(actions, 'All writes').click();
+  assert.equal(await created.getAttribute('aria-pressed'), 'false');
+  await compare.press('Space');
+  assert.equal(await compare.getAttribute('aria-pressed'), 'false');
+  assert.doesNotMatch(await chart.getAttribute('aria-valuetext'), /Entry writes/);
+  await page.getByRole('tab', {name: '7 days'}).click();
+  await chart.and(page.locator('[max="6"]')).waitFor();
+  assert.equal(await compare.getAttribute('aria-pressed'), 'false');
+  await compare.press('Enter');
+  await chart.press('ArrowLeft');
+  assert.equal(await chart.inputValue(), '5');
+  assert.match(await chart.getAttribute('aria-valuetext'), /Entry writes 0/);
+  await chart.press('Escape');
+
+  await page.setViewportSize({width: 430, height: 820});
+  const month = page.getByRole('tab', {name: '30 days'});
+  const held = Promise.withResolvers();
+  const hold = async route => { await held.promise; await route.fallback(); };
+  const endpoint = '**/api/v1/admin/workspaces/overview';
+  await page.route(endpoint, hold);
+  const tabY = (await month.boundingBox()).y;
+  try {
+    await month.click();
+    await chart.waitFor({state: 'hidden'});
+    assert.equal((await month.boundingBox()).y, tabY);
+  } finally {
+    held.resolve();
+    await page.unroute(endpoint, hold);
+  }
+  await chart.and(page.locator('[max="29"]')).waitFor();
+  await compare.waitFor();
+  await page.setViewportSize({width: 320, height: 820});
+  await checkWriterLayout();
+  await page.evaluate(() => scrollTo(0, 0));
+  const actionY = (await actions.boundingBox()).y;
+  await chart.focus();
+  const readout = activity.locator('[data-inline-inspection]');
+  await readout.waitFor();
+  assert.equal((await actions.boundingBox()).y, actionY);
+  const box = await readout.boundingBox();
+  assert.ok(box.y + box.height <= actionY);
+  await chart.press('Escape');
+  await readout.waitFor({state: 'hidden'});
+  await page.getByRole('tab', {name: '90 days'}).click();
+  await chart.and(page.locator('[max="89"]')).waitFor();
+  assert.equal(await compare.count(), 0);
+  await checkMetricLayout();
+  assert.ok((await counts.boundingBox()).y > (await activity.boundingBox()).y);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await button(page, 'Show table').press('Enter');
+  await page.getByRole('region', {name: 'Activity table'}).waitFor();
+  await button(page, 'Show chart').press('Enter');
+  await chart.waitFor();
+  await page.setViewportSize({width: 1360, height: 880});
+
   await navigate(page, 'Guidance');
   const guidance = page.locator('#guidance-workspace');
   await guidance.fill('# Field guide\n\nShare verified observations.');
@@ -477,4 +586,113 @@ test('Discord registration offers keyless sign-in and keeps direct recovery avai
   await key.waitFor();
   assert.equal(await discord.count(), 0);
   assert.deepEqual(errors, []);
+});
+
+test('Manager history reopens, continues, renames and deletes a scoped chat without replaying tools', {timeout:60000}, async t => {
+  const {page, errors} = await fixture(t);
+  const panel = page.getByRole('dialog', {name:'Manager',exact:true});
+  const input = panel.getByLabel('How can I help?');
+  const log = panel.getByRole('log');
+  const write = async text => { await input.fill(text); await input.press('Enter'); };
+  const list = () => button(panel, 'Chat history').click();
+  const opened = title => button(panel, 'Open ' + title);
+  const calls = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/admin/manager/history')) calls.push(r.postDataJSON().operation);
+  });
+  const title = 'Which model are you?';
+  await button(page, 'Open Manager').click();
+  await write(title);
+  await log.getByText(/No AI model/).waitFor();
+  await list();
+  await opened(title).waitFor();
+  await button(panel, 'Rename ' + title).click();
+  await panel.getByLabel('Chat title').fill('Release planning');
+  await button(panel, 'Save').click();
+  await opened('Release planning').waitFor();
+  await button(panel,'New chat').click();
+  await write('Show open invitations');
+  await log.getByText('0 open').waitFor();
+  await list();
+  await opened('Show open invitations').waitFor();
+  await button(panel,'Close Manager').click();
+  await page.reload();
+  await button(page, 'Open Manager').click();
+  await list();
+  await opened('Release planning').waitFor();
+  assert.equal(await panel.locator('[data-chat]').count(), 2);
+  const search = panel.getByRole('searchbox', {name:'Search chats'});
+  await search.fill('no ai model');
+  await opened('Show open invitations').waitFor({state:'hidden'});
+  await opened('Release planning').click();
+  await log.getByText(/No AI model/).waitFor();
+  assert.equal(await log.getByText(/0 open/).count(), 0);
+  await write('Workspace summary');
+  await log.getByText('Active clients').waitFor();
+  await list();
+  await opened('Release planning').waitFor();
+  await button(panel,'Temporary chat').click();
+  const saves = () => calls.filter(c=>c==='append').length;
+  assert.equal(saves(),6);
+  await write('Another private question');
+  await log.getByText('Another private question').waitFor();
+  await button(panel, 'Close Manager').click();
+  await button(page, 'Open Manager').click();
+  await list();
+  assert.equal(saves(),6);
+  await opened('Release planning').waitFor();
+  assert.equal(await panel.locator('[data-chat]').count(), 2);
+  await opened('Release planning').click();
+  await log.getByText('Saved result').waitFor();
+  await log.getByText(/No AI model/).waitFor();
+  assert.equal(saves(),6);
+  assert.equal(await log.getByRole('button').count(),0);
+  await list();
+  await button(panel,'Delete Release planning').click();
+  await button(panel,'Cancel').click();
+  await button(panel,'Delete Release planning').click();
+  await button(panel,'Delete chat').click();
+  await button(panel,'Delete chat').waitFor({state:'hidden'});
+  assert.equal(await panel.locator('[data-chat]').count(),1);
+  await opened('Release planning').waitFor({state:'hidden'});
+  await page.reload();
+  await button(page, 'Open Manager').click();
+  await list();
+  await opened('Show open invitations').waitFor();
+  assert.equal(await panel.locator('[data-chat]').count(),1);
+  assert.deepEqual(errors, []);
+});
+
+test('Manager opens newer turns from another tab before continuing a saved chat', {timeout:60000}, async t => {
+  const {page, errors} = await fixture(t);
+  const setup = async tab => {
+    await button(tab,'Open Manager').click();
+    return tab.getByRole('dialog',{name:'Manager', exact:true});
+  };
+  const begin = async (panel, text) => {
+    const input = panel.getByLabel('How can I help?');
+    await input.fill(text);
+    await input.press('Enter');
+  };
+  const owner = await setup(page);
+  await begin(owner,'Which model are you?');
+  await owner.getByRole('log').getByText(/No AI model/).waitFor();
+  await button(owner,'Chat history').click();
+  await button(owner,'Open Which model are you?').waitFor();
+  await button(owner,'Back to chat').click();
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  const other = await setup(second);
+  await button(other,'Chat history').click();
+  await button(other,'Open Which model are you?').click();
+  await begin(other,'Show open invitations');
+  await other.getByRole('log').getByText('0 open').waitFor();
+  await button(other,'Chat history').click();
+  await button(other,'Open Which model are you?').waitFor();
+  await second.close();
+  await button(owner,'Chat history').click();
+  await button(owner,'Open Which model are you?').click();
+  await owner.getByRole('log').getByText(/0 open/).waitFor();
+  assert.equal(await owner.getByRole('log').getByText(/No AI model/).count(),1);
+  assert.deepEqual(errors,[]);
 });

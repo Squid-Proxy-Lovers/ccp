@@ -5,6 +5,7 @@
 use super::*;
 
 mod delegation;
+mod history;
 mod permission_schema;
 mod structure;
 

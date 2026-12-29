@@ -130,6 +130,10 @@ pub struct LinkedAccess {
 }
 
 impl LinkedAccess {
+    pub(in crate::foundation::store) fn link_id(self) -> Uuid {
+        self.link
+    }
+
     pub(crate) fn active(self, db: &rusqlite::Connection, key: Uuid) -> anyhow::Result<bool> {
         Ok(db.query_row(
             "SELECT EXISTS(SELECT 1 FROM ccp_oauth_links l JOIN ccp_oauth_providers p ON p.id=l.registration

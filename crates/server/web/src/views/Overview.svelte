@@ -7,6 +7,7 @@
   import Delayed from '../lib/ui/Delayed.svelte';
   import Tabs from '../lib/ui/Tabs.svelte';
   import OverviewSkeleton from './overview/OverviewSkeleton.svelte';
+  import ActionBreakdown from './overview/ActionBreakdown.svelte';
   import ActivityCard from './overview/ActivityCard.svelte';
   import WritersCard from './overview/WritersCard.svelte';
   import AttentionCard from './overview/AttentionCard.svelte';
@@ -30,7 +31,7 @@
   type Range = '7' | '30' | '90';
   let range = $state<Range>('30');
   let measure = $state<Measure>('all');
-  let compare = $state(false);
+  let compare = $state(true);
   let table = $state(false);
   let current = $state.raw<Overview | null>(null);
   let wider = $state.raw<Overview | null>(null);
@@ -43,9 +44,8 @@
   const previous = $derived(overview ? priorDays(overview, wider) : null);
   const writes = $derived(overview?.activity.reduce((sum, day) => sum + total(day), 0) ?? 0);
   const currentMetric = $derived(summarize(overview?.activity ?? [], measure));
-  const single = $derived(currentMetric.active === 1 && !table && !(compare && previous));
   const quiet = $derived(Boolean(overview && writes === 0));
-  const showReports = $derived(!quiet || !reports || reports.items.length > 0);
+  const showReports = $derived(!reports || reports.items.length > 0);
   const first = $derived(overview && !workspace?.archived && !writes && !overview.access.active_clients
     && !overview.access.pending_invitations && !Object.values(overview.totals).some(Boolean)
     && reports && !reports.items.length && app.writable() && hasPermission(app.session, workspace, 'create_shelf'));
@@ -108,7 +108,7 @@
 
 <div class="@container page-stack">
   <div class="flex min-h-9 flex-wrap items-center justify-between gap-x-5 gap-y-3">
-    <div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1">
+    <div class="flex min-h-9 flex-wrap items-center gap-x-4 gap-y-1 @max-[34rem]:basis-full">
       <h1 id="page-title" tabindex="-1" class="rounded-sm page-heading outline-none focus-visible:ring-2 focus-visible:ring-ring">Overview</h1>
       {#if overview}
         <time class="flex items-center gap-1.5 text-xs text-muted-foreground" datetime={new Date(overview.generated_at * 1000).toISOString()} title={stamp(overview.generated_at)}>
@@ -158,16 +158,16 @@
     </section>
   {:else}
     <!-- When review tasks move above activity, keep keyboard navigation in visual order. -->
-    <div class="grid grid-cols-1 gap-6 @max-[44rem]:[reading-flow:grid-rows] @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[44rem]:gap-8 @min-[44rem]:px-5">
+    <div class="grid grid-cols-1 gap-6 @max-[44rem]:[reading-flow:grid-rows] @min-[44rem]:grid-cols-[minmax(0,1fr)_minmax(16rem,30%)] @min-[44rem]:gap-x-8 @min-[44rem]:px-5">
       {#if overview}
         <div class="contents @min-[44rem]:col-span-full @min-[44rem]:grid @min-[44rem]:grid-cols-subgrid @min-[44rem]:rounded-2xl @min-[44rem]:bg-muted/60 @min-[44rem]:p-5 @min-[44rem]:dark:bg-foreground/[0.065] @min-[44rem]:-mx-5">
-          <ActivityCard days={overview.activity} current={currentMetric} {single} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
+          <ActivityCard days={overview.activity} current={currentMetric} {previous} {comparing} {quiet} bind:table bind:measure bind:compare
             onextend={() => { measure = 'all'; range = range === '7' ? '30' : '90'; }} oncontext={() => open('context')} />
           <aside class="contents @min-[44rem]:flex @min-[44rem]:min-w-0 @min-[44rem]:flex-col @min-[44rem]:justify-between @min-[44rem]:gap-6" aria-label="Workspace now">
             <AttentionCard {overview} {reports} archived={Boolean(workspace?.archived)}
               unowned={app.instanceScope && app.inspection?.workspace.id === workspace?.id && app.inspection?.owner_id === null}
               manager={overview.access.pending_invitations ? manager : canInvite} onopen={open} />
-            {#if !single}<WorkspaceCounts {overview} onopen={open} />{/if}
+            <WorkspaceCounts {overview} onopen={open} />
           </aside>
         </div>
       {:else if overviewError}
@@ -177,6 +177,9 @@
       {:else}
         <div class="col-span-full grid grid-cols-subgrid"><Delayed><OverviewSkeleton /></Delayed></div>
       {/if}
+      {#if overview && !showReports && !quiet}
+        <ActionBreakdown days={overview.activity} bind:measure stacked={overview.writers.length > 2} />
+      {/if}
       {#if showReports}
         <Reports {reports} error={reportsError} onopen={() => open('reported')} onretry={() => void loadReports()} />
       {/if}
@@ -185,7 +188,6 @@
       {:else if overview && !quiet}
         <WritersCard writers={overview.writers} range={overview.days} {writes} />
       {/if}
-      {#if overview && single}<WorkspaceCounts {overview} wide onopen={open} />{/if}
     </div>
   {/if}
 </div>

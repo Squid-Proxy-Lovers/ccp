@@ -95,6 +95,27 @@ async function render(width, manager, permissions, {localChat, broker, origin = 
     }
     return route.fulfill({status:404, json:{api_version:1, error:{code:'not_found'}}});
   });
+  const saved = new Map();
+  await page.context().route('**/api/v1/admin/manager/history', route => {
+    const {operation, workspace_id, id:chatId, title, expected_revision, messages, query} = route.request().postDataJSON();
+    const ok = data => route.fulfill({json:{api_version:1,data}});
+    assert.equal(workspace_id, permissions ? id : null);
+    const meta = ({messages, ...summary}) => summary;
+    if (operation === 'list') return ok({chats: [...saved.values()]
+      .filter(row => !query || JSON.stringify(row).toLowerCase().includes(query.toLowerCase())).reverse().map(meta)});
+    let chat = saved.get(chatId);
+    if (operation === 'get') return ok(chat);
+    assert.equal(chat?.revision ?? 0, expected_revision);
+    if (operation === 'delete') {
+      assert(saved.delete(chatId));
+      return ok({id:chatId,deleted:true});
+    }
+    const history = [...(chat?.messages ?? []), ...(messages ?? [])];
+    chat = {id:chatId, title:title ?? chat.title, revision:expected_revision+1, updated_at:Math.floor(Date.now()/1000),
+      count:history.length, messages:history};
+    saved.set(chatId,chat);
+    return ok(meta(chat));
+  });
   await page.goto(origin + '/admin/');
   await page.locator('#page-title').waitFor();
   return page;
@@ -253,6 +274,13 @@ async function chatgptLogin() {
   await context.route(endpoint, async route => { await held.promise; await route.fallback(); }, {times:1});
   const [blank] = await Promise.all([context.waitForEvent('page'), page.waitForRequest(endpoint), primary.click()]);
   assert.equal(blank.url(), 'about:blank');
+  const prompt = panel.locator('[data-signin-wait]');
+  await prompt.waitFor();
+  const body = await panel.locator('[data-manager-transcript]').boundingBox();
+  const waiting = await prompt.boundingBox();
+  assert(Math.abs(waiting.x + waiting.width/2 - body.x - body.width/2) < 4);
+  assert(Math.abs(waiting.y + waiting.height/2 - body.y - body.height/2) < 4);
+  assert.equal(await panel.locator('#manager-question').count(), 0);
   await Promise.all([blank.waitForEvent('close'), button(panel, 'Cancel').click()]);
   const release = () => page.waitForResponse(r => r.url() === endpoint && r.request().postDataJSON().operation === 'disconnect');
   const released = release();

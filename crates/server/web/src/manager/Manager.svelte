@@ -1,7 +1,7 @@
 <script lang="ts">
   import {onDestroy, tick, untrack} from 'svelte';
   import {MediaQuery} from 'svelte/reactivity';
-  import {MessageCircle, X, SquarePen, ChevronDown, Square, ArrowDown, ArrowUpRight, Layers, LoaderCircle} from '@lucide/svelte';
+  import {MessageCircle, X, SquarePen, ChevronDown, Square, ArrowDown, ArrowUpRight, Layers, LoaderCircle, History, Clock3} from '@lucide/svelte';
   import {app} from '../lib/app.svelte';
   import PixelArt from '../components/PixelArt.svelte';
   import Button from '../lib/ui/Button.svelte';
@@ -10,6 +10,10 @@
   import {beginLogin, LoginError} from './browserLogin';
   import WorkspaceAvatar from '../components/WorkspaceAvatar.svelte';
   import ManagerSettings from './ManagerSettings.svelte';
+  import ChatList from './ChatList.svelte';
+  import {notice} from '../lib/notify.svelte';
+  import {chatArchive, clearedContext, type ChatMeta, type TopicTurn, type Turn} from './chatHistory';
+  import {confirmAction} from '../lib/ui/confirm.svelte';
   import ChatGPT from './ChatGPT.svelte';
   import ToolResult from './ToolResult.svelte';
   import Markdown from '../views/guidance/Markdown.svelte';
@@ -24,7 +28,7 @@
   import SkillReview from './Skill.svelte';
   import {
     canDelegate, suggestTask, taskRoles, templateBrief, type TaskRole, type Brief, type AppliedTemplate,
-    activeWorkspace, asksAboutModel, availableSkills, canPropose, canSignIn, chatSafe, Denied, localRequest, modelInfo,
+    activeWorkspace, managerScope, asksAboutModel, availableSkills, canPropose, canSignIn, chatSafe, Denied, localRequest, modelInfo,
     native, permitted, preview, providers, visit,
     type Change, type ManagerPreferences, type ChatTurn, type Link, type Provider, type Read, type Skill, type Summary,
   } from './manager';
@@ -45,15 +49,11 @@
   let field: HTMLTextAreaElement | undefined = $state();
   let transcript: HTMLDivElement | undefined = $state();
   let opened = $state(false);
-  // Only the local chat history goes to the model. Summaries stay in the view.
-  type TopicTurn = {role: 'user'; topics: string[]; provider: string; action?: string};
   const actionLabels: Partial<Record<string, string>> = {
     workspaces: 'List workspaces', overview: 'Show workspace overview', invitations: 'Check open invitations',
     create_workspace: 'New workspace', create_shelf: 'New shelf', grants: 'Check client access',
     guidance: 'Find guidance', shelves: 'Find shelves',
   };
-  type Turn = ChatTurn | {role: 'user'; brief: string; specialist: TaskRole} | {role: 'assistant'; content: string; specialist: TaskRole}
-    | {role: 'assistant'; applied: AppliedTemplate} | TopicTurn | {role: 'assistant'; summary: Summary};
   let turns = $state.raw<Turn[]>([]);
   let latestBelow = $state(false);
   const connectors = $derived(app.session?.manager === 'connector');
@@ -96,6 +96,98 @@
   let assignment = $state.raw<Brief | null>(null);
   let saving = $state.raw<{answer: string; title: string} | null>(null);
   let running = $state<TaskRole>();
+
+  let browsing = $state(false);
+  let temporary = $state(false);
+  let saveIssue = $state('');
+  let savedTitle = $state('');
+  let selection = 0;
+  const scopeAtMount = untrack(() => managerScope(app));
+  const archive = chatArchive(app, untrack(() => workspace?.id ?? null),
+    () => !app.locked && managerScope(app) === scopeAtMount);
+  let writer = $state.raw<ReturnType<typeof archive.writer> | null>(null);
+
+  function recording(chat: ChatMeta | null = null) {
+    const handle = archive.writer(chat, error => {
+      if (writer === handle) saveIssue = error;
+      if (writer !== handle || browsing) notice('A previous chat could not be saved. Check Chat history.', 'warning');
+    });
+    writer = handle;
+    return handle;
+  }
+
+  function record(turn: Turn) {
+    if (!temporary) (writer ?? recording()).record(turn);
+  }
+
+  function showChats() {
+    if (waiting || sending) return;
+    stop();
+    browsing = true;
+    void tick().then(() => transcript?.scrollTo({top: 0}));
+  }
+
+  function resume() {
+    ++selection;
+    browsing = false;
+    void tick().then(() => field?.focus({preventScroll: true}));
+    if (turns.length) void scrollToLatest();
+    else if (!summary && allowed.length) read(workspace ? 'overview' : 'workspaces', null, true);
+  }
+
+  async function maySwitch() {
+    if (!question.trim() && !saveIssue && !(temporary && turns.length)) return true;
+    return confirmAction({
+      title: 'Leave this chat?',
+      body: question.trim() ? 'Your unsent message will be discarded.'
+        : temporary ? 'This temporary conversation will disappear.' : 'Some messages may not have been saved.',
+      confirm: 'Leave chat', destructive: true,
+    });
+  }
+
+  async function startNew(isTemporary = false) {
+    const previous = selection;
+    if (await maySwitch() && selection === previous && opened) {
+      newChat();
+      temporary = isTemporary;
+    }
+  }
+
+  async function chooseChat(id: string) {
+    const choice = ++selection;
+    const saved = await archive.get(id);
+    if (choice !== selection || !browsing || !opened) return;
+    if (writer?.id === id && !saveIssue && writer.revision === saved.meta.revision) { resume(); return; }
+    if (!await maySwitch() || choice !== selection || !browsing) return;
+    reset();
+    turns = saved.turns;
+    if (preferences.includeWorkspace) history = saved.context;
+    savedTitle = saved.meta.title;
+    recording(saved.meta);
+    resume();
+  }
+
+  async function renameChat(chat: ChatMeta, title: string) {
+    const updated = await archive.rename(chat, title);
+    if (writer?.id === chat.id && !saveIssue) {
+      if (writer.revision === chat.revision) {
+        savedTitle = updated.title;
+        recording(updated);
+      } else saveIssue = 'Chat changed in another tab. Reopen it from history.';
+    }
+    return updated;
+  }
+
+  async function deleteChat(chat: ChatMeta) {
+    await archive.remove(chat);
+    if (writer?.id === chat.id) {
+      writer = null;
+      savedTitle = saveIssue = '';
+      turns = [];
+      summary = null;
+      history = [];
+    }
+  }
 
   function openForm(next: 'template' | 'delegate' | 'save') {
     stop();
@@ -192,6 +284,10 @@
     reconnect = false;
     summary = form = saving = assignment = null;
     turns = [];
+    writer = null;
+    savedTitle = saveIssue = '';
+    temporary = browsing = false;
+    ++selection;
     latestBelow = false;
     history = [];
     options = false;
@@ -241,7 +337,9 @@
 
   async function append(turn: Turn) {
     const follow = turn.role === 'user' || !latestBelow;
-    turns = [...turns.slice(-23), turn];
+    turns = [...turns.slice(-199), turn];
+    // An external task is recorded only once the provider selects a known action.
+    if (!('topics' in turn)) record(turn);
     await tick();
     if (!transcript || !follow) return;
     const last = transcript.querySelector('[role="log"] > :last-child');
@@ -314,6 +412,11 @@
     if (!opened || sending || event.key !== 'Escape' || event.defaultPrevented) return;
     if (docked.current && !dialog.contains(event.target as Node)) return;
     if (dialog.querySelector('[data-compose-menu]') || document.querySelector('dialog:modal:not(#manager-panel), [role=menu]:not([hidden])')) return;
+    if (browsing) {
+      event.preventDefault();
+      resume();
+      return;
+    }
     if (form === 'delegate' || form === 'template' || form === 'save') {
       event.preventDefault();
       finish('Cancelled.');
@@ -536,14 +639,16 @@
         const plan = await task.provider(connected, 'plan', text, preferences.effort);
         if (!task.current()) return;
         // Keep only the approved topic names and the resulting action in the transcript.
-        turns = turns.map(turn => turn === request ? {...request, action: actionLabels[plan]} : turn);
+        const routed = {...request, action: actionLabels[plan]};
+        turns = turns.map(turn => turn === request ? routed : turn);
+        record(routed);
         await show(plan, words);
       }, connected.provider);
       return;
     }
 
-    add('user', text);
     const plan = localChat && !preferences.includeWorkspace ? 'chat' : localRequest(text, allowed, localChat);
+    void append({role: 'user', content:text, local:plan === 'chat' && preferences.includeWorkspace});
     if (plan !== 'chat' && plan !== 'unknown') {
       void show(plan, words);
       return;
@@ -559,7 +664,7 @@
         const answer = await task.chat(text, history, preferences);
         if (!task.current()) return;
         if (preferences.includeWorkspace) history = [...history.slice(-4), {role: 'user', content: text}, {role: 'assistant', content: answer}];
-        add('assistant', answer);
+        void append({role:'assistant', content:answer, local:preferences.includeWorkspace});
       } catch {
         if (task.current()) add('assistant', 'The local model couldn’t answer. Try another question or use the shortcuts below.');
       }
@@ -570,7 +675,7 @@
     if (waiting || link || shortcutsOnly === preferences.shortcutsOnly) return;
     stop();
     preferences.shortcutsOnly = shortcutsOnly;
-    history = [];
+    clearLocalContext();
     options = false;
   }
 
@@ -578,6 +683,11 @@
     if (waiting) return;
     stop();
     preferences.includeWorkspace = include;
+    clearLocalContext();
+  }
+
+  function clearLocalContext() {
+    if (history.length) record({role:'assistant', snapshot:clearedContext});
     history = [];
   }
 
@@ -703,6 +813,12 @@
   class="manager-drawer fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-[var(--manager-width)] overflow-hidden border-l bg-background p-0 text-sm text-foreground backdrop:bg-black/35">
   <div class="flex h-full min-h-0 flex-col [overflow-wrap:anywhere]">
     <div class="flex h-14 shrink-0 items-center gap-0.5 pl-4 pr-2 sm:pl-5 sm:pr-3">
+      {#if !browsing && !form && !review && !options && !closeLogin}
+        <Button variant="ghost" size="icon-sm" class="-ml-2 mr-0.5 text-muted-foreground max-xl:size-11"
+          aria-label="Chat history" title="Chat history" disabled={waiting} onclick={showChats}>
+          <History aria-hidden="true" />
+        </Button>
+      {/if}
       <h2 id="manager-title" class="section-heading mr-auto shrink-0">Manager</h2>
       <div class="min-w-0">
         <Popover label={'Scope: ' + scope} class="right-[-5.5rem]! w-[min(16rem,calc(100vw-4rem))] text-[13px]"
@@ -713,8 +829,8 @@
             {:else}
               <Layers class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             {/if}
-            <bdi class="truncate font-medium max-[360px]:hidden">{scope}</bdi>
-            <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <bdi class="truncate font-medium max-[400px]:hidden">{scope}</bdi>
+            <ChevronDown class="size-3.5 shrink-0 text-muted-foreground max-[360px]:hidden" aria-hidden="true" />
           {/snippet}
           {#snippet children()}
             <bdi class="font-semibold">{scope}</bdi>
@@ -724,23 +840,38 @@
           {/snippet}
         </Popover>
       </div>
-      {#if turns.length}
-        <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="New conversation" title="New conversation" disabled={sending} onclick={newChat}>
+      {#if (turns.length || temporary) && !browsing && !closeLogin}
+        <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="New conversation" title="New conversation" disabled={sending} onclick={() => startNew()}>
           <SquarePen aria-hidden="true" />
         </Button>
       {/if}
-      {#if !form && !review && !options && !closeLogin}
+      {#if !browsing && !form && !review && !options && !closeLogin}
         <ManagerSettings bind:preferences {connectors} provider={link?.provider} local={localChat && !link}
           {waiting} oncontext={setContext} onconnect={chooseProvider} ondisconnect={disconnect} />
       {/if}
-      <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="Close Manager" title="Close and clear conversation" disabled={sending} onclick={() => dialog.close()}><X /></Button>
+      <Button variant="ghost" size="icon-sm" class="text-muted-foreground max-xl:size-11" aria-label="Close Manager" title={temporary ? 'Close and clear temporary chat' : 'Close Manager'} disabled={sending} onclick={() => dialog.close()}><X /></Button>
     </div>
 
     <div class="relative min-h-0 flex-1">
       <div bind:this={transcript} data-manager-transcript onscroll={trackScroll}
         class="h-full overflow-y-auto overscroll-contain px-4 pt-3 pb-2 sm:px-5">
-        <div class="flex min-h-full flex-col gap-6">
-          {#if form === 'delegate' && assignment}
+        <div class={["flex flex-col gap-6", browsing ? "h-full" : "min-h-full"]}>
+          {#if closeLogin}
+            <div class="my-auto grid justify-items-center gap-5 py-4 text-center" data-signin-wait>
+              <div class="relative grid size-14 place-items-center text-black dark:text-white [&_svg]:size-8" aria-hidden="true">
+                <span class="absolute inset-0 rounded-full border-2 border-foreground/10 border-t-foreground/70 motion-safe:animate-spin"></span>
+                <ChatGPT />
+              </div>
+              <div role="status">
+                <h3 class="text-xl font-medium tracking-tight">Finish signing in</h3>
+                <p class="mt-1 text-muted-foreground">Continue in the ChatGPT tab.</p>
+              </div>
+              <Button variant="secondary" class="min-w-24 rounded-full! max-xl:min-h-11" onclick={cancelLogin}>Cancel</Button>
+            </div>
+          {:else if browsing}
+            <ChatList current={writer?.id ?? null} list={archive.list} select={chooseChat} rename={renameChat}
+              remove={deleteChat} back={resume} create={() => startNew()} temporary={() => startNew(true)} />
+          {:else if form === 'delegate' && assignment}
             <Delegate initial={assignment} effort={preferences.effort} run={runTask} cancel={() => finish('Cancelled.')} />
           {:else if form === 'template'}
             <Template prompt={suggested} bind:sending {finish} />
@@ -751,6 +882,11 @@
           {:else if review}
             <SkillReview {skills} suggested={review.suggested} confirm={confirmSkill} cancel={cancelReview} />
           {:else}
+            {#if !options && temporary}
+              <p class="flex items-center justify-center gap-1.5 text-[13px] text-muted-foreground"><Clock3 class="size-3.5" aria-hidden="true" />Temporary chat</p>
+            {:else if !options && savedTitle}
+              <p class="truncate text-center text-[13px] font-medium text-muted-foreground" title={savedTitle}>{savedTitle}</p>
+            {/if}
             {#if options}
               {#if !turns.length && summary}
                 <section aria-live="polite" class="text-[13px] text-muted-foreground">
@@ -760,19 +896,20 @@
               {/if}
               <Providers provider={link?.provider} {pairing} signIn={browserLogin ? signInButton : undefined}
                 busy={!!pending} {prepare} {connect} cancel={cancelPairing} />
-            {:else if !turns.length && !closeLogin}
+            {:else if !turns.length}
               {@render introduction()}
             {/if}
             <div hidden={options} role="log" aria-label="Conversation" aria-live="polite" class="space-y-6 text-[15px] leading-6 empty:hidden">
               {#each turns as turn}
                 {#if turn.role === 'user'}
-                  {#if 'brief' in turn}
+                  {#if 'brief' in turn || ('content' in turn && (turn.content.includes('\n') || turn.content.length > 160))}
+                    {@const fullBrief = 'brief' in turn ? turn.brief : turn.content}
                     <details class="group ml-auto w-fit max-w-[92%] rounded-2xl bg-muted">
                       <summary class="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-2xl px-3.5 py-2 text-sm focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-                        Brief for {taskRoles[turn.specialist].name}
+                        {'brief' in turn ? 'Brief for ' + taskRoles[turn.specialist].name : 'View full message'}
                         <ChevronDown class="size-3.5 shrink-0 text-muted-foreground group-open:rotate-180" aria-hidden="true" />
                       </summary>
-                      <div class="overflow-x-auto px-4 pt-1 pb-3"><Markdown text={turn.brief} /></div>
+                      <div class="overflow-x-auto px-4 pt-1 pb-3"><Markdown text={fullBrief} /></div>
                     </details>
                   {:else if 'topics' in turn}
                     <details class="group ml-auto w-fit max-w-[92%] rounded-2xl bg-muted">
@@ -790,7 +927,14 @@
                     <p class="ml-auto w-fit max-w-[88%] rounded-[18px] bg-muted px-4 py-2.5 whitespace-pre-wrap"><span class="sr-only">You: </span>{turn.content}</p>
                   {/if}
                 {:else}
-                  {#if 'applied' in turn}
+                  {#if 'snapshot' in turn && turn.snapshot === clearedContext}
+                    <p class="text-center text-xs text-muted-foreground">{clearedContext}</p>
+                  {:else if 'snapshot' in turn}
+                    <div class="space-y-2 rounded-2xl bg-muted/65 p-4 text-sm">
+                      <p class="text-xs font-medium text-muted-foreground">Saved result</p>
+                      <p class="whitespace-pre-wrap">{turn.snapshot}</p>
+                    </div>
+                  {:else if 'applied' in turn}
                     <div class="grid justify-items-start gap-2 rounded-2xl bg-muted/65 p-4">
                       <h3 class="flex items-center gap-2 font-semibold">
                         <PixelArt icon="book" class="w-5 text-primary-ink" />Template applied
@@ -855,12 +999,10 @@
               <div role="status" class="flex items-center justify-between gap-2 text-muted-foreground">
                 <span class="flex items-center gap-2">
                   <LoaderCircle class="size-4 shrink-0 motion-safe:animate-spin" aria-hidden="true" />
-                  {closeLogin ? 'Finish signing in with ChatGPT in the other tab.' : running ? taskRoles[running].name + ' is working…' : reading === 'invitations' ? 'Checking invitations…'
+                  {running ? taskRoles[running].name + ' is working…' : reading === 'invitations' ? 'Checking invitations…'
                     : reading === 'workspaces' ? 'Listing workspaces…' : reading ? 'Reading workspace overview…' : 'Working…'}
                 </span>
-                {#if closeLogin}
-                  <Button size="sm" variant="ghost" onclick={cancelLogin}>Cancel</Button>
-                {:else if !options}
+                {#if !options}
                   <Button size="sm" variant="ghost" onclick={() => { message = running ? 'Stopped waiting. The request may still use your plan.' : 'Cancelled.'; stop(); field?.focus(); }}>
                     <Square class="size-3" aria-hidden="true" /> Cancel
                   </Button>
@@ -870,7 +1012,7 @@
           {/if}
         </div>
       </div>
-      {#if latestBelow && turns.length && !options && !review && !form}
+      {#if latestBelow && turns.length && !browsing && !closeLogin && !options && !review && !form}
         <Button variant="outline" size="icon" aria-label="Jump to latest" title="Jump to latest"
           class="absolute bottom-1 left-1/2 -translate-x-1/2 rounded-full! shadow-md max-xl:size-11 dark:bg-popover"
           onclick={() => { void scrollToLatest(); field?.focus({preventScroll: true}); }}>
@@ -879,7 +1021,8 @@
       {/if}
     </div>
 
-    {#if !form && !review && !options && !closeLogin}
+    {#if !browsing && !form && !review && !options && !closeLogin}
+      {#if saveIssue}<p role="alert" class="px-5 py-1 text-sm text-warning-text">{saveIssue}</p>{/if}
       <div class="grid max-h-[min(55dvh,calc(100dvh-9.5rem))] shrink-0 gap-2 overflow-y-auto overscroll-contain px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5 [@media(max-height:32rem)]:pb-2">
         <Composer compact={compact.current} chatgpt={link?.provider === 'chatgpt'} workspace={!!workspace}
           bind:field bind:question bind:preferences {localModel} selectedModel={model.label}
