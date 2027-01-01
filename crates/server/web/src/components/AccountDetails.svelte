@@ -20,8 +20,8 @@
       </div>
     {/each}
     <div class="flex flex-wrap gap-x-3">
-      <dt class="w-28 text-muted-foreground">Session ends</dt>
-      <dd>{stamp(session.expires_at)}</dd>
+      <dt class="w-28 text-muted-foreground">{session.idle_timeout_seconds ? 'Idle sign-out' : 'Session ends'}</dt>
+      <dd><time datetime={new Date(session.expires_at * 1000).toISOString()}>{stamp(session.expires_at)}</time></dd>
     </div>
   </dl>
   {#if permissions}

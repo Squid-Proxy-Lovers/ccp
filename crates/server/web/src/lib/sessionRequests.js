@@ -4,6 +4,25 @@ import {releaseAction} from './actionOwner.js';
 import {signature} from './model.js';
 import {SupersededRead} from './readTask.js';
 
+// Several tabs can use the same cookie and earlier responses can arrive last.
+function observeExpiry(session, expires) {
+  if (Number.isSafeInteger(expires) && expires > session.expires_at) session.expires_at = expires;
+}
+
+// This session endpoint handles its own verification with the current cookie,
+// Origin and CSRF proof. It must not own the foreground action or progress bar.
+export async function reportActivity(state, deps, session) {
+  const current = () => session === state.session && !state.locked;
+  if (!session?.idle_timeout_seconds || !current()) return;
+  try {
+    const result = await deps.wire('/api/v1/admin/session/activity', '{}', session.csrf_token, 10_000);
+    if (current()) observeExpiry(session, result?.expires_at);
+  } catch (error) {
+    // A network failure is not proof of logout. Never replay a heartbeat.
+    if (current() && (error?.status === 401 || error?.status === 403)) deps.lock(error.message);
+  }
+}
+
 export async function verifySession(state, deps, isCurrent = () => true) {
   if (!isCurrent()) throw new SupersededRead();
   if (!state.session || state.locked) throw new Error('Sign in again before continuing.');
@@ -37,6 +56,7 @@ export async function verifySession(state, deps, isCurrent = () => true) {
     session.identity.permissions = permissions;
   }
   if (session.identity.key_restricted !== key_restricted) session.identity.key_restricted = key_restricted;
+  observeExpiry(session, current.expires_at);
   return current;
 }
 

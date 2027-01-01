@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::*;
+mod activity;
 mod boundaries;
 mod deletion;
 mod discord;
@@ -24,11 +25,30 @@ mod transfer;
 
 const LOGIN: &str = "/api/v1/admin/session/login";
 const STATUS: &str = "/api/v1/admin/session";
+const ACTIVITY: &str = "/api/v1/admin/session/activity";
 const LOGOUT: &str = "/api/v1/admin/session/logout";
 const RETENTION: &str = "/api/v1/admin/content/retention/get";
 
 fn origin(f: &Fixture) -> String {
     format!("https://{}", f.startup.https_address)
+}
+fn direct_session_cookie(f: &Fixture, response: &reqwest::Response) -> String {
+    let cookies = response.headers().get_all("set-cookie");
+    let mut headers = cookies.iter();
+    let header = headers.next().unwrap().to_str().unwrap();
+    assert!(headers.next().is_none());
+    assert!(header.starts_with(&format!("__Host-ccp_admin_{}=", f.trust.instance_id)));
+    for flag in [
+        "Path=/",
+        "Secure",
+        "HttpOnly",
+        "SameSite=Strict",
+        "Max-Age=86400",
+    ] {
+        assert!(header.split("; ").any(|part| part == flag));
+    }
+    assert!(!header.to_ascii_lowercase().contains("domain="));
+    header.split(';').next().unwrap().to_string()
 }
 async fn login(f: &Fixture, key: &str, previous: Option<&str>) -> (String, Value) {
     let mut request = f
@@ -41,25 +61,7 @@ async fn login(f: &Fixture, key: &str, previous: Option<&str>) -> (String, Value
         request = request.header("cookie", previous);
     }
     let response = request.send().await.unwrap();
-    let header = response
-        .headers()
-        .get("set-cookie")
-        .unwrap()
-        .to_str()
-        .unwrap()
-        .to_string();
-    assert!(header.starts_with(&format!("__Host-ccp_admin_{}=", f.trust.instance_id)));
-    for flag in [
-        "; Path=/",
-        "; Secure",
-        "; HttpOnly",
-        "; SameSite=Strict",
-        "; Max-Age=28800",
-    ] {
-        assert!(header.contains(flag));
-    }
-    assert!(!header.contains("Domain="));
-    let cookie = header.split(';').next().unwrap().to_string();
+    let cookie = direct_session_cookie(f, &response);
     let result = json_reply(response, 200).await;
     assert!(!result.to_string().contains(key));
     assert!(
@@ -118,6 +120,7 @@ fn code(value: &Value, wanted: &str) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_owner_login_status_cookie_metadata_and_existing_write_routes_work() {
     let f = Fixture::new().await;
+    let before = now();
     let (cookie, session) = login(&f, f.setup.owner_key.secret(), None).await;
     assert_eq!(session["instance_id"], f.trust.instance_id);
     assert_eq!(
@@ -135,7 +138,7 @@ async fn browser_owner_login_status_cookie_metadata_and_existing_write_routes_wo
         f.setup.workspace_id.to_string()
     );
     assert_eq!(session["csrf_token"].as_str().unwrap().len(), 64);
-    assert!((now() + 28795..=now() + 28800).contains(&session["expires_at"].as_i64().unwrap()));
+    assert!((before + 86_400..=now() + 86_400).contains(&session["expires_at"].as_i64().unwrap()));
     assert_eq!(status(&f, &cookie, 200).await["data"], session);
     let list = json_reply(
         f.public_client()

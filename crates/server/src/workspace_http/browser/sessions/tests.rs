@@ -25,7 +25,7 @@ fn browser_tokens_are_distinct_origin_bound_and_csrf_is_per_session() {
     );
     assert_eq!(
         table.resolve(&one.token, ORIGIN, None).unwrap().expires_at,
-        issued_at + i64::try_from(MAX_AGE).unwrap()
+        issued_at + i64::try_from(IDLE_SECONDS).unwrap()
     );
     assert!(matches!(
         table.resolve(&one.token, "https://ccp.test:8444", None),
@@ -60,7 +60,7 @@ fn browser_tokens_are_distinct_origin_bound_and_csrf_is_per_session() {
 }
 
 #[test]
-fn expiration_is_absolute_and_replacement_or_logout_only_removes_the_expected_sid() {
+fn passive_reads_do_not_renew_and_replacement_or_logout_only_removes_the_expected_sid() {
     let issued_at = crate::instance_tls::now().unwrap();
     let table = Sessions::new().unwrap();
     let key = Uuid::new_v4();
@@ -266,4 +266,42 @@ fn utc_deadline_is_enforced_even_while_the_monotonic_deadline_is_future() {
         table.resolve(&issued.token, ORIGIN, None),
         Err(Error::Unauthorized)
     ));
+}
+
+#[test]
+fn activity_starts_a_fresh_day_without_banking_time_or_reviving_expired_records() {
+    assert_eq!(IDLE_SECONDS, 86_400);
+    let start = crate::instance_tls::now().unwrap();
+    let table = Sessions::new().unwrap();
+    let issued = table
+        .issue(Uuid::new_v4(), None, ORIGIN, None, start)
+        .unwrap();
+    let mut records = table.records.lock().unwrap();
+    let record = records.get_mut(&hash(&issued.token)).unwrap();
+    let old = record.deadline;
+    let last_second = old - Duration::from_secs(1);
+    assert_eq!(
+        record.renew(start + 86_399, last_second).unwrap(),
+        start + 172_799
+    );
+    assert_eq!(record.deadline, last_second + Duration::from_secs(86_400));
+    assert!(record.active(start + 86_401, old + Duration::from_secs(1)));
+    // A second click sets the deadline relative to that click.
+    assert_eq!(
+        record
+            .renew(start + 86_401, old + Duration::from_secs(1))
+            .unwrap(),
+        start + 172_801
+    );
+    let deadline = record.deadline;
+    let expires_at = record.expires_at;
+    assert!(matches!(
+        record.renew(expires_at, deadline - Duration::from_secs(1)),
+        Err(Error::Unauthorized)
+    ));
+    assert!(matches!(
+        record.renew(expires_at - 1, deadline),
+        Err(Error::Unauthorized)
+    ));
+    assert_eq!((record.expires_at, record.deadline), (expires_at, deadline));
 }

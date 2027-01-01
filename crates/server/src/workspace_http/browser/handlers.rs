@@ -78,6 +78,32 @@ pub(super) fn status(
     let metadata = identity(store, session.key_id, now)?;
     response::success(view(state, session, metadata, &input.target_origin))
 }
+// Activity is explicit. Session checks, background refreshes and ordinary
+// requests (including POST reads) must never extend either deadline.
+pub(super) fn activity(
+    state: &State,
+    store: &mut AccessStore<'_>,
+    input: &Input,
+    now: i64,
+) -> Result<Reply, Error> {
+    let body: serde_json::Value = dispatch::decode(&input.body)?;
+    if body != serde_json::json!({}) {
+        return Err(Error::BadRequest);
+    }
+    let session = resolve(state, store, input)?;
+    identity(store, session.key_id, now)?;
+    if session.link.is_some() {
+        // Only a new provider login can refresh the membership check.
+        return response::success(serde_json::json!({"expires_at": session.expires_at}));
+    }
+    let token =
+        cookie::read(input.cookie.as_deref(), &cookie::name(state))?.ok_or(Error::Unauthorized)?;
+    let expires_at = state.browser_sessions.renew(token, &input.target_origin)?;
+    let mut reply = response::success(serde_json::json!({"expires_at":expires_at}))?;
+    cookie::set(&mut reply, state, token, sessions::IDLE_SECONDS)?;
+    Ok(reply)
+}
+
 pub(super) fn logout(state: &State, input: &Input) -> Result<Reply, Error> {
     let _: api::Logout = dispatch::decode(&input.body)?;
     resolve_cookie(state, input)?;
@@ -101,6 +127,8 @@ struct SessionView {
     #[serde(skip_serializing_if = "Option::is_none")]
     manager_chat_model: Option<String>,
     instance_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idle_timeout_seconds: Option<u64>,
     expires_at: i64,
     csrf_token: String,
     identity: IdentityView,
@@ -145,6 +173,7 @@ fn view(
         manager_chatgpt: manager.is_some_and(|manager| manager.chatgpt_enabled(origin)),
         manager_chat_model: chat.and_then(|manager| manager.chat_model.clone()),
         instance_id: state.identity.trust().instance_id.clone(),
+        idle_timeout_seconds: session.link.is_none().then_some(sessions::IDLE_SECONDS),
         expires_at: session.expires_at,
         csrf_token: session.csrf,
         identity: IdentityView {

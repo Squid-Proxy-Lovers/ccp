@@ -696,3 +696,84 @@ test('Manager opens newer turns from another tab before continuing a saved chat'
   assert.equal(await owner.getByRole('log').getByText(/No AI model/).count(),1);
   assert.deepEqual(errors,[]);
 });
+
+test('trusted activity renews the key cookie and the open account details across tabs', {timeout:60000}, async t => {
+  const {page, errors} = await fixture(t);
+  const origin = new URL(page.url()).origin;
+  const status = origin + '/api/v1/admin/session';
+  const path = status + '/activity';
+  const activity = [];
+  page.context().on('request', request => {
+    if (request.url() === path) activity.push([request.method(), request.postData()]);
+  });
+  const expiry = async () => (await (await page.request.get(status)).json()).data.expires_at;
+  const original = await expiry();
+  const adminCookie = async () => (await page.context().cookies(origin)).find(c => c.name.startsWith('__Host-ccp_admin_'));
+  const before = await adminCookie();
+  assert.ok(before && before.secure && before.httpOnly);
+  assert.equal(before.sameSite, 'Strict');
+  const other = await page.context().newPage();
+  await other.goto(origin + '/admin/');
+  await other.getByRole('heading', {name:'Overview',exact:true}).waitFor();
+  await page.bringToFront();
+  const passive = page.waitForResponse(r => r.url() === status);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new KeyboardEvent('keydown',{key:'a'}));
+    window.dispatchEvent(new MouseEvent('click'));
+    window.dispatchEvent(new WheelEvent('wheel'));
+  });
+  await passive;
+  // CCP issues UTC timestamps at one-second resolution.
+  await page.waitForTimeout(1100);
+  assert.equal(await expiry(), original);
+  assert.deepEqual(activity, []);
+
+  const account = page.getByRole('button', {name:/^Account,/});
+  const renewal = page.waitForResponse(r => r.url() === path);
+  await account.click();
+  const renewed = (await (await renewal).json()).data.expires_at;
+  assert.ok(renewed > original);
+  assert.equal(await expiry(), renewed);
+  const after = await adminCookie();
+  assert.ok(after.expires > before.expires);
+  assert.equal(await page.getByText('24 hours',{exact:true}).count(),1);
+  await page.getByRole('menuitem',{name:'Account details'}).click();
+  const dialog = page.getByRole('dialog',{name:'Account details'});
+  await dialog.getByText('Idle sign-out').waitFor();
+  const timestamp = dialog.locator('time');
+  assert.equal(Date.parse(await timestamp.getAttribute('datetime')),renewed * 1000);
+  await other.bringToFront();
+  await other.waitForTimeout(1100);
+  const again = other.waitForResponse(r => r.url() === path);
+  await other.keyboard.press('Tab');
+  const newest = (await (await again).json()).data.expires_at;
+  assert.ok(newest > renewed);
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await timestamp.and(page.locator('[datetime="' + new Date(newest*1000).toISOString() + '"]')).waitFor();
+  assert.deepEqual(activity, [['POST','{}'],['POST','{}']]);
+  assert.deepEqual(errors, []);
+  await other.close();
+});
+
+test('an unattended panel rechecks its deadline and locks without sending activity', {timeout:45000}, async t => {
+  const {page, errors} = await fixture(t);
+  const status = new URL('/api/v1/admin/session', page.url()).href;
+  let renewals = 0;
+  page.on('request', request => {
+    if (request.url() === status + '/activity') renewals++;
+  });
+  await page.clock.install();
+  await page.reload();
+  await page.getByRole('heading', {name:'Overview',exact:true}).waitFor();
+  await page.getByRole('button',{name:/^Account,/}).waitFor();
+  // The simulated clock controls panel timers, not Chromium's real cookie jar.
+  await page.context().clearCookies();
+  const expired = page.waitForResponse(r => r.url() === status && r.status() === 401);
+  await page.clock.fastForward(86_405_000);
+  await expired;
+  await page.getByRole('heading', {name:'Sign in again',exact:true}).waitFor();
+  assert.equal(renewals,0);
+  assert.deepEqual(errors,[]);
+});

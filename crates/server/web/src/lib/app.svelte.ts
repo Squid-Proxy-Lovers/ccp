@@ -11,7 +11,7 @@ import {SupersededRead, isSupersededRead} from './readTask.js';
 import {ViewReloads} from './viewReload.js';
 import {viewScope} from './viewScope.js';
 import {releaseAction} from './actionOwner.js';
-import {verifySession, sessionRequest, adoptSession, creationRecovery} from './sessionRequests.js';
+import {verifySession, reportActivity, sessionRequest, adoptSession, creationRecovery} from './sessionRequests.js';
 import {discardAndSignIn, lockedSignInBlocked} from './lockedSignIn.js';
 import {identityKey, takeFragment, wire, canWrite} from './model.js';
 import {acquireDraft, dropDraft, peekDraft, hasAnyDraftContent, draftLabels, recoveryText as draftsRecoveryText} from './drafts.js';
@@ -41,6 +41,14 @@ export class App {
     if (value) {
       const identity = $state(value.identity);
       value.identity = identity;
+      // Keep the same raw object for session-bound work while updating the
+      // account menu and any open details dialog when the deadline moves.
+      const expiry = $state({at: value.expires_at});
+      Object.defineProperty(value, 'expires_at', {
+        enumerable: true, configurable: true,
+        get: () => expiry.at,
+        set: (next: number) => { expiry.at = next; },
+      });
     }
     this.#session = value;
   }
@@ -181,6 +189,10 @@ export class App {
     this.activating = false;
     this.sessionEpoch += 1;
     clearToasts();
+  }
+
+  async reportActivity(session: Session): Promise<void> {
+    await reportActivity(this, {wire, lock: (message: string) => this.lock(message)}, session);
   }
 
   async verify(): Promise<Session> {

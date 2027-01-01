@@ -293,6 +293,17 @@ impl Fixture {
                 .contains("Max-Age=900")
         );
         let logged = session(reply).await;
+        let original = self.get(&logged, STATUS, 200).await;
+        assert!(original.get("idle_timeout_seconds").is_none());
+        let activity = self
+            .post(&logged, super::super::super::ACTIVITY, json!({}))
+            .await;
+        assert!(!activity.headers().contains_key("set-cookie"));
+        assert_eq!(
+            data(activity, 200).await,
+            json!({"expires_at":original["expires_at"]})
+        );
+        assert_eq!(self.get(&logged, STATUS, 200).await, original);
         data(self.post(&guest, "finish", json!({})).await, 403).await;
         logged
     }

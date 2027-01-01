@@ -164,8 +164,12 @@
             </dd>
             {/if}
             {#if app.session}
-              <dt class="text-muted-foreground">Session</dt>
-              <dd class="text-right"><time datetime={new Date(app.session.expires_at * 1000).toISOString()} title={stamp(app.session.expires_at)}>Ends {relative(app.session.expires_at)}</time></dd>
+              <dt class="text-muted-foreground">{app.session.idle_timeout_seconds ? 'Idle timeout' : 'Session'}</dt>
+              <dd class="text-right">
+                <time datetime={new Date(app.session.expires_at * 1000).toISOString()} title={stamp(app.session.expires_at)}>
+                  {#if app.session.idle_timeout_seconds}{app.session.idle_timeout_seconds / 3600} hours{:else}Ends {relative(app.session.expires_at)}{/if}
+                </time>
+              </dd>
             {/if}
           </dl>
           {#if copied === false}

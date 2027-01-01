@@ -80,7 +80,7 @@ Protected operations check authority again in their own transaction. Instance
 keys retain global reads and selected instance administration powers; they do
 not borrow workspace edit, invitation, retention or board-publication powers.
 A revoked/demoted/expired key stops subsequent data access even while the browser
-session's eight-hour deadline has not passed.
+session's current deadline has not passed.
 
 Existing Bearer requests keep their prior authentication behavior. A request
 containing both Authorization and this instance's session cookie is rejected as
@@ -110,13 +110,32 @@ returns HTTP 409. After an uncertain response, read status before acting again.
 
 ## Expiry, replacement and logout
 
-Browser sessions have an absolute eight-hour engineering default, checked against
-both a monotonic elapsed-time deadline and the server UTC expiry. Either deadline
-ends the session; requests do not slide them forward. Underlying admin-key lifetime
-is unchanged: valid until revoked/rotated by default, with optional issuer expiry.
-An earlier key expiry/revocation can end access sooner. Server restart drops all
-sessions; the same still-valid key can log in again. The bookmark page
-uses the original reusable key; that key is not made one-use.
+An admin-key login starts a **24-hour idle timeout**. Each accepted activity
+report sets a fresh deadline 24 hours ahead. For example, sign in on Monday at
+09:00 and use the panel at 17:00. If you leave it idle, the session ends on
+Tuesday at 17:00. **Account details** shows the current sign-out time.
+
+Direct key sessions advertise `idle_timeout_seconds` as `86400`. The visible panel
+reports clicks, taps, keyboard input, edits and wheel gestures. It groups rapid
+input into 30-second windows. Leaving a tab open, checking status, focusing a
+window or polling data does not keep the session alive. Tabs sharing that
+session pick up its latest deadline during verification.
+
+To report an interaction, POST `{}` to `/api/v1/admin/session/activity` with
+the current session cookie, matching HTTPS Origin and session CSRF proof.
+The server returns `expires_at` in Unix seconds and renews the same cookie
+with `Max-Age=86400`. The session identity and CSRF proof stay the same.
+The server checks both its UTC clock and a monotonic deadline. Once either
+deadline passes, activity cannot reopen the session.
+
+Discord and Slack sign-ins retain their provider membership check deadlines.
+They omit `idle_timeout_seconds`. An activity request for one of these sessions
+returns its existing deadline without refreshing the cookie. The optional
+Manager provider connection has its own lifetime.
+
+Activity cannot extend an admin key's own lifetime. Key expiry, revocation and
+rotation still take effect. A server restart drops all sessions. You can sign
+back in with a still-valid key or its reusable bookmark.
 
 A successful new login from a browser replaces its prior session after the new
 key is validated. Failed key authentication does not invalidate the existing
