@@ -29,6 +29,7 @@ const SERVER_INFO: &str = "/api/v1/admin/server-info";
 const UPDATES: &str = "/api/v1/admin/updates";
 const LOGIN: &str = "/api/v1/admin/session/login";
 const STATUS: &str = "/api/v1/admin/session";
+const ACTIVITY: &str = "/api/v1/admin/session/activity";
 const LOGOUT: &str = "/api/v1/admin/session/logout";
 
 pub(super) fn handles(path: &str) -> bool {
@@ -36,6 +37,7 @@ pub(super) fn handles(path: &str) -> bool {
         path,
         LOGIN
             | STATUS
+            | ACTIVITY
             | LOGOUT
             | SERVER_INFO
             | UPDATES
@@ -99,6 +101,7 @@ pub(super) fn dispatch(
         }
         (&Method::POST, LOGIN) => handlers::login(state, store, input, now),
         (&Method::GET, STATUS) => handlers::status(state, store, input, now),
+        (&Method::POST, ACTIVITY) => handlers::activity(state, store, input, now),
         (&Method::POST, LOGOUT) => handlers::logout(state, input),
         _ => Err(Error::Method),
     }

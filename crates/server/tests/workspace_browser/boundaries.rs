@@ -109,7 +109,7 @@ async fn browser_credentials_are_unambiguous_and_old_bearer_clients_still_work()
     assert_eq!(result["data"]["revision"], 0);
     let (identity, key) = f.enroll().await;
     let client = f.private_client(identity["certificate_pem"].as_str().unwrap(), &key);
-    for path in [LOGIN, STATUS, LOGOUT] {
+    for path in [LOGIN, STATUS, ACTIVITY, LOGOUT] {
         code(
             &json_reply(
                 client

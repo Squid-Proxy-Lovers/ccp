@@ -38,6 +38,7 @@ import {accountGrant, describePermissions, effectiveDetails, ownerAccess} from '
 import './server_updates_panel.mjs';
 import './oauth_panel.mjs';
 import './discord_panel.mjs';
+import './session_activity.mjs';
 import './manager_panel.mjs';
 import './manager_history.mjs';
 import './save_answer.mjs';

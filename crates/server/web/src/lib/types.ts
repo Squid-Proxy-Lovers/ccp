@@ -9,6 +9,7 @@ export interface Session {
   instance_id: string;
   csrf_token: string;
   expires_at: number;
+  idle_timeout_seconds?: number;
   identity: { key_id: string; key_name: string; principal_id: string; principal_name: string; scope: Scope; permissions?: string[]; key_restricted?: boolean };
 }
 export interface Workspace { id: string; name: string; archived: boolean; [key: string]: unknown }

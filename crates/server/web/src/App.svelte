@@ -25,6 +25,7 @@
   import DeletionTracker from './views/DeletionTracker.svelte';
   import {app} from './lib/app.svelte';
   import {theme} from './lib/theme.svelte';
+  import {watchActivity} from './lib/sessionActivity.js';
   import {focusHandoffKey} from './lib/focusHandoff.js';
 
   // Initial and pointer navigation hand focus to the title for screen readers.
@@ -37,6 +38,23 @@
   let pixelLogo = $state(false);
   void theme;
   void app.boot();
+
+  $effect(() => {
+    const session = app.session;
+    if (!session?.idle_timeout_seconds || app.locked) return;
+    return watchActivity(window, document, () => app.reportActivity(session));
+  });
+
+  $effect(() => {
+    const session = app.session;
+    if (!session || app.locked || !Number.isSafeInteger(session.expires_at)) return;
+    // Another tab may have moved the deadline. Only the server can confirm expiry.
+    const delay = Math.max(0, session.expires_at * 1000 - Date.now() + 1000);
+    const timer = setTimeout(() => {
+      if (app.session === session && !app.locked) void app.verify().catch(() => {});
+    }, delay);
+    return () => clearTimeout(timer);
+  });
 
   // Focus handoff: after any view, workspace, sign-in or lock change, move
   // focus to the new view's title so keyboard users keep their place. Tracking

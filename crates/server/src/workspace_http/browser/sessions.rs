@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
-pub(super) const MAX_AGE: u64 = 8 * 60 * 60;
+pub(super) const IDLE_SECONDS: u64 = 24 * 60 * 60;
 // Re-establish provider membership frequently without retaining access tokens.
 const OAUTH_AGE: u64 = 15 * 60;
 const TOTAL: usize = 1024;
@@ -30,6 +30,33 @@ struct Record {
     origin: String,
     deadline: Instant,
     expires_at: i64,
+}
+
+impl Record {
+    fn active(&self, now: i64, at: Instant) -> bool {
+        self.deadline > at && self.expires_at > now
+    }
+
+    fn renew(&mut self, now: i64, at: Instant) -> Result<i64, Error> {
+        if !self.active(now, at) || self.link.is_some() {
+            return Err(Error::Unauthorized);
+        }
+        let (expires_at, deadline) = deadlines(now, at, IDLE_SECONDS)?;
+        self.expires_at = expires_at;
+        self.deadline = deadline;
+        Ok(expires_at)
+    }
+}
+
+fn deadlines(now: i64, at: Instant, seconds: u64) -> Result<(i64, Instant), Error> {
+    let expires_at = now
+        .checked_add(i64::try_from(seconds).map_err(|_invalid| Error::Unavailable)?)
+        .filter(|_| now >= 0)
+        .ok_or(Error::Unavailable)?;
+    let deadline = at
+        .checked_add(Duration::from_secs(seconds))
+        .ok_or(Error::Unavailable)?;
+    Ok((expires_at, deadline))
 }
 
 pub(in crate::workspace_http) struct Sessions {
@@ -91,24 +118,18 @@ impl Sessions {
     ) -> Result<Issued, Error> {
         let (link, profile) = provider.unzip();
         let profile = profile.flatten();
-        let age = link.map_or(MAX_AGE, |access| {
+        let age = link.map_or(IDLE_SECONDS, |access| {
             OAUTH_AGE.min(u64::from(access.minutes) * 60)
         });
         let token = hex(&random()?);
         let digest = hash(&token);
-        let expires_at = now
-            .checked_add(i64::try_from(age).map_err(|_invalid| Error::Unavailable)?)
-            .filter(|_| now >= 0)
-            .ok_or(Error::Unavailable)?;
         let at = Instant::now();
-        let deadline = at
-            .checked_add(Duration::from_secs(age))
-            .ok_or(Error::Unavailable)?;
+        let (expires_at, deadline) = deadlines(now, at, age)?;
         let mut records = self
             .records
             .lock()
             .map_err(|_poisoned| Error::Unavailable)?;
-        records.retain(|_, r| r.deadline > at && r.expires_at > now);
+        records.retain(|_, r| r.active(now, at));
         let old = previous
             .map(hash)
             .filter(|h| records.get(h).is_some_and(|r| r.origin == origin));
@@ -177,7 +198,7 @@ impl Sessions {
             .lock()
             .map_err(|_poisoned| Error::Unavailable)?;
         let at = Instant::now();
-        records.retain(|_, r| r.deadline > at && r.expires_at > now);
+        records.retain(|_, r| r.active(now, at));
         let record = records
             .get(&hash(token))
             .filter(|r| r.origin == origin)
@@ -190,6 +211,21 @@ impl Sessions {
             csrf: self.csrf(token)?,
         })
     }
+    // The caller has verified the cookie, proof and live key. Look up the
+    // same session again under the lock: logout or expiry may have won.
+    pub(super) fn renew(&self, token: &str, origin: &str) -> Result<i64, Error> {
+        let mut records = self
+            .records
+            .lock()
+            .map_err(|_poisoned| Error::Unavailable)?;
+        let record = records
+            .get_mut(&hash(token))
+            .filter(|record| record.origin == origin)
+            .ok_or(Error::Unauthorized)?;
+        let now = crate::instance_tls::now().map_err(|_clock| Error::Unavailable)?;
+        record.renew(now, Instant::now())
+    }
+
     pub(super) fn remove(&self, token: &str) -> Result<(), Error> {
         self.records
             .lock()
